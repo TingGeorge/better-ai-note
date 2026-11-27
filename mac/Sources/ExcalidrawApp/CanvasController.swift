@@ -17,6 +17,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     WKScriptMessageHandler, WKDownloadDelegate
 {
     let store: Store
+    /// The bundled AI server, for the page's AI requests.
+    private let server: ServerProcess
     let window: NSWindow
     /// The drawing shown in this window (nil: the spare, not showing anything yet).
     private(set) var file: URL?
@@ -29,8 +31,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// The title bar row the page's top bar shares, centred on the traffic lights.
     static let titlebarHeight: CGFloat = 52
 
-    init(store: Store) {
+    init(store: Store, server: ServerProcess) {
         self.store = store
+        self.server = server
         let webRoot = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(
@@ -289,9 +292,70 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             case "saveAs": saveAs()
             default: break
             }
+        case "aiSend":
+            sendAIRequest(body)
+        case "aiCancel":
+            // Nothing running: the page answers its own Cancel (see ai.tsx)
+            aiRequest?.cancel()
         default:
             break
         }
+    }
+
+    // MARK: AI requests
+    //
+    // The page never talks to the server and never sees the token: the shell adds the note
+    // folder, the model and the token, and answers every aiSend with exactly one ai_result.
+
+    /// The running POST /generate, nil when none runs.
+    private var aiRequest: Task<Void, Never>?
+
+    var isRunningAIRequest: Bool {
+        aiRequest != nil
+    }
+
+    private func sendAIRequest(_ message: [String: Any]) {
+        // The page sends one at a time; a second one must not take over the first one's answer
+        guard aiRequest == nil else {
+            return sendAIResult(["error": "busy", "message": "Another AI request is still running"])
+        }
+
+        guard let text = message["request"] as? String, let selectedIds = message["selectedIds"] as? [String] else {
+            let problem = "The page sent an aiSend without request or selectedIds"
+            return sendAIResult(["error": "bad_request", "message": .string(problem)])
+        }
+
+        guard let noteFolder else {
+            return sendAIResult(["error": "bad_request", "message": "No drawing is open in this window"])
+        }
+
+        var body: [String: JSON] = [
+            "request": .string(text),
+            "noteFolder": .string(noteFolder.path),
+            "selectedIds": .array(selectedIds.map { .string($0) }),
+            "model": .string(chosenAIModel()),
+        ]
+        // The server takes no screenshot rather than an empty one
+        if let screenshot = message["screenshot"] as? String, !screenshot.isEmpty {
+            body["screenshot"] = .string(screenshot)
+        }
+
+        aiRequest = Task {
+            let answer = await postGenerate(.object(body), server: server)
+            aiRequest = nil
+            callRaw("ai_result", answer) { _ in }
+        }
+    }
+
+    private func sendAIResult(_ answer: JSON) {
+        callRaw("ai_result", answer.text) { _ in }
+    }
+
+    /// Where the server keeps this note's memory.jsonl. nil while no drawing is open.
+    // ponytail: the folder the drawing is in, so drawings in one folder share one memory.jsonl;
+    // part 6 replaces this with the real note folder (one canvas file and its memory.jsonl)
+    private var noteFolder: URL? {
+        file?.deletingLastPathComponent()
     }
 
     // MARK: Document commands
@@ -348,11 +412,6 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             info["folder"] = .string((file.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
         }
         call("set_document_info", .object(info)) { _ in }
-    }
-
-    /// Shows or hides the "AI agent connected" indicator on the canvas.
-    func setAgentConnected(_ connected: Bool) {
-        call("set_agent_status", ["connected": .bool(connected)]) { _ in }
     }
 
     /// Before closing the drawing or replacing it with another one: offer to save unsaved
@@ -438,6 +497,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     func tearDown() {
         guard !tornDown else { return }
         tornDown = true
+        // Otherwise the agent keeps running, and its canvas tools act on whichever drawing is
+        // frontmost next
+        aiRequest?.cancel()
         file = nil
         whenReady = []
         for observer in watchedTitlebarViews.values { NotificationCenter.default.removeObserver(observer) }
@@ -700,6 +762,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // The reloaded page has no Cancel for it, and new Sends would get busy until it ends
+        aiRequest?.cancel()
         ready = false
         webView.load(URLRequest(url: SchemeHandler.startURL))
     }

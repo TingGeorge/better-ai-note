@@ -81,7 +81,8 @@ final class ServerProcess {
 
     /// For settings that the server reads at start (its environment). Looks for claude again:
     /// the change may be the user fixing where it is.
-    // ponytail: does not wait for requests still running; add that once request code exists
+    // ponytail: does not wait for requests still running; a restart mid-request ends that request
+    // as agent_failed
     func restart() {
         stop()
         restartedAfterCrash = false

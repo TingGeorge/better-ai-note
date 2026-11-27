@@ -13,11 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var start: StartWindowController?
     private var settings: SettingsWindowController?
     private var bridge: AppBridge?
-    /// The local AI server; request code reads its `baseURL` and `token`.
+    /// The local AI server; each drawing window sends its AI requests to it.
     private let server = ServerProcess()
     private var pendingFiles: [URL] = []
     private var sigterm: DispatchSourceSignal?
-    private var agentConnected = false
 
     /// The drawing window the menus act on: the frontmost one.
     private var canvas: CanvasController? { canvases.first }
@@ -35,12 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             onAgentSetup: { [weak self] in self?.showAgentSetup(nil) },
             onOpenRecent: { [weak self] url in self?.openFile(url) })
 
-        let bridge = AppBridge(canvas: { [weak self] in self?.canvas ?? self?.spare }, canvases: { [weak self] in self?.canvases ?? [] })
-        bridge.onAgentConnected = { [weak self] connected in
-            guard let self else { return }
-            self.agentConnected = connected
-            for canvas in self.canvases + [self.spare].compactMap({ $0 }) { canvas.setAgentConnected(connected) }
-        }
+        // Canvas tools act on the window whose AI request is running, even when another window is
+        // in front; part 6 (one window, one note) removes the need
+        let bridge = AppBridge(
+            canvas: { [weak self] in
+                self?.canvases.first(where: { $0.isRunningAIRequest }) ?? self?.canvas ?? self?.spare
+            },
+            canvases: { [weak self] in self?.canvases ?? [] })
         do {
             try bridge.start()
             self.bridge = bridge
@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// A drawing window, not showing a drawing yet; its page starts loading right away.
     private func makeCanvas() -> CanvasController {
-        let canvas = CanvasController(store: store)
+        let canvas = CanvasController(store: store, server: server)
         // Only one kind of window at a time: the drawings, or the start screen.
         canvas.onShow = { [weak self] in self?.start?.hide() }
         canvas.onActivated = { [weak self] canvas in
@@ -97,7 +97,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self, self.store.saveLibrary(items) else { return }
             for other in self.canvases + [self.spare].compactMap({ $0 }) where other !== canvas { other.setLibrary(items) }
         }
-        if agentConnected { canvas.setAgentConnected(true) }
         return canvas
     }
 

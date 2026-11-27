@@ -20,8 +20,6 @@ final class AppBridge {
     /// Every drawing window (window_info, for tests).
     private let canvases: () -> [CanvasController]
     private var server: LineServer?
-    /// Called on the main thread when an agent connects or the last one disconnects.
-    var onAgentConnected: ((Bool) -> Void)?
 
     init(canvas: @escaping () -> CanvasController?, canvases: @escaping () -> [CanvasController]) {
         self.canvas = canvas
@@ -34,9 +32,6 @@ final class AppBridge {
             Task { @MainActor in
                 self?.handle(line) { reply in try? connection.writeLine(reply) }
             }
-        }
-        server.onConnectionsChanged = { [weak self] count in
-            Task { @MainActor in self?.onAgentConnected?(count > 0) }
         }
         try server.start()
         self.server = server
