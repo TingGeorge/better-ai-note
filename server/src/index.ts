@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { fstatSync } from "node:fs";
 
 import { generate } from "./generate/index.ts";
 import { transcribe } from "./transcribe/index.ts";
@@ -18,8 +19,18 @@ const routes: Record<string, RouteHandler> = {
   "POST /transcribe": transcribe,
 };
 
+// The Mac shell starts the server with stdin as a pipe and holds its write end. When the shell
+// exits, even by kill -9, the pipe closes and the server ends too, so it never outlives the app.
+// A terminal (`bun run dev`) gives a TTY and `bun test` imports this file, so neither exits here.
+if (import.meta.main && isStdinPipe()) {
+  exitWhenStdinCloses();
+}
+
 // Bun starts an HTTP server from a default export that has `fetch`
 export default {
+  // Only this Mac: the token keeps out other programs on it, this keeps out everything else
+  hostname: "127.0.0.1",
+  port: Number(Bun.env.PORT ?? 3000),
   fetch(request: Request): Response | Promise<Response> {
     if (!hasValidToken(request)) {
       return Response.json({ error: "Missing or wrong access token" }, { status: 401 });
@@ -47,4 +58,20 @@ function hasValidToken(request: Request): boolean {
 
 function sha256(text: string): Buffer {
   return new Bun.CryptoHasher("sha256").update(text).digest();
+}
+
+function isStdinPipe(): boolean {
+  const stdin = fstatSync(0);
+
+  // Bun's own spawn hands over a socket pair, Foundation's Process a pipe
+  return stdin.isFIFO() || stdin.isSocket();
+}
+
+async function exitWhenStdinCloses(): Promise<void> {
+  for await (const _ of Bun.stdin.stream()) {
+    // The shell never writes; reading only waits for the end of the stream
+  }
+
+  console.error("stdin closed, exiting");
+  process.exit(0);
 }

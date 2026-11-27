@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var start: StartWindowController?
     private var settings: SettingsWindowController?
     private var bridge: AppBridge?
+    /// The local AI server; request code reads its `baseURL` and `token`.
+    private let server = ServerProcess()
     private var pendingFiles: [URL] = []
     private var sigterm: DispatchSourceSignal?
     private var agentConnected = false
@@ -45,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } catch {
             NSLog("Invic: AI agent bridge not available: \(error)")
         }
+        server.start()
 
         // Launched by opening files (Finder, `open file.excalidraw`): go straight to them. They
         // may also arrive just after launch, so wait one turn before showing the start screen.
@@ -244,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        server.stop()
         bridge?.stop()
         store.flush()
     }
