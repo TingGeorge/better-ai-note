@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { callAsApp } from "./fake-app.mjs";
-import { startHarness, waitFor } from "./harness.mjs";
+import { NOTE_OPEN, startHarness, waitFor } from "./harness.mjs";
 
 const ok = (res) => {
   assert.equal(res.ok, true, `bridge error: ${res.error}`);
@@ -184,21 +184,21 @@ test("bridge operations", async (t) => {
     assert.equal(await h.page.evaluate(() => getComputedStyle(document.querySelector(".ToolIcon__keybinding")).display), "none");
   });
 
-  await t.test("title bar row: file name, Library button, clickable areas", async () => {
-    ok(await h.call("set_document_info", { name: "flow", folder: "~/Desktop" }));
-    await waitFor(() => h.page.evaluate(() => document.querySelector(".mac-title .name")?.textContent === "flow"), 3000, "title");
-    ok(await h.call("set_document_info", { name: "flow", folder: "~/Desktop", trafficLightsEnd: 70 }));
+  await t.test("title bar and the canvas's top row: Figma's grid, Library button, clickable areas", async () => {
+    ok(await h.call("set_document_info", { name: "flow", folder: "~/Desktop", trafficLightsEnd: 66 }));
     await new Promise((r) => setTimeout(r, 300));
     const { rects } = ok(await h.call("diagnostics"));
-    // three frosted groups: [menu button + file name] [tools] [Library + Export]
-    for (const k of ["title", "toolbar", "actions"]) {
-      assert.equal(rects[k].y, 8, `${k} top`);
+    // App / Title bar: 40 pt; the toggle 14 pt after the traffic lights (14 + 52), the gear 10 pt from the right
+    assert.deepEqual(Object.values(rects.sidebarToggle), [80, 6, 28, 28], "sidebar toggle");
+    assert.deepEqual(Object.values(rects.settings), [1280 - 10 - 28, 6, 28, 28], "settings gear");
+    assert.equal(Math.round(rects.title.x + rects.title.width / 2), 640, "title centred in the window");
+    // the canvas's floating controls: 36 pt tall, 12 pt under the title bar, 16 pt from the edges
+    for (const k of ["toolbar", "actions"]) {
+      assert.equal(rects[k].y, 52, `${k} top`);
       assert.equal(rects[k].height, 36, `${k} height`);
     }
-    assert.equal(rects.title.x, 82, "12 pt after the traffic lights");
-    assert.deepEqual([rects.menu.x - rects.title.x, rects.menu.y, rects.menu.width, rects.menu.height], [2, 10, 32, 32],
-      "the menu button is a 32 pt button inside the group, like the tools");
-    assert.ok(rects.toolbar.x - (rects.title.x + rects.title.width) >= 12, "at least 12 pt before the tools");
+    assert.deepEqual([rects.menu.x, rects.menu.y, rects.menu.width, rects.menu.height], [18, 54, 32, 32],
+      "the menu button is a 32 pt button in a 36 pt island at 16, 52");
     const icons = await h.page.evaluate(() =>
       [".main-menu-trigger svg", ".mac-library svg", ".mac-export svg", '.App-toolbar .ToolIcon__icon svg'].map((s) => {
         const svg = document.querySelector(s);
@@ -208,15 +208,20 @@ test("bridge operations", async (t) => {
       }));
     assert.deepEqual(icons, [[16, 1], [16, 1], [16, 1], [16, 1]], "every icon in the row: 16 pt, 1 pt lines");
     assert.equal(1280 - (rects.actions.x + rects.actions.width), 16, "16 pt from the right edge");
-    const holes = h.messages.filter((m) => m.type === "titlebarHoles").at(-1).rects;
-    assert.ok(holes.some(([x, y, w, hgt]) => y === 8 && hgt === 36 && w > 300), "toolbar reported as clickable");
-    assert.ok(holes.every(([, y]) => y < 52));
+    // only the title bar's own buttons are clickable places in its row
+    await waitFor(() => {
+      const holes = h.messages.filter((m) => m.type === "titlebarHoles").at(-1)?.rects ?? [];
+      return JSON.stringify(holes) === JSON.stringify([[80, 6, 28, 28], [1242, 6, 28, 28]]);
+    }, 3000, "the toggle and the gear as the title bar's holes");
     await h.page.evaluate(() => document.querySelector(".mac-top-actions .mac-library").click());
     await waitFor(() => h.page.evaluate(() => (document.querySelector(".default-sidebar")?.innerText ?? "").includes("No items added yet")), 3000, "library content");
     await h.page.evaluate(() => document.querySelector(".mac-top-actions .mac-library").click());
     await waitFor(() => h.page.evaluate(() => !document.querySelector(".default-sidebar")), 3000, "library closed");
     ok(await h.call("set_document_info", { fullscreen: true }));
     assert.equal(await h.page.evaluate(() => document.documentElement.classList.contains("mac-fullscreen")), true);
+    // full screen has no traffic lights: the toggle moves to the edge, and the shell is told
+    await waitFor(() => (h.messages.filter((m) => m.type === "titlebarHoles").at(-1)?.rects ?? [])
+      .some((r) => r.join() === "14,6,28,28"), 3000, "toggle at 14 in full screen");
     ok(await h.call("set_document_info", { name: "flow", folder: "~/Desktop", fullscreen: false }));
   });
 
@@ -260,6 +265,242 @@ test("restores the saved session", async (t) => {
   assert.deepEqual(h.external, []);
 });
 
+// The screens around the canvas (shell.tsx): Home, title bar, status bar, sidebar, driven by the
+// shell's set_shell_state (contract: mac/Sources/ExcalidrawApp/CanvasController.swift).
+test("the screens around the canvas", async (t) => {
+  const note = (name, location, openedAt) => ({ name, path: `/Users/me/${name}`, location, openedAt });
+  const recent = [
+    note("ai-note-test", "~/Desktop", Date.now()),
+    note("Trip plan", "~/Documents/Notes", Date.now() - 86_400_000),
+    note("Q4 budget", "~/Documents/Work", Date.now() - 8 * 86_400_000),
+    note("Lecture 7 — sorting", "~/Documents/School/Algorithms", Date.now() - 16 * 86_400_000),
+    note("Reading list", "~/Documents/Notes", Date.now() - 29 * 86_400_000),
+    note("Old one", "~/Desktop", Date.now() - 400 * 86_400_000),
+  ];
+  const found = { state: "found", path: "/Users/me/.local/bin/claude" };
+  const atHome = { note: null, recentNotes: [], claudeCode: found };
+  const h = await startHarness({ session: { shellState: atHome } });
+  t.after(() => h.close());
+  const p = h.page;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
+  const texts = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel);
+  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const sent = (type) => h.messages.filter((m) => m.type === type);
+  const setState = async (state) => {
+    ok(await h.call("set_shell_state", state));
+    await wait(100);
+  };
+  /** The colour of one pixel on screen, as "#rrggbb". */
+  const screenPixel = async (x, y) => {
+    const png = (await p.screenshot({ clip: { x, y, width: 1, height: 1 } })).toString("base64");
+    return p.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: 1, height: 1 });
+      canvas.getContext("2d").drawImage(img, 0, 0);
+      const [r, g, b] = canvas.getContext("2d").getImageData(0, 0, 1, 1).data;
+      return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+    }, png);
+  };
+
+  await t.test("Home 1 from the session: brand, the two cards, no recent notes yet", async () => {
+    assert.equal(await exists(".home"), true);
+    assert.deepEqual(await texts(".titlebar-title-group"), ["Invic"]);
+    assert.deepEqual(await texts(".home-brand"), ["Invic"]);
+    assert.deepEqual(await texts(".home-card-label"), ["New note⌘N", "Open…⌘O"]);
+    assert.deepEqual(await texts(".home-recent-header"), ["Recent notes"]);
+    assert.deepEqual(await texts(".home-recent-empty"), ["No notes yet. Notes you create or open will show up here."]);
+    // Figma Home 1: a 400 pt column, 300 from the window's top, centred
+    const column = await rect(".home-column");
+    assert.equal(column.width, 400);
+    assert.equal(column.x, (1280 - 400) / 2);
+    assert.equal((await rect(".home-brand")).y, 300);
+    assert.equal(await exists(".shell-canvas[inert]"), true, "the canvas underneath takes no keys or clicks");
+    assert.equal(await p.evaluate(() => document.querySelector(".statusbar-path").textContent), "", "no location");
+    assert.equal(await exists(".shell-sidebar"), false);
+  });
+
+  await t.test("the hand-drawn font loads at start (Home replaced the welcome screen that loaded it)", async () => {
+    await waitFor(() => p.evaluate(() => document.fonts.check("20px Excalifont")), 5000, "Excalifont");
+  });
+
+  await t.test("the cards send New note and Open", async () => {
+    await p.click(".home-card:nth-child(1)");
+    await p.click(".home-card:nth-child(2)");
+    assert.deepEqual(sent("menu").map((m) => m.action), ["new", "open"]);
+  });
+
+  await t.test("Home 2: five recent notes, View all (N) shows the rest, a row opens its note", async () => {
+    await setState({ ...atHome, recentNotes: recent });
+    assert.deepEqual(await texts(".home-recent-name"), recent.slice(0, 5).map((n) => n.name));
+    assert.deepEqual(await texts(".home-recent-path"), recent.slice(0, 5).map((n) => n.location));
+    assert.deepEqual(await texts(".home-view-all"), ["View all (6)"]);
+    await p.click(".home-view-all");
+    assert.deepEqual(await texts(".home-recent-name"), recent.map((n) => n.name));
+    assert.equal(await exists(".home-view-all"), false);
+    await p.click(".home-recent-row:nth-of-type(2)");
+    assert.deepEqual(sent("openRecentNote").at(-1), { type: "openRecentNote", path: "/Users/me/Trip plan" });
+  });
+
+  await t.test("opening a note: the drawing loads under Home, at the canvas's real size; then the canvas shows",
+    async () => {
+    // Home keeps the canvas laid out, so the shell's load_scene_json fits the drawing to the real view
+    assert.deepEqual(Object.values(await rect(".excalidraw")).slice(0, 4), [0, 40, 1280, 734]);
+    const scene = {
+      type: "excalidraw", version: 2, appState: {}, files: {},
+      elements: [{ id: "far", type: "rectangle", x: 3000, y: 2000, width: 400, height: 200, angle: 0,
+        strokeColor: "#1e1e1e", backgroundColor: "#a5d8ff", fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid",
+        roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1,
+        isDeleted: false, boundElements: null, updated: 1, link: null, locked: false }],
+    };
+    ok(await h.call("load_scene_json", { json: JSON.stringify(scene) }));
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.equal(await exists(".home"), false);
+    assert.equal(await exists(".shell-canvas[inert]"), false);
+    await wait(300);
+    assert.equal(await screenPixel(640, 40 + 367), "#a5d8ff", "the drawing is in the middle of the canvas");
+    assert.equal(await p.evaluate(() => document.activeElement.classList.contains("excalidraw-container")), true,
+      "the canvas has the keyboard");
+  });
+
+  await t.test("title bar: the note's name, and “— Edited” while it has unsaved changes", async () => {
+    assert.deepEqual(await texts(".titlebar-title-group > *"), ["ai-note-test"]);
+    await p.mouse.click(640, 600);
+    await p.keyboard.press("r");
+    await p.mouse.move(300, 300);
+    await p.mouse.down();
+    await p.mouse.move(360, 350, { steps: 4 });
+    await p.mouse.up();
+    await waitFor(async () => (await texts(".titlebar-edited")).length === 1, 3000, "edited mark");
+    assert.deepEqual(await texts(".titlebar-title-group > *"), ["ai-note-test", "— Edited"]);
+    ok(await h.call("mark_saved"));
+    await waitFor(async () => (await texts(".titlebar-edited")).length === 0, 3000, "saved: no mark");
+  });
+
+  await t.test("status bar: the note's location; Claude Code ready, checking, not ready", async () => {
+    assert.deepEqual(await texts(".statusbar-path"), ["~/Desktop"]);
+    const states = [
+      ["found", "Claude Code ready", ".statusbar-dot"],
+      ["checking", "Checking Claude Code…", ".statusbar-spinner"],
+      ["not_found", "Claude Code not ready", ".statusbar-claude-code svg"],
+      ["not_signed_in", "Claude Code not ready", ".statusbar-claude-code svg"],
+    ];
+    for (const [state, text, icon] of states) {
+      await setState({ note: recent[0], recentNotes: recent, claudeCode: { state, path: null, version: "2.1.332" } });
+      assert.deepEqual(await texts(".statusbar-claude-code"), [text], state);
+      assert.equal(await exists(icon), true, `${state}: ${icon}`);
+    }
+    // the gear and the status open part 7's panels: nothing to send to the shell yet
+    const before = h.messages.length;
+    await p.click(".titlebar-settings");
+    await p.click(".statusbar-claude-code");
+    const toShell = h.messages.slice(before).filter((m) => m.type === "menu" || m.type === "openRecentNote");
+    assert.deepEqual(toShell, []);
+  });
+
+  await t.test("sidebar: closed by default; the toggle opens it beside the canvas and is remembered", async () => {
+    assert.equal(await exists(".shell-sidebar"), false);
+    await p.click(".titlebar-sidebar-toggle");
+    assert.equal(await p.evaluate(() => document.querySelector(".titlebar-sidebar-toggle").getAttribute("aria-pressed")),
+      "true");
+    const sidebar = await rect(".shell-sidebar");
+    assert.deepEqual([sidebar.x, sidebar.y, sidebar.width, sidebar.height], [0, 40, 220, 734]);
+    await waitFor(async () => (await rect(".excalidraw")).x === 220, 3000, "the canvas beside it");
+    assert.equal((await rect(".excalidraw")).width, 1280 - 220);
+    const toolbar = await rect(".App-toolbar");
+    assert.equal(toolbar.x + toolbar.width / 2, 220 + (1280 - 220) / 2, "the toolbar centred in the canvas");
+    assert.equal(await p.evaluate(() => localStorage.getItem("invic.sidebarOpen")), "true");
+    // the toggle is still a clickable place in the title bar row
+    await waitFor(() => (sent("titlebarHoles").at(-1)?.rects ?? []).some((r) => r.join() === "80,6,28,28"), 3000,
+      "toggle reported");
+    const readies = sent("ready").length;
+    await p.reload();
+    await waitFor(() => sent("ready").length > readies, 20000, "reloaded");
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.equal(await exists(".shell-sidebar"), true, "still open after a reload");
+  });
+
+  await t.test("sidebar rows: the open note marked; another row opens; Open Other… opens", async () => {
+    assert.deepEqual(await texts(".shell-sidebar-label"), ["Notes"]);
+    assert.deepEqual(await texts(".shell-sidebar-name"), recent.map((n) => n.name));
+    assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), ["ai-note-test"]);
+    assert.deepEqual(await texts(".shell-sidebar-open-other"), ["Open Other…"]);
+    const opened = sent("openRecentNote").length;
+    await p.click(".shell-sidebar-row.selected");
+    assert.equal(sent("openRecentNote").length, opened, "the open note is already shown");
+    await p.click(".shell-sidebar-row:nth-of-type(2)");
+    assert.deepEqual(sent("openRecentNote").at(-1), { type: "openRecentNote", path: "/Users/me/Trip plan" });
+    const opens = sent("menu").filter((m) => m.action === "open").length;
+    await p.click(".shell-sidebar-open-other");
+    assert.equal(sent("menu").filter((m) => m.action === "open").length, opens + 1);
+  });
+
+  await t.test("beside the sidebar, the AI input with nothing selected is centred on the canvas", async () => {
+    await p.click(".ai-button");
+    await waitFor(() => exists(".ai-input"), 3000, "input");
+    const input = await rect(".ai-input");
+    assert.deepEqual([input.x + input.width / 2, 800 - 26 - input.bottom], [220 + (1280 - 220) / 2, 12]);
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
+  });
+
+  await t.test("the AI's islands move with the canvas when the sidebar closes", async () => {
+    // (the reload above started from an empty drawing)
+    const scene = {
+      type: "excalidraw", version: 2, appState: {}, files: {},
+      elements: [{ id: "box", type: "rectangle", x: 0, y: 0, width: 400, height: 200, angle: 0,
+        strokeColor: "#1e1e1e", backgroundColor: "#a5d8ff", fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid",
+        roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1,
+        isDeleted: false, boundElements: null, updated: 1, link: null, locked: false }],
+    };
+    ok(await h.call("load_scene_json", { json: JSON.stringify(scene) }));
+    await wait(300);
+    await p.mouse.click(220 + (1280 - 220) / 2, 40 + 367);
+    await waitFor(() => exists(".ai-floating-button"), 3000, "selected");
+    const open = await rect(".ai-floating-button");
+    await p.click(".titlebar-sidebar-toggle");
+    await waitFor(async () => (await rect(".ai-floating-button")).x === open.x - 220, 3000, "moved with the canvas");
+    assert.equal((await rect(".ai-floating-button")).y, open.y);
+    await p.keyboard.press("Escape");
+    await p.click(".titlebar-sidebar-toggle");
+    await waitFor(() => exists(".shell-sidebar"), 3000, "open again");
+  });
+
+  await t.test("the sidebar's dates: today the time, Yesterday, this year, older", async () => {
+    await p.clock.setFixedTime(new Date(2026, 10, 28, 16, 30));
+    const at = (...date) => new Date(...date).getTime();
+    const dated = [
+      note("a", "~", at(2026, 10, 28, 14, 5)),
+      note("b", "~", at(2026, 10, 28, 9, 5)),
+      note("c", "~", at(2026, 10, 27, 23, 59)),
+      note("d", "~", at(2026, 10, 20, 8, 0)),
+      note("e", "~", at(2026, 0, 1, 0, 0)),
+      note("f", "~", at(2025, 10, 20, 12, 0)),
+    ];
+    await setState({ note: dated[0], recentNotes: dated, claudeCode: found });
+    assert.deepEqual(await texts(".shell-sidebar-date"), ["14:05", "09:05", "Yesterday", "Nov 20", "Jan 1", "Nov 20, 2025"]);
+  });
+
+  await t.test("closing the note shows Home again; the sidebar is only beside a note", async () => {
+    await setState({ ...atHome, recentNotes: recent });
+    assert.equal(await exists(".home"), true);
+    assert.equal(await exists(".shell-sidebar"), false);
+    assert.deepEqual(await texts(".titlebar-title-group"), ["Invic"]);
+    const pressed = () => p.evaluate(() => document.querySelector(".titlebar-sidebar-toggle").getAttribute("aria-pressed"));
+    assert.equal(await pressed(), "true", "the toggle still shows the sidebar opens beside the next note");
+    await p.click(".titlebar-sidebar-toggle");
+    assert.equal(await pressed(), "false");
+    assert.equal(await p.evaluate(() => localStorage.getItem("invic.sidebarOpen")), "false");
+  });
+
+  await t.test("offline and no page errors", () => {
+    assert.deepEqual(h.external, []);
+    assert.deepEqual(h.errors, []);
+  });
+});
+
 // The items of the UI/UX report (H1, M2, M3, M6–M8, M11, M12, L1, L3, L4, L7–L11) and the
 // page side of the Edit menu (H3).
 test("macOS polish", async (t) => {
@@ -277,6 +518,8 @@ test("macOS polish", async (t) => {
     { type: "ellipse", id: "e", x: 320, y: 0, width: 160, height: 90 },
     { type: "arrow", id: "a", start: { id: "r" }, end: { id: "e" } },
   ] }));
+  // The AI's result no longer moves the view when it is in sight; the clicks below expect it fitted.
+  ok(await h.call("zoom_to_fit"));
   const count = async () => ok(await h.call("status")).elementCount;
 
   await t.test("menu: Mac shortcut symbols, an icon on every item, headings aligned (L1, L7)", async () => {
@@ -290,7 +533,8 @@ test("macOS polish", async (t) => {
       text: document.querySelector(".dropdown-menu-item__text")?.getBoundingClientRect().x,
       icon: document.querySelector(".dropdown-menu-item__icon")?.getBoundingClientRect().x,
     }));
-    assert.ok(menu.shortcuts.includes("⌘N") && menu.shortcuts.includes("⇧⌘S"), menu.shortcuts.join(" "));
+    assert.ok(menu.shortcuts.includes("⌘N") && menu.shortcuts.includes("⇧⌘E"), menu.shortcuts.join(" "));
+    assert.ok(!menu.shortcuts.includes("⇧⌘S"), "no Save As: a note is a folder");
     assert.ok(menu.shortcuts.every((s) => !/Ctrl|Cmd|Shift|Alt|Option|\+/.test(s)), menu.shortcuts.join(" "));
     assert.deepEqual(menu.noIcon, []);
     assert.ok(Math.abs(menu.heading - menu.icon) <= 1, `heading ${menu.heading}, icons ${menu.icon}`);
@@ -310,7 +554,8 @@ test("macOS polish", async (t) => {
     assert.ok(palette.keys.length > 5);
     assert.ok(palette.keys.every((k) => !/^(Ctrl|Cmd|Shift|Alt)$/.test(k)), palette.keys.join(" "));
     assert.equal(palette.close, false);
-    assert.ok(palette.items.some((i) => i.startsWith("Save As")), "the app's own commands are in it");
+    assert.ok(palette.items.some((i) => i.startsWith("New Note…")), "the app's own commands are in it");
+    assert.ok(!palette.items.some((i) => i.startsWith("Save As")), "no Save As: a note is a folder");
     await esc();
   });
 
@@ -398,15 +643,20 @@ test("macOS polish", async (t) => {
     await p.mouse.click(640, 700);
   });
 
-  await t.test("the file name never runs under the tools (M1)", async () => {
+  await t.test("a long note name is cut short in the title bar, never under its buttons (M1)", async () => {
+    const name = "A very long note name that goes on and on about the quarterly budget and the trip plan";
+    ok(await h.call("set_shell_state", { ...NOTE_OPEN, note: { ...NOTE_OPEN.note, name } }));
     await p.setViewportSize({ width: 960, height: 600 });
     await wait(400);
     const r = await p.evaluate(() => ({
-      title: document.querySelector(".mac-title").getBoundingClientRect(),
-      hidden: document.querySelector(".mac-title").classList.contains("mac-hidden"),
-      toolbar: document.querySelector(".App-toolbar").getBoundingClientRect(),
+      title: document.querySelector(".titlebar-title").getBoundingClientRect().toJSON(),
+      text: document.querySelector(".titlebar-title").textContent,
+      toggle: document.querySelector(".titlebar-sidebar-toggle").getBoundingClientRect().toJSON(),
+      gear: document.querySelector(".titlebar-settings").getBoundingClientRect().toJSON(),
     }));
-    assert.ok(r.hidden || r.title.right <= r.toolbar.left - 8, `title ends ${r.title.right}, tools start ${r.toolbar.left}`);
+    assert.equal(r.text, name);
+    assert.ok(r.title.left >= r.toggle.right && r.title.right <= r.gear.left, JSON.stringify(r));
+    ok(await h.call("set_shell_state", NOTE_OPEN));
     await p.setViewportSize({ width: 1280, height: 800 });
     await wait(300);
   });
@@ -526,6 +776,10 @@ test("AI requests", async (t) => {
   const pressComposing = (key) =>
     p.evaluate((key) => document.querySelector(".ai-input input").dispatchEvent(
       new KeyboardEvent("keydown", { key, isComposing: true, bubbles: true })), key);
+  // The canvas starts under the 40 pt title bar: scrolled up by as much, screen = canvas coordinates.
+  await p.mouse.move(640, 400);
+  await p.mouse.wheel(0, 40);
+  await new Promise((r) => setTimeout(r, 300));
 
   await t.test("the toolbar's AI button opens the input; nothing selected: centred, no chip, Send disabled",
     async () => {
@@ -542,7 +796,7 @@ test("AI requests", async (t) => {
       focused: document.activeElement === document.querySelector(".ai-input input"),
       centre: (() => {
         const r = document.querySelector(".ai-input").getBoundingClientRect();
-        return [r.x + r.width / 2, 800 - r.bottom, r.width, r.height];
+        return [r.x + r.width / 2, 800 - 26 - r.bottom, r.width, r.height];
       })(),
     }));
     assert.deepEqual(input, {
@@ -552,7 +806,8 @@ test("AI requests", async (t) => {
       chip: false,
       sendDisabled: true,
       focused: true,
-      centre: [640, 12, 460, 44],
+      centre: [640, 12, 460, 44], // 12 pt above the status bar
+
     });
     await p.keyboard.type("   ");
     assert.equal(await p.evaluate(() => document.querySelector(".ai-send").disabled), true, "blank text can't be sent");
@@ -580,7 +835,7 @@ test("AI requests", async (t) => {
     await waitFor(() => sends().length === 1, 5000, "aiSend");
     const sent = sends()[0];
     assert.deepEqual([sent.request, sent.selectedIds], ["Draw a cat", []]);
-    assert.deepEqual(pngSize(sent.screenshot), [1280, 800], "the visible canvas");
+    assert.deepEqual(pngSize(sent.screenshot), [1280, 800 - 40 - 26], "the visible canvas (between the bars)");
     assert.equal(await text(".ai-pill-label"), "AI is working…");
     assert.equal(await exists(".ai-input"), false);
     assert.equal(await exists(".ai-placeholder"), false, "no placeholder without handed-over elements");
@@ -748,7 +1003,7 @@ test("AI requests", async (t) => {
       [{ error: "unexpected_tools" }, "The AI was given tools Invic doesn’t allow. Update Invic.", null],
       [null, "The AI request failed", "Try Again"],
       [5, "The AI request failed", "Try Again"],
-      [{ status: "done" }, "The AI request failed", "Try Again"],
+      [{ status: "done" }, "Done.", null],
       [{ error: "no_such_kind" }, "The AI request failed", "Try Again"],
     ];
     for (const [result, message, action] of expected) {
@@ -760,7 +1015,7 @@ test("AI requests", async (t) => {
     await p.keyboard.press("Escape");
   });
 
-  await t.test("the floating button stays in the window and is a clickable place in the title bar row", async () => {
+  await t.test("the floating button stays in the canvas, under the title bar", async () => {
     ok(await callAsApp(h, "update_elements", { updates: [{ id: "box", x: 600 }] }));
     await p.mouse.click(700, 600);
     await p.mouse.click(700, 350);
@@ -770,13 +1025,9 @@ test("AI requests", async (t) => {
     await p.mouse.down();
     await p.mouse.move(700, 90, { steps: 8 });
     await p.mouse.up();
-    await waitFor(async () => (await rect(".ai-floating-button")).y === 16, 3000, "clamped to the top");
+    await waitFor(async () => (await rect(".ai-floating-button")).y === 40 + 16, 3000, "clamped to the canvas's top");
     const { x } = await rect(".ai-floating-button");
     assert.equal(x, 800 + 4 + 8);
-    await waitFor(() => {
-      const holes = h.messages.filter((m) => m.type === "titlebarHoles").at(-1)?.rects ?? [];
-      return holes.some(([hx, hy, hw, hh]) => hx === x && hy === 16 && hw === 28 && hh === 28);
-    }, 3000, "floating button reported as clickable");
     await p.mouse.click(900, 600);
     ok(await callAsApp(h, "update_elements", { updates: [{ id: "box", x: 200, y: 300 }] }));
   });
@@ -793,9 +1044,10 @@ test("AI requests", async (t) => {
     await waitFor(async () => !(await exists(".ai-floating-button")), 3000, "deselected");
     let sent = await ask("What is this?");
     assert.deepEqual(sent.selectedIds, []);
-    assert.deepEqual(pngSize(sent.screenshot), [1280, 800]);
-    assert.equal(await pngPixel(sent.screenshot, 300, 250), "#a5d8ff", "the box where it is on screen");
-    assert.equal(await pngPixel(sent.screenshot, 300, 350), "#ffffff", "not where it was before scrolling");
+    assert.deepEqual(pngSize(sent.screenshot), [1280, 734]);
+    // the picture starts at the canvas's top, 40 under the window's
+    assert.equal(await pngPixel(sent.screenshot, 300, 250 - 40), "#a5d8ff", "the box where it is on screen");
+    assert.equal(await pngPixel(sent.screenshot, 300, 350 - 40), "#ffffff", "not where it was before scrolling");
     await answer({ status: "done", message: "It is a blue box." });
     // zoomed in, the picture keeps the detail on screen (not the canvas units)
     ok(await h.call("view", { action: "zoomIn" }));
@@ -804,7 +1056,7 @@ test("AI requests", async (t) => {
     assert.ok(ok(await h.call("diagnostics")).zoom > 1.1);
     sent = await ask("And now?");
     const [w, h2] = pngSize(sent.screenshot);
-    assert.ok(Math.abs(w - 1280) <= 1 && Math.abs(h2 - 800) <= 1, `${w}x${h2}`);
+    assert.ok(Math.abs(w - 1280) <= 1 && Math.abs(h2 - 734) <= 1, `${w}x${h2}`);
     await answer({ status: "done", message: "Still a blue box." });
     ok(await h.call("view", { action: "actualSize" }));
   });
@@ -841,7 +1093,8 @@ test("AI requests", async (t) => {
 });
 
 // The AI's draft (draft.ts) and the lock on the handed-over elements (lock.ts). The user's edits are
-// real mouse and keyboard input; at 100% zoom with no scroll, screen = canvas coordinates.
+// real mouse and keyboard input; at 100% zoom with no scroll, screen = canvas coordinates moved down by
+// the 40 pt title bar (TOP).
 // The experiment behind it: docs/experiments/draft-apply.mjs.
 test("AI draft and lock", async (t) => {
   const h = await startHarness();
@@ -870,14 +1123,16 @@ test("AI draft and lock", async (t) => {
     ok(await h.call("ai_result", result));
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
   };
+  const TOP = 40;
+  const click = (x, y, options) => p.mouse.click(x, y + TOP, options);
   const select = async (x, y) => {
-    await p.mouse.click(x, y);
+    await click(x, y);
     await waitFor(() => exists(".ai-floating-button"), 3000, `selected at ${x},${y}`);
   };
   const drag = async ([x1, y1], [x2, y2]) => {
-    await p.mouse.move(x1, y1);
+    await p.mouse.move(x1, y1 + TOP);
     await p.mouse.down();
-    await p.mouse.move(x2, y2, { steps: 8 });
+    await p.mouse.move(x2, y2 + TOP, { steps: 8 });
     await p.mouse.up();
   };
   const box = (id, x, y) => ({
@@ -886,7 +1141,7 @@ test("AI draft and lock", async (t) => {
 
   const boxes = [box("a", 100, 100), box("u", 300, 100), box("c", 500, 100)];
   ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: boxes }));
-  await p.mouse.click(900, 600);
+  await click(900, 600);
 
   await t.test("the tools refuse to run when no request is open", async () => {
     const res = await h.call("add_elements", { elements: [box("x", 0, 0)] });
@@ -921,7 +1176,7 @@ test("AI draft and lock", async (t) => {
     assert.ok(redone.byId.n && !redone.byId.c);
     // back to a, u (and n) for the next tests
     ok(await h.call("edit", { action: "undo" }));
-    await p.mouse.click(900, 600);
+    await click(900, 600);
   });
 
   await t.test("the Done toast's Undo takes out the whole AI change", async () => {
@@ -950,7 +1205,7 @@ test("AI draft and lock", async (t) => {
       assert.equal(await exists(".ai-floating-button"), true, `${result.error}: the selection is back`);
       const late = await h.call("add_elements", { elements: [box("late", 0, 0)] });
       assert.equal(late.ok, false, `${result.error}: a tool call after the result is refused`);
-      await p.mouse.click(900, 600);
+      await click(900, 600);
     }
   });
 
@@ -965,7 +1220,7 @@ test("AI draft and lock", async (t) => {
     await drag([350, 140], [350, 440]);
     await p.keyboard.press("r");
     await drag([600, 500], [660, 560]);
-    await p.mouse.click(900, 650);
+    await click(900, 650);
     const userEdited = await saved();
     await answer({ status: "done", message: "Moved." });
     const after = await saved();
@@ -983,7 +1238,7 @@ test("AI draft and lock", async (t) => {
 
   await t.test("the handed-over elements are locked and drawn as locked while the AI works; never in the saved data",
     async () => {
-    await p.mouse.click(900, 650);
+    await click(900, 650);
     await select(150, 140);
     const versionBefore = await version();
     ok(await h.call("mark_saved"));
@@ -991,7 +1246,7 @@ test("AI draft and lock", async (t) => {
     assert.equal(await exists(".ai-locked .ai-lock-badge"), true, "outline and lock badge");
     assert.equal(await exists(".App-menu__left .panelColumn"), false, "no properties panel");
     const locked = await p.evaluate(() => document.querySelector(".ai-locked").getBoundingClientRect().toJSON());
-    assert.deepEqual([locked.x, locked.y, locked.width, locked.height], [96, 96, 108, 88], "4 px outside the element");
+    assert.deepEqual([locked.x, locked.y, locked.width, locked.height], [96, 96 + TOP, 108, 88], "4 px outside the element");
     // nothing about the lock in what is saved, the recovery copy, the version or the dirty flag
     assert.equal((await saved()).json.includes('"locked": true'), false);
     assert.equal(ok(await h.call("get_autosave")).scene.includes('"locked": true'), false);
@@ -1000,7 +1255,7 @@ test("AI draft and lock", async (t) => {
     assert.equal(ok(await h.call("get_scene")).elements.find((e) => e.id === "a").locked, undefined,
       "the AI's view has no lock");
     // a click, ⌘A and the eraser leave it alone; the rest of the canvas stays editable
-    await p.mouse.click(150, 140);
+    await click(150, 140);
     assert.deepEqual(ok(await h.call("get_scene")).selectedElementIds, []);
     await p.keyboard.press("ControlOrMeta+a");
     assert.ok(!ok(await h.call("get_scene")).selectedElementIds.includes("a"), "⌘A leaves it out");
@@ -1009,30 +1264,51 @@ test("AI draft and lock", async (t) => {
     await drag([110, 140], [190, 140]);
     await p.keyboard.press("v");
     assert.ok((await saved()).byId.a, "the eraser can't remove it");
-    await p.mouse.click(150, 140, { button: "right" });
+    await click(150, 140, { button: "right" });
     await waitFor(() => exists(".context-menu"), 3000, "context menu");
     await p.click('.context-menu [data-testid="deleteSelectedElements"]');
     assert.ok((await saved()).byId.a, "Delete from the context menu can't remove it");
-    await p.mouse.click(900, 650, { button: "right" });
+    ok(await h.call("update_elements", { updates: [{ id: "a", backgroundColor: "#ffd8a8" }] }));
+    await click(900, 650, { button: "right" });
     await waitFor(() => exists(".context-menu"), 3000, "context menu");
     await p.click('.context-menu [data-testid="unlockAllElements"]');
-    await p.mouse.click(150, 140);
+    await click(150, 140);
     assert.deepEqual(ok(await h.call("get_scene")).selectedElementIds, [], "Unlock all doesn't free it");
-    await answer({ status: "done", message: "Nothing to do." });
+    await answer({ status: "done", message: "Orange." });
+    assert.equal((await saved()).byId.a.backgroundColor, "#ffd8a8", "Unlock all doesn't cost the AI's change");
+    ok(await h.call("edit", { action: "undo" }));
+    assert.equal((await saved()).byId.a.backgroundColor, "#a5d8ff");
   });
 
   await t.test("Cancel before the request went out also releases the lock and keeps the canvas", async () => {
-    await p.mouse.click(900, 650);
+    await click(900, 650);
     await select(150, 140);
     const before = await saved();
     await p.click(".ai-floating-button");
     await p.keyboard.type("Never mind");
-    // Enter starts the request; Cancel is pressed before the screenshot is ready
-    await p.evaluate(() => {
-      const input = document.querySelector(".ai-input input");
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    // Enter starts the request; Cancel is pressed while the screenshot is held back (its PNG
+    // encode waits until Cancel was clicked), so the order never depends on timing.
+    const cancelled = await p.evaluate(async () => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      let release;
+      const cancelClicked = new Promise((resolve) => (release = resolve));
+      HTMLCanvasElement.prototype.toBlob = function (...args) {
+        cancelClicked.then(() => toBlob.apply(this, args));
+      };
+      try {
+        const input = document.querySelector(".ai-input input");
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        while (!document.querySelector(".ai-pill-cancel")) {
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        document.querySelector(".ai-pill-cancel").click();
+        return true;
+      } finally {
+        HTMLCanvasElement.prototype.toBlob = toBlob;
+        release();
+      }
     });
-    await p.evaluate(() => document.querySelector(".ai-pill-cancel").click());
+    assert.equal(cancelled, true);
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
     assert.equal(await exists(".ai-locked"), false);
     assert.equal(await exists(".ai-floating-button"), true, "the selection is back");
@@ -1041,9 +1317,9 @@ test("AI draft and lock", async (t) => {
   });
 
   await t.test("the user's own ⌘Z on a locked element never brings the lock back later", async () => {
-    await p.mouse.click(900, 650);
+    await click(900, 650);
     await drag([150, 140], [150, 200]);
-    await p.mouse.click(900, 650);
+    await click(900, 650);
     await select(150, 200);
     await ask("undo under the lock");
     for (let i = 0; i < 5 && (await saved()).byId.a.y !== 100; i++) {
@@ -1052,26 +1328,26 @@ test("AI draft and lock", async (t) => {
     ok(await h.call("update_elements", { updates: [{ id: "a", backgroundColor: "#b2f2bb" }] }));
     await answer({ status: "done", message: "Green." });
     assert.equal((await saved()).byId.a.backgroundColor, "#a5d8ff", "the user changed it: the AI's change is dropped");
-    await p.mouse.click(900, 650);
+    await click(900, 650);
     await drag([150, 140], [250, 140]);
     for (const action of ["undo", "redo", "undo", "undo", "redo", "redo"]) {
       ok(await h.call("edit", { action }));
       assert.equal(Object.values((await saved()).byId).some((e) => e.locked), false, `after ${action}`);
     }
     ok(await h.call("edit", { action: "undo" }));
-    await p.mouse.click(900, 650);
+    await click(900, 650);
   });
 
   await t.test("a result in the middle of a drag waits for it: the drag lands whole and keeps its own ⌘Z", async () => {
     await ask("add while dragging");
     ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("m", 700, 500)] }));
     const uY = (await saved()).byId.u.y;
-    await p.mouse.move(350, uY + 40);
+    await p.mouse.move(350, TOP + uY + 40);
     await p.mouse.down();
-    await p.mouse.move(350, uY + 140, { steps: 5 });
+    await p.mouse.move(350, TOP + uY + 140, { steps: 5 });
     ok(await h.call("ai_result", { status: "done", message: "Added m." }));
     assert.equal(await exists(".ai-pill"), true, "still working until the drag ends");
-    await p.mouse.move(350, uY + 190, { steps: 3 });
+    await p.mouse.move(350, TOP + uY + 190, { steps: 3 });
     await p.mouse.up();
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
     assert.equal((await saved()).byId.u.y, uY + 150, "the whole drag");
@@ -1084,29 +1360,29 @@ test("AI draft and lock", async (t) => {
   });
 
   await t.test("the Done toast drops Undo once the user selects something (that is an undo step too)", async () => {
-    await p.mouse.click(900, 650);
+    await click(900, 650);
     await ask("one more");
     ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("k", 700, 500)] }));
     await answer({ status: "done", message: "Added k." });
     assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-action")?.textContent), "Undo");
-    await p.mouse.click(150, 140);
+    await click(150, 140);
     await waitFor(async () => (await p.evaluate(() => document.querySelector(".ai-toast-action"))) === null, 3000,
       "Undo dropped");
     ok(await h.call("edit", { action: "undo" }));
     ok(await h.call("edit", { action: "undo" }));
-    await p.mouse.click(900, 650);
+    await click(900, 650);
   });
 
   await t.test("the lock is released on every kind of result", async () => {
     for (const result of [{ status: "done", message: "ok" }, { error: "cancelled" }, { error: "usage_limit" }, null]) {
-      await p.mouse.click(900, 650);
+      await click(900, 650);
       await select(150, 140);
       await ask(`release on ${JSON.stringify(result)}`);
       assert.equal(await exists(".ai-locked"), true);
       await answer(result);
       assert.equal(await exists(".ai-locked"), false, JSON.stringify(result));
       assert.equal((await saved()).byId.a.locked, false, JSON.stringify(result));
-      await p.mouse.click(900, 650);
+      await click(900, 650);
       await select(150, 140);
     }
     // ⌘Z after an apply never brings the lock back
@@ -1117,6 +1393,173 @@ test("AI draft and lock", async (t) => {
     assert.equal((await saved()).byId.a.locked, false, "after undo");
     ok(await h.call("edit", { action: "redo" }));
     assert.equal((await saved()).byId.a.locked, false, "after redo");
+  });
+
+  await t.test("done without a final message still lands the AI's work, with the text Done.", async () => {
+    await click(900, 650);
+    await ask("silent");
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("q", 700, 500)] }));
+    await answer({ status: "done", message: "" });
+    assert.ok((await saved()).byId.q);
+    assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-message").textContent), "Done.");
+    assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-action")?.textContent), "Undo");
+    await p.click(".ai-toast-action");
+    await waitFor(async () => !(await saved()).byId.q, 3000, "undone");
+  });
+
+  await t.test("a change that changes nothing makes no undo step: ⌘Z stays the user's", async () => {
+    await click(900, 650);
+    // the user's own step: draw a box
+    await p.keyboard.press("r");
+    await drag([600, 500], [660, 560]);
+    await click(900, 650);
+    const before = await saved();
+    const versionBefore = await version();
+    await ask("give a the colour it already has");
+    ok(await h.call("update_elements", { updates: [{ id: "a", backgroundColor: before.byId.a.backgroundColor }] }));
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("gone", 700, 300)] }));
+    ok(await h.call("delete_elements", { ids: ["gone"] }));
+    await answer({ status: "done", message: "a is blue." });
+    assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-action")), null, "no Undo");
+    assert.equal(await version(), versionBefore, "nothing applied");
+    assert.equal((await saved()).json, before.json);
+    // ⌘Z walks back the user's own steps (the deselect, then the box); there is no AI step on top
+    for (let i = 0; i < 3 && Object.keys((await saved()).byId).length === Object.keys(before.byId).length; i++) {
+      ok(await h.call("edit", { action: "undo" }));
+    }
+    assert.equal(Object.keys((await saved()).byId).length, Object.keys(before.byId).length - 1, "the user's box");
+  });
+
+  await t.test("a dropped change takes its partners with it: label and container, arrow and shape", async () => {
+    await click(900, 650);
+    ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: [
+      { ...box("lb", 100, 300), width: 200, label: { text: "Hi" } },
+      box("s", 400, 300),
+      box("t", 600, 300),
+    ] }));
+    await click(900, 650);
+    await ask("delete lb and connect s to t");
+    ok(await h.call("delete_elements", { ids: ["lb"] }));
+    ok(await h.call("add_elements", {
+      zoom_to_fit: false,
+      elements: [{ type: "arrow", id: "st", start: { id: "s" }, end: { id: "t" } }],
+    }));
+    // the user edits the label of lb and moves s
+    // (no floating AI button while the AI works: the selection is read from the scene)
+    await click(120, 310);
+    await waitFor(async () => ok(await h.call("get_scene")).selectedElementIds.includes("lb"), 3000, "lb selected");
+    await p.keyboard.press("Enter");
+    await waitFor(() => exists("textarea.excalidraw-wysiwyg"), 3000, "label editor");
+    await p.keyboard.press("End");
+    await p.keyboard.type("!");
+    await p.keyboard.press("Escape");
+    await click(900, 650);
+    await drag([450, 340], [450, 440]);
+    await click(900, 650);
+    await answer({ status: "done", message: "Done." });
+    const after = await saved();
+    const label = Object.values(after.byId).find((e) => e.containerId === "lb");
+    assert.ok(after.byId.lb, "the container stays: its label was the user's");
+    assert.equal(label?.text, "Hi!", "with the user's label in it");
+    assert.equal(after.byId.st, undefined, "the arrow to the shape the user moved is dropped");
+    assert.ok(!(after.byId.t.boundElements ?? []).some((b) => b.id === "st"), "…and its other end too");
+    assert.ok(!(after.byId.s.boundElements ?? []).some((b) => b.id === "st"));
+  });
+
+  await t.test("the lock never leaks: copies of a locked element in a frame, the clipboard; the user's own lock stays",
+    async () => {
+    await click(900, 650);
+    ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: [
+      box("in", 150, 480),
+      { type: "frame", id: "fr", x: 100, y: 450, width: 220, height: 150, name: "F", children: ["in"] },
+      box("mine", 400, 480),
+    ] }));
+    // the user locks "mine" themselves
+    await select(450, 520);
+    await click(450, 520, { button: "right" });
+    await waitFor(() => exists(".context-menu"), 3000, "context menu");
+    await p.click('.context-menu [data-testid="toggleElementLock"]');
+    assert.equal((await saved()).byId.mine.locked, true);
+    // it stays selected after Lock: hand it over; it is still locked after the request
+    await ask("look at mine");
+    assert.deepEqual(sends().at(-1).selectedIds, ["mine"]);
+    await answer({ status: "done", message: "Looked." });
+    assert.equal((await saved()).byId.mine.locked, true, "the user's own lock stays after the request");
+    await click(900, 650);
+    await select(200, 520);
+    await ask("look at it");
+    const beforeCopies = (await saved()).byId;
+    // box-select the frame with its locked child, add it to the library, duplicate it, copy it
+    await drag([60, 420], [360, 640]);
+    await click(300, 580, { button: "right" });
+    await waitFor(() => exists(".context-menu"), 3000, "context menu");
+    await p.click('.context-menu [data-testid="addToLibrary"]');
+    await waitFor(() => h.messages.some((m) => m.type === "library" && m.items.includes('"fr"')), 3000, "library");
+    const library = h.messages.filter((m) => m.type === "library").at(-1).items;
+    assert.equal(/"locked":\s*true/.test(library), false, "nothing locked in the saved library");
+    await drag([60, 420], [360, 640]);
+    await p.keyboard.press("ControlOrMeta+d");
+    const { clipboard } = ok(await h.call("edit", { action: "copy" }));
+    assert.equal(/"locked":\s*true/.test(clipboard["text/plain"] ?? ""), false, "nothing locked on the clipboard");
+    const copies = Object.values((await saved()).byId).filter((e) => !(e.id in beforeCopies));
+    assert.ok(copies.length >= 2, "the frame and its child were duplicated");
+    assert.ok(copies.every((e) => !e.locked), "the copies are not locked");
+    await click(900, 650);
+    await answer({ status: "done", message: "Looked." });
+    const notMine = (state) => Object.values(state.byId).filter((e) => e.id !== "mine");
+    const after = await saved();
+    assert.equal(after.byId.mine.locked, true, "the user's own lock stays");
+    assert.ok(notMine(after).every((e) => !e.locked), "no other lock");
+    for (const action of ["undo", "undo", "redo", "redo"]) {
+      ok(await h.call("edit", { action }));
+      assert.ok(notMine(await saved()).every((e) => !e.locked), `after ${action}`);
+    }
+  });
+
+  await t.test("the view stays when the result is in sight, and moves to it only when it is not", async () => {
+    await click(900, 650);
+    const zoom = ok(await h.call("diagnostics")).zoom;
+    await ask("in sight");
+    ok(await h.call("add_elements", { zoom_to_fit: true, elements: [box("near", 700, 120)] }));
+    await answer({ status: "done", message: "Added." });
+    assert.equal(ok(await h.call("diagnostics")).zoom, zoom, "no zoom");
+    await select(150, 140);
+    await click(900, 650);
+    await ask("far away");
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("far", 5000, 5000)] }));
+    await answer({ status: "done", message: "Added far away." });
+    assert.equal(ok(await h.call("diagnostics")).zoom, zoom, "still no zoom");
+    // the view moved to it: it sits in the middle of the canvas
+    const { width, height } = await p.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    await p.mouse.click(width / 2, (height + TOP) / 2);
+    await waitFor(() => exists(".ai-floating-button"), 3000, "the far box is in view");
+  });
+
+  await t.test("another drawing replacing the canvas ends the request's hold on it", async () => {
+    const other = JSON.stringify({ type: "excalidraw", version: 2, source: "test", elements: [], appState: {}, files: {} });
+    await click(900, 650);
+    await ask("replaced during the request");
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("lost", 100, 100)] }));
+    ok(await h.call("load_scene_json", { json: other }));
+    assert.equal((await h.call("add_elements", { elements: [box("late", 0, 0)] })).ok, false, "draft gone");
+    await answer({ status: "done", message: "Added." });
+    assert.deepEqual(Object.keys((await saved()).byId), [], "nothing landed in the other drawing");
+    assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-action")), null);
+
+    // replaced while the apply waits for the user's drag (a box selection) to end
+    await ask("replaced while waiting");
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("lost2", 400, 100)] }));
+    await p.mouse.move(900, 600);
+    await p.mouse.down();
+    await p.mouse.move(800, 500, { steps: 3 });
+    ok(await h.call("ai_result", { status: "done", message: "Added." }));
+    ok(await h.call("ai_result", { status: "done", message: "Twice." }));
+    ok(await h.call("load_scene_json", { json: other }));
+    await p.mouse.up();
+    await waitFor(() => exists(".ai-toast"), 3000, "toast");
+    assert.deepEqual(Object.keys((await saved()).byId), [], "the waiting apply was dropped");
+    assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-message").textContent), "Added.",
+      "the first result ends the request; the second is ignored");
   });
 
   await t.test("offline and no page errors", () => {

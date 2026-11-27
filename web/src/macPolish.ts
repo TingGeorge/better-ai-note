@@ -66,7 +66,6 @@ function macKeyCap(text: string): string {
 const SHORTCUT_SELECTORS = [
   ".dropdown-menu-item__shortcut",
   ".context-menu-item__shortcut",
-  ".welcome-screen-menu-item__shortcut",
 ].join(",");
 
 function polishShortcuts(root: ParentNode) {

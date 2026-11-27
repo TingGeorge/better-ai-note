@@ -19,6 +19,8 @@ type El = any;
  * had locked themselves are not in it and stay locked.
  */
 const locked = new Map<string, number>();
+/** Every element on the canvas when the lock was set; a newer one carrying the lock is a copy. */
+let idsAtLock = new Set<string>();
 let stopGuard: (() => void) | undefined;
 
 export function lockForRequest(api: Api, ids: string[]) {
@@ -36,17 +38,22 @@ export function lockForRequest(api: Api, ids: string[]) {
   for (const element of lockable) {
     locked.set(element.id, element.versionNonce);
   }
+  idsAtLock = new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id));
   relock(api);
 
   stopGuard = api.onChange((elements, appState) => guard(api, elements, appState.selectedElementIds));
 }
 
-/** Releases the lock; the elements are as they were, the same version included. */
-export function unlockAfterRequest(api: Api) {
+/**
+ * Releases the lock; the elements are as they were, the same version included. Returns the ids
+ * that stayed locked the whole request (the user could not change them; see applyDraft).
+ */
+export function unlockAfterRequest(api: Api): string[] {
   stopGuard?.();
   stopGuard = undefined;
+  const stillLocked = [...locked.keys()];
   if (!locked.size) {
-    return;
+    return stillLocked;
   }
 
   const elements = api
@@ -54,6 +61,7 @@ export function unlockAfterRequest(api: Api) {
     .map((e) => (locked.has(e.id) ? { ...e, locked: false } : e));
   locked.clear();
   api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+  return stillLocked;
 }
 
 /** Another drawing replaced the canvas: its elements were never locked by this request. */
@@ -68,6 +76,22 @@ export function withoutRequestLock(elements: readonly El[]): El[] {
   return elements.map((e) => (locked.has(e.id) ? { ...e, locked: false } : e));
 }
 
+/** Excalidraw's clipboard text (⌘C, ⌘X) without the request's lock; any other text as it is. */
+export function clipboardWithoutRequestLock(text: string): string {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // Plain text, not Excalidraw's clipboard JSON: nothing to strip.
+    return text;
+  }
+
+  if (data?.type !== "excalidraw/clipboard" || !Array.isArray(data.elements)) {
+    return text;
+  }
+  return JSON.stringify({ ...data, elements: withoutRequestLock(data.elements) });
+}
+
 /**
  * Excalidraw still has ways to reach a locked element:
  * - "Unlock" / "Unlock all elements" in the context menu, and right-click selects it: lock it
@@ -76,9 +100,16 @@ export function withoutRequestLock(elements: readonly El[]): El[] {
  *   snapshot now holds a copy with `locked: true`, which a later ⌘Z would bring back. Such an
  *   element is released for good, with a new version so the snapshot gets the unlocked copy. The
  *   user changed it, so the draft drops the AI's change to it anyway (draft.ts, conflict rule).
+ * - Duplicating or pasting a frame copies its locked children with the lock. Such copies are
+ *   released the same way. ponytail: this also unlocks a copy of an element the user had locked
+ *   themselves (made during a request); telling them apart would need the copy's source.
  */
 function guard(api: Api, elements: readonly El[], selectedElementIds: Record<string, true>) {
-  const touched = elements.filter((e) => locked.has(e.id) && e.locked && e.versionNonce !== locked.get(e.id));
+  const touched = elements.filter((e) => {
+    const changedWhileLocked = locked.has(e.id) && e.versionNonce !== locked.get(e.id);
+    const copyWithTheLock = !idsAtLock.has(e.id);
+    return e.locked && (changedWhileLocked || copyWithTheLock);
+  });
   if (touched.length) {
     const released = new Set(touched.map((e) => e.id));
     for (const id of released) {

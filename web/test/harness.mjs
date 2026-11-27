@@ -15,13 +15,20 @@ const TYPES = {
   ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".wasm": "application/wasm",
 };
 
+/** The shell's state (web/src/shell.tsx) when a test doesn't give one: a note is open, so the canvas shows. */
+export const NOTE_OPEN = {
+  note: { name: "test-note", path: "/Users/me/Desktop/test-note", location: "~/Desktop" },
+  recentNotes: [{ name: "test-note", path: "/Users/me/Desktop/test-note", location: "~/Desktop", openedAt: Date.now() }],
+  claudeCode: { state: "found", path: "/Users/me/.local/bin/claude" },
+};
+
 export async function startHarness({ session = null, init } = {}) {
+  const served = { shellState: NOTE_OPEN, ...session };
   const server = createServer(async (req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (path === "/__native__/session") {
-      if (!session) return res.writeHead(404).end();
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify(session));
+      return res.end(JSON.stringify(served));
     }
     const file = normalize(join(DIST, path === "/" ? "index.html" : path));
     if (!file.startsWith(DIST)) return res.writeHead(403).end();

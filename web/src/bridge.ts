@@ -20,8 +20,8 @@ import {
   serializeAsJSON,
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { closeDraft, requireDraft, type Draft } from "./draft";
-import { forgetRequestLock, withoutRequestLock } from "./lock";
+import { discardDrafts, requireDraft, type Draft } from "./draft";
+import { clipboardWithoutRequestLock, forgetRequestLock, withoutRequestLock } from "./lock";
 import { postNative } from "./native";
 
 type Api = ExcalidrawImperativeAPI;
@@ -118,7 +118,12 @@ export function saveLibrary(items: readonly unknown[]) {
   const key = libraryKey(items);
   if (key === lastLibrary) return;
   lastLibrary = key;
-  postNative({ type: "library", items: JSON.stringify(items) });
+  // "Add to library" on a frame copies its children, a locked one with the request's lock.
+  // ponytail: only the saved library is cleaned; the page's own copy keeps the lock until reload.
+  const saved = (items as LibraryItem[]).map((item) => {
+    return item.elements ? { ...item, elements: withoutRequestLock(item.elements) } : item;
+  });
+  postNative({ type: "library", items: JSON.stringify(saved) });
 }
 
 function setLibrary(api: Api, p: Params) {
@@ -396,7 +401,6 @@ function addElements(api: Api, p: Params) {
   );
   const newEls = [...created.values()];
   draft.elements = [...existing, ...newEls];
-  if (p.zoom_to_fit !== false) draft.zoomOnApply = true;
   return { created: createdSummary(newEls) };
 }
 
@@ -421,9 +425,10 @@ async function addMermaid(_api: Api, p: Params) {
     const dy = minY - nMinY;
     els = els.map((e) => ({ ...e, x: e.x + dx, y: e.y + dy }));
   }
-  if (parsed.files) Object.assign(draft.files, parsed.files);
+  if (parsed.files) {
+    Object.assign(draft.files, parsed.files);
+  }
   draft.elements = [...draft.elements, ...els];
-  if (p.zoom_to_fit !== false) draft.zoomOnApply = true;
   return { created: createdSummary(els), bounds: sceneBounds(els) };
 }
 
@@ -629,7 +634,7 @@ async function exportImage(api: Api, p: Params) {
 async function loadSceneJson(api: Api, p: Params) {
   if (typeof p.json !== "string") throw new Error("`json` is required");
   // A running request's draft and lock belong to the drawing being replaced.
-  closeDraft();
+  discardDrafts();
   forgetRequestLock();
   const data = await loadFromBlob(
     new Blob([p.json], { type: "application/json" }),
@@ -648,7 +653,7 @@ async function loadSceneJson(api: Api, p: Params) {
 }
 
 function newScene(api: Api) {
-  closeDraft();
+  discardDrafts();
   forgetRequestLock();
   api.resetScene();
   api.history.clear();
@@ -685,7 +690,9 @@ function diagnostics(api: Api) {
         library: ".mac-top-actions .mac-library",
         sidebarClose: '[data-testid="sidebar-close"]',
         actions: ".mac-top-actions",
-        title: ".mac-title",
+        title: ".titlebar-title",
+        sidebarToggle: ".titlebar-sidebar-toggle",
+        settings: ".titlebar-settings",
       }).map(([k, sel]) => {
         const r = document.querySelector(sel)?.getBoundingClientRect();
         return [k, r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null];
@@ -746,6 +753,11 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
       document.documentElement.style.setProperty("--mac-traffic-lights-end", `${p.trafficLightsEnd}px`);
     }
     window.dispatchEvent(new CustomEvent("document-info", { detail: p }));
+    return {};
+  },
+  /** Home or the open note, the recent notes, Claude Code's state (read by shell.tsx). */
+  set_shell_state: (_api, p) => {
+    window.dispatchEvent(new CustomEvent("shell-state", { detail: p }));
     return {};
   },
   /** The answer to the page's aiSend (see the AI messages in native.ts). */
@@ -830,7 +842,9 @@ async function editCommand(_api: Api, p: Params) {
       } finally {
         if (clipboard) delete (clipboard as any).writeText;
       }
-      return { clipboard: Object.fromEntries(data.types.map((t) => [t, data.getData(t)])) };
+      // The request's lock is not part of what the user copies.
+      const copied = data.types.map((t) => [t, clipboardWithoutRequestLock(data.getData(t))]);
+      return { clipboard: Object.fromEntries(copied) };
     }
     case "paste": {
       // …and pastes where the pointer is, if that's over the canvas; else in the middle of the view.

@@ -21,23 +21,31 @@ export function callAsApp(h, method, params) {
 }
 
 /**
- * Runs one canvas tool the way the app does: inside an AI request. Plays the user asking (the AI
- * button, Enter) and the app answering "done", which puts the tool's change on the canvas as one
- * undo step. Returns the bridge's raw answer ({ ok, result } or { ok: false, error }).
+ * Runs one canvas tool inside its own AI request (opened, then answered "done"), so the tool's
+ * change lands on the canvas as one undo step. For page tests that set up a drawing.
+ * Returns the bridge's raw answer ({ ok, result } or { ok: false, error }).
  * ponytail: one call at a time (it drives the page's AI input); callers await each call.
  */
 export async function callInRequest(h, method, params) {
-  const sends = () => h.messages.filter((m) => m.type === "aiSend").length;
-  const before = sends();
-  await h.page.click(".ai-button");
-  await h.page.keyboard.type("tool call");
-  await h.page.keyboard.press("Enter");
-  await waitFor(() => sends() > before, 20000, `aiSend for ${method}`);
+  await openRequest(h);
   try {
     return await h.call(method, params);
   } finally {
     await h.call("ai_result", { status: "done", message: "Done." });
   }
+}
+
+/**
+ * Plays the user asking the AI: the page sends the one aiSend that opens its draft. The page has
+ * no other way in, so this is the AI button and Enter in its input.
+ */
+async function openRequest(h) {
+  const sends = () => h.messages.filter((m) => m.type === "aiSend").length;
+  const before = sends();
+  await h.page.click(".ai-button");
+  await h.page.fill(".ai-input input", "test request");
+  await h.page.press(".ai-input input", "Enter");
+  await waitFor(() => sends() > before, 20000, "aiSend");
 }
 
 export async function startFakeApp(home) {
@@ -50,8 +58,8 @@ export async function startFakeApp(home) {
     if (!ANYTIME.has(method) && !doc.file) {
       throw new Error("No drawing is open in Invic. Ask the user to create a new file (File > New File…) or open one in the app, then try again.");
     }
-    // The app only relays the AI's tools while a request runs; outside one the page refuses them.
-    const res = await callAsApp(h, method, params);
+    // The app relays the AI's tools during a request: openFile() opens one, as if the user asked.
+    const res = await h.call(method, params);
     if (!res.ok) throw new Error(res.error);
     if (method === "get_scene") return { ...res.result, file: doc.file, dirty: dirty() };
     return res.result;
@@ -81,17 +89,23 @@ export async function startFakeApp(home) {
   await new Promise((r) => server.listen(socketPath, r));
   return {
     harness: h,
-    /** The user opens a file (File > Open…). */
+    /**
+     * The user opens a file (File > Open…) and asks the AI something: the request stays open, so
+     * the agent's tool calls all work on its draft, as in the app.
+     */
     async openFile(path) {
       const res = await h.call("load_scene_json", { json: await readFile(path, "utf8") });
       if (!res.ok) throw new Error(res.error);
       doc.file = path;
+      await openRequest(h);
     },
-    /** The user presses ⌘S. */
+    /** The AI's request ends ("done", its draft lands), the user presses ⌘S, and asks again. */
     async save() {
+      await h.call("ai_result", { status: "done", message: "Done." });
       const res = await h.call("get_scene_json");
       await writeFile(doc.file, res.result.json);
       await h.call("mark_saved");
+      await openRequest(h);
     },
     async close() {
       server.close();

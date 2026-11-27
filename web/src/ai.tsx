@@ -18,6 +18,7 @@ import { bytesToBase64 } from "./bridge";
 import { applyDraft, closeDraft, openDraft, type Draft } from "./draft";
 import { lockForRequest, unlockAfterRequest } from "./lock";
 import { postNative, type AiErrorKind } from "./native";
+import { openSetup } from "./panels";
 import "./ai.css";
 
 type Api = ExcalidrawImperativeAPI;
@@ -37,6 +38,8 @@ type CanvasView = {
   /** The bounds on screen of the elements handed to the running request. */
   handedOver: Box | null;
   editingText: boolean;
+  /** The canvas on screen: the window without the title bar, status bar and sidebar. */
+  area: Box;
 };
 
 type Toast = {
@@ -68,7 +71,7 @@ const INPUT_HEIGHT = 44;
 const FLOATING_BUTTON_SIZE = 28;
 /** Figma Canvas 7: the loading placeholder starts 33 px under the handed-over elements. */
 const PLACEHOLDER_GAP = 33;
-/** Keeps the input inside the window when the selection is near an edge. */
+/** Keeps the input inside the canvas when the selection is near an edge. */
 const WINDOW_MARGIN = 16;
 
 /** Claude scales larger images down to this long edge anyway. */
@@ -119,6 +122,8 @@ export function AiPanel({ api }: { api: Api }) {
 
     const handedOverIds = phase.name === "working" ? phase.ids : [];
     const onResult = (e: Event) => {
+      // Exactly one result ends a request, even while its apply waits for a gesture.
+      window.removeEventListener("ai-result", onResult);
       const toast = toastFor((e as CustomEvent<unknown>).detail);
       const done = toast.action === "undo";
       // Closed now, so no tool call reaches the draft while the apply waits for a gesture.
@@ -227,7 +232,9 @@ export function AiPanel({ api }: { api: Api }) {
       const existing = new Set(api.getSceneElements().map((e) => e.id));
       send({ text: lastRequest.text, ids: lastRequest.ids.filter((id) => existing.has(id)) });
     }
-    // "setup": the Setup check is part 7; until then Open Setup only closes the toast.
+    if (action === "setup") {
+      openSetup();
+    }
   };
 
   const isResting = phase.name === "idle" || phase.name === "toast";
@@ -254,7 +261,7 @@ export function AiPanel({ api }: { api: Api }) {
         <button
           className="ai-floating-button"
           aria-label={TEXT.ai}
-          style={floatingButtonPosition(view.selection)}
+          style={floatingButtonPosition(view.selection, view.area)}
           onMouseDown={keepFocus}
           onClick={() => setPhase({ name: "input" })}
         >
@@ -266,6 +273,7 @@ export function AiPanel({ api }: { api: Api }) {
           draft={draft}
           selectedCount={view.selectedIds.length}
           selection={view.selection}
+          area={view.area}
           onDraft={setDraft}
           onSend={sendDraft}
           onClose={() => setPhase({ name: "idle" })}
@@ -320,11 +328,12 @@ function AiInput(props: {
   draft: string;
   selectedCount: number;
   selection: Box | null;
+  area: Box;
   onDraft: (text: string) => void;
   onSend: () => void;
   onClose: () => void;
 }) {
-  const { draft, selectedCount, selection } = props;
+  const { draft, selectedCount, selection, area } = props;
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
@@ -351,13 +360,13 @@ function AiInput(props: {
   };
 
   // Near the selection, or centred at the bottom when nothing is selected (Figma Canvas 3 and 4).
-  // ponytail: clamped into the window; a selection that is off screen pulls the input to the edge.
-  const maxLeft = window.innerWidth - INPUT_WIDTH - WINDOW_MARGIN;
-  const maxTop = window.innerHeight - INPUT_HEIGHT - WINDOW_MARGIN;
+  // ponytail: clamped into the canvas; a selection that is off screen pulls the input to the edge.
+  const maxLeft = area.right - INPUT_WIDTH - WINDOW_MARGIN;
+  const maxTop = area.bottom - INPUT_HEIGHT - WINDOW_MARGIN;
   const position = selection
     ? {
-        left: clamp(selection.left - SELECTION_PADDING, WINDOW_MARGIN, maxLeft),
-        top: clamp(selection.bottom + SELECTION_PADDING + INPUT_GAP, WINDOW_MARGIN, maxTop),
+        left: clamp(selection.left - SELECTION_PADDING, area.left + WINDOW_MARGIN, maxLeft),
+        top: clamp(selection.bottom + SELECTION_PADDING + INPUT_GAP, area.top + WINDOW_MARGIN, maxTop),
       }
     : undefined;
 
@@ -426,21 +435,27 @@ function focusCanvas() {
   document.querySelector<HTMLElement>(".excalidraw-container")?.focus({ preventScroll: true });
 }
 
-/** Figma Canvas 2: 8 px right of the selection outline, 36 px above it; kept inside the window. */
-function floatingButtonPosition(selection: Box) {
-  const maxLeft = window.innerWidth - FLOATING_BUTTON_SIZE - WINDOW_MARGIN;
-  const maxTop = window.innerHeight - FLOATING_BUTTON_SIZE - WINDOW_MARGIN;
+/** Figma Canvas 2: 8 px right of the selection outline, 36 px above it; kept inside the canvas. */
+function floatingButtonPosition(selection: Box, area: Box) {
+  const maxLeft = area.right - FLOATING_BUTTON_SIZE - WINDOW_MARGIN;
+  const maxTop = area.bottom - FLOATING_BUTTON_SIZE - WINDOW_MARGIN;
   return {
-    left: clamp(selection.right + SELECTION_PADDING + FLOATING_BUTTON_GAP_X, WINDOW_MARGIN, maxLeft),
-    top: clamp(selection.top - SELECTION_PADDING - FLOATING_BUTTON_RISE, WINDOW_MARGIN, maxTop),
+    left: clamp(selection.right + SELECTION_PADDING + FLOATING_BUTTON_GAP_X, area.left + WINDOW_MARGIN, maxLeft),
+    top: clamp(selection.top - SELECTION_PADDING - FLOATING_BUTTON_RISE, area.top + WINDOW_MARGIN, maxTop),
   };
 }
+
+/** The Done toast's text when the model ended without a final message. */
+const DONE_WITHOUT_MESSAGE = "Done.";
 
 /** The shell's ai_result (see native.ts). Anything that isn't one of its shapes counts as agent_failed. */
 function toastFor(result: unknown): Toast {
   const fields = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
-  if (fields.status === "done" && typeof fields.message === "string" && fields.message) {
-    return { icon: "ai", message: fields.message, action: "undo" };
+  // The model can end without a final text; the work is still done.
+  if (fields.status === "done") {
+    const hasMessage = typeof fields.message === "string" && fields.message !== "";
+    const message = hasMessage ? (fields.message as string) : DONE_WITHOUT_MESSAGE;
+    return { icon: "ai", message, action: "undo" };
   }
   const kind = typeof fields.error === "string" ? fields.error : "";
   const toast = kind in FAILURES ? FAILURES[kind as AiErrorKind] : FAILURES.agent_failed;
@@ -478,17 +493,35 @@ function isGestureRunning(api: Api) {
  * Returns whether the canvas changed.
  */
 function endRequest(api: Api, draft: Draft | null, handedOverIds: string[], done: boolean): boolean {
-  unlockAfterRequest(api);
+  const stillLocked = unlockAfterRequest(api);
+  // Another drawing replaced the canvas meanwhile (draft.ts discardDrafts): leave it alone.
+  if (draft?.discarded) {
+    return false;
+  }
+
+  const selected = selectedIds(api);
   if (done) {
-    const changed = !!draft && applyDraft(api, draft);
-    // A finished request shows its result, not the selection it was about (Figma Canvas 8).
-    selectElements(api, []);
+    const changed = !!draft && applyDraft(api, draft, stillLocked);
+    // A finished request shows its result, not the selection it was about (Figma Canvas 8);
+    // what the user selected during the request stays selected.
+    const kept = selected.filter((id) => !handedOverIds.includes(id));
+    if (kept.length !== selected.length) {
+      selectElements(api, kept);
+    }
     return changed;
   }
 
-  // Failed or cancelled: the canvas is as it was, the selection included (Figma Canvas 9, A1).
-  selectElements(api, handedOverIds);
+  // Failed or cancelled: the canvas is as it was, the selection included (Figma Canvas 9, A1),
+  // unless the user has selected something else meanwhile.
+  if (!selected.length) {
+    selectElements(api, handedOverIds);
+  }
   return false;
+}
+
+function selectedIds(api: Api) {
+  const { selectedElementIds } = api.getAppState();
+  return Object.keys(selectedElementIds).filter((id) => selectedElementIds[id]);
 }
 
 function selectElements(api: Api, ids: string[]) {
@@ -544,6 +577,12 @@ function readCanvasView(api: Api, handedOverIds: string[]): CanvasView {
     selection: screenBounds(api, selectedIds),
     handedOver: screenBounds(api, handedOverIds),
     editingText: !!appState.editingTextElement,
+    area: {
+      left: appState.offsetLeft,
+      top: appState.offsetTop,
+      right: appState.offsetLeft + appState.width,
+      bottom: appState.offsetTop + appState.height,
+    },
   };
 }
 

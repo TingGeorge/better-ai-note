@@ -11,8 +11,9 @@
   --radius-lg: 10px;
   --shadow-float: 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.08);
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  /* Where the canvas's bottom controls (zoom, undo, help) end; the pill and toast line up with them. */
-  --canvas-bottom-inset: 16px;
+  /* Where the canvas's bottom controls (zoom, undo, help) end: 16 above the 26 px status bar
+     (shell.css). The pill and toast line up with them. */
+  --canvas-bottom-inset: 42px;
 }
 
 /* AI Button: the last tool in the toolbar, after a divider like Excalidraw's own. */
@@ -71,7 +72,7 @@
   padding: 6px 6px 6px 10px;
 }
 .ai-input.centred {
-  left: 0;
+  left: var(--canvas-left, 0px);
   right: 0;
   bottom: calc(var(--canvas-bottom-inset) - 4px);
   margin: 0 auto;
@@ -128,16 +129,17 @@
   opacity: 0.35;
 }
 
-/* AI Working Pill and AI Toast: centred at the bottom, level with the zoom controls. One line in
-   the design; a long reply wraps instead of running under the zoom and undo buttons.
-   ponytail: the width cap assumes those buttons end 231 px from the left edge (Excalidraw's layout). */
+/* AI Working Pill and AI Toast: centred at the bottom of the canvas (--canvas-left: beside the
+   sidebar, shell.css), level with the zoom controls. One line in the design; a long reply wraps
+   instead of running under the zoom and undo buttons.
+   ponytail: the width cap assumes those buttons end 231 px from the canvas's left edge (Excalidraw's layout). */
 .ai-pill,
 .ai-toast {
-  left: 0;
+  left: var(--canvas-left, 0px);
   right: 0;
   bottom: var(--canvas-bottom-inset);
   width: fit-content;
-  max-width: calc(100vw - 2 * 248px);
+  max-width: calc(100vw - var(--canvas-left, 0px) - 2 * 248px);
   margin: 0 auto;
   min-height: 36px;
   display: flex;

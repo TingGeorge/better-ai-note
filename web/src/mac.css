@@ -36,32 +36,18 @@
   --mac-glass-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.4);
 }
 
-/* The canvas fills the whole window. Excalidraw's top row shares the title bar
-   row with the traffic lights, on one grid:
-   - the row is 52 pt; every control in it is 36 pt tall at y = 8 (centred on
-     the traffic lights at y = 26): menu button, toolbar, Library/Export group;
-   - 16 pt from the window edges (the traffic lights start at 16 pt too);
-   - 12 pt between the traffic lights, the menu button and the file name.
-   The app sets --mac-traffic-lights to where the traffic lights end. */
+/* The canvas sits between the title bar and the status bar (shell.tsx), with Figma's Canvas window
+   layout: every floating control is 36 pt tall, 12 pt under the title bar and 16 pt from the
+   canvas's edges. The app sets --mac-traffic-lights-end to where the traffic lights end (they start
+   at 14; 14 + 52 by default); the title bar leaves that room. */
 :root {
-  --mac-traffic-lights-end: 70px;
-  --mac-row-gap: 12px;
-  --mac-edge: 16px;
-  --mac-menu-left: calc(var(--mac-traffic-lights-end) + var(--mac-row-gap));
-}
-:root.mac-fullscreen {
-  --mac-menu-left: var(--mac-edge);
+  --mac-traffic-lights-end: 66px;
 }
 .excalidraw .FixedSideContainer_side_top {
-  top: 8px;
+  top: 12px;
 }
-/* Only the menu button moves over for the traffic lights; the properties panel below it
-   stays on the 16 pt edge like the zoom and help buttons. */
-.excalidraw .App-menu_top__left > :first-child {
-  margin-left: calc(var(--mac-menu-left) - var(--mac-edge));
-}
-/* The menu button is a 32 pt button inside the frosted group it shares with the file name
-   (.mac-title below), like the tools in the toolbar and Library / Export on the right. */
+/* Menu: a 32 pt button in its own 36 pt island (Figma "Menu"). The island is drawn by the shadow:
+   2 pt of white around the button, then Shadow/Float, so the button keeps its own hover. */
 .excalidraw .main-menu-trigger {
   width: 32px;
   height: 32px;
@@ -69,11 +55,31 @@
   padding: 8px;
   border-radius: 8px;
   background-color: transparent;
-  box-shadow: none;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 1px 2px rgba(0, 0, 0, 0.06),
+    0 4px 16px 2px rgba(0, 0, 0, 0.08);
+}
+.excalidraw.theme--dark .main-menu-trigger {
+  box-shadow:
+    0 0 0 2px #2c2c32,
+    var(--mac-glass-shadow);
 }
 .excalidraw .main-menu-trigger svg {
   width: 16px;
   height: 16px;
+}
+/* Figma Canvas 2: the properties panel starts 12 pt under the menu island (Excalidraw: 24). */
+.excalidraw .App-menu_top__left {
+  row-gap: 12px;
+}
+/* Figma's bottom row: zoom 36 + 59 + 36, then undo/redo 12 pt after it (Excalidraw: 60, 9.6).
+   Excalidraw sets the width with !important; only !important overrides it. */
+.excalidraw .zoom-actions .reset-zoom-button {
+  width: 59px !important;
+}
+.excalidraw .undo-redo-buttons {
+  margin-left: 12px;
 }
 
 /* Toolbar: 36 pt = 32 pt buttons + 2 pt padding; inner corners follow the outer ones. */
@@ -153,67 +159,6 @@
 .excalidraw.theme--dark .zoom-actions .zoom-button:hover,
 .excalidraw.theme--dark .undo-redo-buttons button:hover {
   background-color: rgba(255, 255, 255, 0.08) !important;
-}
-
-/* Menu button + file name and folder (the window's title): one frosted group, 36 pt tall,
-   12 pt after the traffic lights. It sits under Excalidraw's UI layer, so the menu button
-   (in that layer) shows on top of it. */
-.mac-title {
-  position: fixed;
-  top: 8px;
-  left: var(--mac-menu-left);
-  height: 36px;
-  min-width: 36px;
-  box-sizing: border-box;
-  /* 2 pt + the 32 pt menu button + 10 pt, then the text */
-  padding: 0 14px 0 44px;
-  /* measured by the page: the room left of the toolbar (the text hides when too narrow) */
-  max-width: var(--mac-title-room, 240px);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  z-index: 3;
-  border-radius: 10px;
-  background-color: rgba(255, 255, 255, 0.8);
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.08);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  pointer-events: none;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", system-ui, sans-serif;
-  line-height: 16px;
-  color: #1d1d1f;
-}
-.mac-title div {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.mac-title .name {
-  font-size: 13px;
-  font-weight: 600;
-}
-.mac-title .folder {
-  font-size: 11px;
-  line-height: 14px;
-  color: #86868b;
-}
-.mac-title.mac-hidden,
-.mac-title.empty {
-  width: 36px;
-  padding: 0;
-}
-.mac-title.mac-hidden > div,
-.mac-title.empty > div {
-  display: none;
-}
-.mac-title.dark {
-  color: #ececf1;
-  background-color: rgba(44, 44, 50, 0.8);
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.4);
-}
-.mac-title.dark .folder {
-  color: #98989f;
 }
 
 /* Library and Export: one frosted group, the same height and style as the toolbar. */
@@ -338,11 +283,6 @@
 }
 .excalidraw .context-menu-item__shortcut {
   opacity: 0.55;
-}
-
-/* Empty canvas: "Help" and its "?" key sit together. */
-.excalidraw .welcome-screen-menu-item__shortcut {
-  margin-left: 16px;
 }
 
 /* Tooltips for icon buttons (see macPolish.ts). */

@@ -1,6 +1,7 @@
 // Clicks the real Mac app with real mouse events (macOS CI, after mcp.test.mjs left a
-// drawing open): the tools in the title bar row work, the Library button opens the
-// library, and the empty parts of that row drag the window.
+// drawing open): the title bar (40 pt, Figma "App / Title bar") sits on the design's grid, the
+// tools under it work, the Library button opens the library, and the empty parts of the
+// title bar row drag the window.
 //   INVIC_HOME=… EXCALIDRAW_APP_PATH=…/Invic.app node --test test/ui-mac.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -68,17 +69,21 @@ test("title bar row of the drawing window", { skip: !(HOME && APP) && "needs the
   for (const k of ["toolbar", "rectangleTool", "menu", "library"]) assert.ok(d.rects[k], `${k} is on screen`);
   console.log("window", win, "toolbar", d.rects.toolbar);
 
-  await t.test("the title bar row is on one grid (same heights, same gaps)", () => {
+  await t.test("the title bar and the canvas's top row are on Figma's grid", () => {
     const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a}, expected ${b}`);
-    // three frosted groups: [menu button + file name] [tools] [Library + Export]
-    for (const k of ["title", "toolbar", "actions"]) {
-      near(d.rects[k].y, 8, `${k} top`);
+    // the title bar: traffic lights, sidebar toggle 14 pt after them, gear 10 pt from the right
+    near(win.trafficLights[0][0], 14, "traffic lights from the left edge");
+    near(d.rects.sidebarToggle.x - win.trafficLightsEnd, 14, "gap traffic lights → sidebar toggle");
+    near(d.rects.sidebarToggle.y, 6, "sidebar toggle top (28 pt, centred in the 40 pt row)");
+    near(d.rects.settings.y, 6, "gear top");
+    near(win.width - (d.rects.settings.x + d.rects.settings.width), 10, "gear from the right edge");
+    // under it, the canvas's controls: 36 pt tall, 12 pt under the title bar, 16 pt from the edges
+    for (const k of ["toolbar", "actions"]) {
+      near(d.rects[k].y, 52, `${k} top`);
       near(d.rects[k].height, 36, `${k} height`);
     }
-    near(d.rects.menu.y, 10, "menu button top (a 32 pt button in the group)");
+    near(d.rects.menu.y, 54, "menu button top (a 32 pt button in its 36 pt island)");
     near(d.rects.menu.height, 32, "menu button height");
-    near(win.trafficLights[0][0], 16, "traffic lights from the left edge");
-    near(d.rects.title.x - win.trafficLightsEnd, 12, "gap traffic lights → menu and file name");
     near(win.width - (d.rects.actions.x + d.rects.actions.width), 16, "Library/Export from the right edge");
   });
 
@@ -99,10 +104,10 @@ test("title bar row of the drawing window", { skip: !(HOME && APP) && "needs the
     assert.equal((await bridge("diagnostics")).sidebarOpen, false);
   });
 
-  await t.test("the empty part of the row (the file name) drags the window", async () => {
-    // between the menu button and the toolbar, where the file name is
-    const x = win.x + (d.rects.menu.x + d.rects.menu.width + d.rects.toolbar.x) / 2;
-    const y = win.y + 26;
+  await t.test("the empty part of the title bar row drags the window", async () => {
+    // between the sidebar toggle and the title
+    const x = win.x + (d.rects.sidebarToggle.x + d.rects.sidebarToggle.width + d.rects.title.x) / 2;
+    const y = win.y + 20;
     mouse("drag", x, y, x + 120, y + 60);
     await sleep(700);
     const moved = await bridge("window_info");
@@ -146,7 +151,7 @@ test("title bar row of the drawing window", { skip: !(HOME && APP) && "needs the
     await waitUntil(async () => (await bridge("diagnostics")).openDialog === null, 4000, "export dialog closed");
   });
 
-  /** All three traffic lights stay centred in the 52 pt row, 16 pt from the left, evenly
+  /** All three traffic lights stay centred in the 40 pt row, 14 pt from the left, evenly
    * spaced and not clipped (H2, M5). */
   async function assertLightsInRow(what) {
     for (const delay of [0, 150, 400, 1000]) {
@@ -155,11 +160,11 @@ test("title bar row of the drawing window", { skip: !(HOME && APP) && "needs the
       const lights = w.trafficLights;
       const detail = `${what}: ${JSON.stringify(lights)}\n${w.trafficLightViews}`;
       assert.equal(lights.length, 3, detail);
-      assert.ok(Math.abs(lights[0][0] - 16) <= 1, `close button not 16 pt from the left — ${detail}`);
+      assert.ok(Math.abs(lights[0][0] - 14) <= 1, `close button not 14 pt from the left — ${detail}`);
       const spacing = lights[1][0] - lights[0][0];
       assert.ok(Math.abs(lights[2][0] - lights[1][0] - spacing) <= 1 && spacing > 10, `uneven spacing — ${detail}`);
       for (const [i, [, middle, shown]] of lights.entries()) {
-        assert.ok(Math.abs(middle - 26) <= 1, `button ${i} centred at ${middle} — ${detail}`);
+        assert.ok(Math.abs(middle - 20) <= 1, `button ${i} centred at ${middle} — ${detail}`);
         assert.ok(shown > 0.99, `button ${i} clipped (${shown}) — ${detail}`);
       }
     }

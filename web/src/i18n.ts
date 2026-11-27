@@ -1,11 +1,7 @@
 export const uiStrings = {
-  newFile: "New File…",
+  newNote: "New Note…",
   open: "Open…",
   save: "Save",
-  saveAs: "Save As…",
-  welcome: "Start drawing! Press ⌘S to save it to your file.",
   library: "Library",
   export: "Export",
-  edited: "Edited",
-  menuHint: "Open, save, export and dark mode…",
 };

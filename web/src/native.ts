@@ -11,7 +11,9 @@ export type NativeMessage =
   | { type: "library"; items: string }
   /** The canvas colour as displayed, so the window's title bar can match it. */
   | { type: "appearance"; theme: string; background: string }
-  | { type: "menu"; action: "new" | "open" | "save" | "saveAs" }
+  | { type: "menu"; action: "new" | "open" | "save" }
+  /** Opens one of the shell's recent notes (Home row, sidebar row). See shell.tsx. */
+  | { type: "openRecentNote"; path: string }
   /** Places in the title bar row that are buttons (everything else drags the window). */
   | { type: "titlebarHoles"; rects: number[][] }
   /** The user picked a theme in Excalidraw's menu / the View menu. */
@@ -46,7 +48,8 @@ export type NativeMessage =
 //   itself. Any other failure Swift sees on its own (server not running, 401, a body it can't read)
 //   is { "error": "agent_failed", "message": what went wrong }.
 //   The page shows its own text for each kind; `message` is only shown for "done". Anything else
-//   (not an object, an unknown kind, "done" without a message) is shown as agent_failed.
+//   (not an object, an unknown kind) is shown as agent_failed. "done" with an empty or missing
+//   message is still done (the model can end without a final text); the page shows "Done.".
 export type AiSend = { type: "aiSend"; request: string; selectedIds: string[]; screenshot: string };
 
 export type AiErrorKind =
@@ -69,6 +72,8 @@ export type Session = {
   dirty: boolean;
   /** Library items (parsed), or null. */
   library: any[] | null;
+  /** The shell's state for the screens around the canvas (read by shell.tsx), or absent. */
+  shellState?: unknown;
 };
 
 declare global {
