@@ -1,6 +1,7 @@
 // The AI flow on the canvas: the AI button (in the toolbar, and next to the selection), the input
 // it opens, and the working / done / failed states. The request goes to the Swift shell (see the AI
-// messages in native.ts); the page never talks to the server.
+// messages in native.ts); the page never talks to the server. While it runs, the AI's tools work on
+// a draft (draft.ts) and the elements handed to it are locked (lock.ts).
 // Design: Figma Canvas 1–4 and 7–10, and the agent-drawn A1–A4 (docs/figma/README.md).
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
@@ -14,6 +15,8 @@ import {
 import type { ExcalidrawFrameElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { bytesToBase64 } from "./bridge";
+import { applyDraft, closeDraft, openDraft, type Draft } from "./draft";
+import { lockForRequest, unlockAfterRequest } from "./lock";
 import { postNative, type AiErrorKind } from "./native";
 import "./ai.css";
 
@@ -103,8 +106,6 @@ export function AiPanel({ api }: { api: Api }) {
   const [lastRequest, setLastRequest] = useState<AiRequest | null>(null);
   /** Cancel was pressed during the current request (it can be before the aiSend went out). */
   const cancelPressed = useRef(false);
-  /** The scene version when the request was sent; Undo is offered only if the scene changed since. */
-  const versionAtSend = useRef(0);
   const view = useCanvasView(api, phase.name === "working" ? phase.ids : []);
   const toolbarRow = useToolbarRow();
   const isWorking = phase.name === "working";
@@ -116,34 +117,37 @@ export function AiPanel({ api }: { api: Api }) {
       return;
     }
 
+    const handedOverIds = phase.name === "working" ? phase.ids : [];
     const onResult = (e: Event) => {
       const toast = toastFor((e as CustomEvent<unknown>).detail);
-      const changed = sceneVersion(api) !== versionAtSend.current;
-      if (toast.action === "undo") {
-        // A finished request shows its result, not the selection it was about (Figma Canvas 8).
-        api.updateScene({
-          appState: { selectedElementIds: {}, selectedGroupIds: {} },
-          captureUpdate: CaptureUpdateAction.NEVER,
-        });
-      }
-      if (toast.action === "undo" && !changed) {
-        delete toast.action;
-      }
-      setPhase({ name: "toast", toast });
+      const done = toast.action === "undo";
+      // Closed now, so no tool call reaches the draft while the apply waits for a gesture.
+      const draft = closeDraft();
+      afterGesture(api, () => {
+        const changed = endRequest(api, draft, handedOverIds, done);
+        if (done && !changed) {
+          delete toast.action;
+        }
+        setPhase({ name: "toast", toast });
+      });
     };
     window.addEventListener("ai-result", onResult);
     return () => window.removeEventListener("ai-result", onResult);
+    // phase.ids does not change while the request runs.
   }, [api, isWorking]);
 
-  // Undo stays only until the next change on the canvas; after that it would undo the user's edit.
+  // Undo stays only until the next change on the canvas, the selection included (Excalidraw makes
+  // a selection change its own undo step); after that it would undo the user's step instead.
   useEffect(() => {
     if (!offersUndo) {
       return;
     }
 
     const versionAtResult = sceneVersion(api);
+    const selectionAtResult = selectionKey(api);
     return api.onChange(() => {
-      if (sceneVersion(api) === versionAtResult) {
+      const unchanged = sceneVersion(api) === versionAtResult && selectionKey(api) === selectionAtResult;
+      if (unchanged) {
         return;
       }
       setPhase((current) => {
@@ -169,18 +173,22 @@ export function AiPanel({ api }: { api: Api }) {
     setLastRequest(request);
     setPhase({ name: "working", ids: request.ids });
     cancelPressed.current = false;
-    versionAtSend.current = sceneVersion(api);
+    // The draft is taken before the lock, so it holds the elements as they are, unlocked.
+    openDraft(api);
+    lockForRequest(api, request.ids);
     let screenshot: string;
     try {
       screenshot = await takeScreenshot(api, request.ids);
     } catch (e) {
       console.error("AI request: the screenshot failed", e);
+      endRequest(api, closeDraft(), request.ids, false);
       setPhase({ name: "toast", toast: FAILURES.agent_failed });
       return;
     }
 
     // The app has nothing to cancel yet, so the page answers the Cancel itself.
     if (cancelPressed.current) {
+      endRequest(api, closeDraft(), request.ids, false);
       setPhase({ name: "toast", toast: FAILURES.cancelled });
       return;
     }
@@ -263,6 +271,7 @@ export function AiPanel({ api }: { api: Api }) {
           onClose={() => setPhase({ name: "idle" })}
         />
       )}
+      {phase.name === "working" && view.handedOver && <LockedSelection box={view.handedOver} />}
       {phase.name === "working" && view.handedOver && (
         <div
           className="ai-placeholder"
@@ -384,6 +393,25 @@ function AiInput(props: {
   );
 }
 
+/** Canvas / Locked selection, 4 px outside the handed-over elements like Excalidraw's selection outline. */
+function LockedSelection({ box }: { box: Box }) {
+  const width = box.right - box.left + SELECTION_PADDING * 2;
+  const height = box.bottom - box.top + SELECTION_PADDING * 2;
+
+  // 1 px dashed #3c69fd at 60%. CSS `dashed` draws 3 px dashes; Figma's are 4 on, 4 off.
+  return (
+    <div
+      className="ai-locked"
+      style={{ left: box.left - SELECTION_PADDING, top: box.top - SELECTION_PADDING, width, height }}
+    >
+      <svg width={width} height={height} aria-hidden="true">
+        <rect x="0.5" y="0.5" width={Math.max(width - 1, 0)} height={Math.max(height - 1, 0)} />
+      </svg>
+      <div className="ai-lock-badge">{LockIcon}</div>
+    </div>
+  );
+}
+
 /** Enter or Escape that confirms or cancels an input method's candidate (Chinese, Japanese…). */
 function isComposing(e: KeyboardEvent) {
   return e.nativeEvent.isComposing || e.keyCode === 229;
@@ -417,6 +445,64 @@ function toastFor(result: unknown): Toast {
   const kind = typeof fields.error === "string" ? fields.error : "";
   const toast = kind in FAILURES ? FAILURES[kind as AiErrorKind] : FAILURES.agent_failed;
   return { ...toast };
+}
+
+/**
+ * Runs `run` now, or once the user's drag, resize, drawing or box selection ends. Applying in the
+ * middle of one would cut it short (the selection changes under it) and fold it into the AI's undo
+ * step.
+ */
+function afterGesture(api: Api, run: () => void) {
+  if (!isGestureRunning(api)) {
+    run();
+    return;
+  }
+
+  const stop = api.onChange(() => {
+    if (isGestureRunning(api)) {
+      return;
+    }
+    stop();
+    run();
+  });
+}
+
+function isGestureRunning(api: Api) {
+  const state = api.getAppState();
+  const drawing = !!state.newElement || !!state.multiElement || !!state.selectionElement;
+  return state.selectedElementsAreBeingDragged || state.isResizing || state.isRotating || drawing;
+}
+
+/**
+ * Ends the request on the canvas: the lock comes off, and the draft lands (done) or is thrown away.
+ * Returns whether the canvas changed.
+ */
+function endRequest(api: Api, draft: Draft | null, handedOverIds: string[], done: boolean): boolean {
+  unlockAfterRequest(api);
+  if (done) {
+    const changed = !!draft && applyDraft(api, draft);
+    // A finished request shows its result, not the selection it was about (Figma Canvas 8).
+    selectElements(api, []);
+    return changed;
+  }
+
+  // Failed or cancelled: the canvas is as it was, the selection included (Figma Canvas 9, A1).
+  selectElements(api, handedOverIds);
+  return false;
+}
+
+function selectElements(api: Api, ids: string[]) {
+  const existing = new Set(api.getSceneElements().map((e) => e.id));
+  const kept = ids.filter((id) => existing.has(id));
+  const selectedElementIds = Object.fromEntries(kept.map((id) => [id, true as const]));
+  api.updateScene({
+    appState: { selectedElementIds, selectedGroupIds: {} },
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
+}
+
+function selectionKey(api: Api) {
+  return Object.keys(api.getAppState().selectedElementIds).sort().join(",");
 }
 
 function sceneVersion(api: Api) {
@@ -647,6 +733,26 @@ const SpinnerIcon = (
       <path opacity="0.4" d="M2.46667 11L4.4 9.06667" />
       <path opacity="0.3" d="M0.733333 6.73333H3.4" />
       <path opacity="0.2" d="M2.46667 2.46667L4.4 4.4" />
+    </g>
+  </svg>
+);
+
+/** Canvas / Locked selection's badge: icon/lock at 12 px, white on the accent colour. */
+const LockIcon = (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="#FFFFFF"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <g transform="translate(2.6664 1.5)">
+      <path d="M8.1672 5.3336H2.5C1.96957 5.3336 1.46086 5.54431 1.08579 5.91939C0.710714 6.29446 0.5 6.80317 0.5 7.3336V10.3336C0.5 10.864 0.710714 11.3727 1.08579 11.7478C1.46086 12.1229 1.96957 12.3336 2.5 12.3336H8.1672C8.69763 12.3336 9.20634 12.1229 9.58141 11.7478C9.95649 11.3727 10.1672 10.864 10.1672 10.3336V7.3336C10.1672 6.80317 9.95649 6.29446 9.58141 5.91939C9.20634 5.54431 8.69763 5.3336 8.1672 5.3336Z" />
+      <path d="M5.3336 9.6664C5.44519 9.66986 5.55634 9.65087 5.66045 9.61055C5.76456 9.57023 5.85951 9.50942 5.93966 9.4317C6.01982 9.35399 6.08355 9.26097 6.12707 9.15816C6.17059 9.05535 6.19302 8.94484 6.19302 8.8332C6.19302 8.72156 6.17059 8.61105 6.12707 8.50824C6.08355 8.40543 6.01982 8.31241 5.93966 8.2347C5.85951 8.15699 5.76456 8.09617 5.66045 8.05585C5.55634 8.01553 5.44519 7.99654 5.3336 8C5.11709 8.00671 4.9117 8.09743 4.76092 8.25296C4.61014 8.40848 4.52582 8.61659 4.52582 8.8332C4.52582 9.04981 4.61014 9.25792 4.76092 9.41344C4.9117 9.56897 5.11709 9.65969 5.3336 9.6664Z" />
+      <path d="M2.6672 5.1664V2.8336C2.6672 1.5448 3.8608 0.5 5.3336 0.5C6.8064 0.5 8 1.5448 8 2.8336V5.1664" />
     </g>
   </svg>
 );

@@ -245,3 +245,38 @@
 .ai-placeholder-row:nth-of-type(4) {
   background: rgba(60, 105, 253, 0.05);
 }
+
+/* Canvas / Locked selection: the elements handed to the AI while it works. Excalidraw's own
+   `locked` flag keeps the user off them (lock.ts); this only draws the look, 4 px outside the
+   elements like Excalidraw's selection outline. */
+.ai-locked {
+  position: fixed;
+  z-index: 3;
+  /* "Dimmed" has no value in the design (docs/figma/README.md): the 35% white veil under the
+     Figma tint is our choice, not the design's. Light theme only, like the rest of the page. */
+  background:
+    linear-gradient(rgba(60, 105, 253, 0.04), rgba(60, 105, 253, 0.04)),
+    rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+.ai-locked > svg {
+  position: absolute;
+  inset: 0;
+}
+.ai-locked rect {
+  fill: none;
+  stroke: rgba(60, 105, 253, 0.6);
+  stroke-dasharray: 4 4;
+}
+.ai-lock-badge {
+  position: absolute;
+  top: -11px;
+  right: -11px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  background: var(--color-accent);
+}

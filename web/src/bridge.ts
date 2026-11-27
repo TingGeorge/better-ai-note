@@ -2,7 +2,9 @@
 // server) can run on the canvas. Every call takes and returns JSON strings:
 //   handle("add_elements", '{"elements":[...]}') -> '{"ok":true,"result":{...}}'
 //                                                 or '{"ok":false,"error":"..."}'
-// Edits made here go through Excalidraw's history, so the user can ⌘Z them.
+// The AI's canvas tools (get_scene, add_elements, add_mermaid, update_elements, delete_elements,
+// export_image) work on the running request's draft (draft.ts), never on the canvas itself; the
+// draft lands on the canvas as one undo step when the request is done.
 
 import {
   CaptureUpdateAction,
@@ -18,6 +20,8 @@ import {
   serializeAsJSON,
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { closeDraft, requireDraft, type Draft } from "./draft";
+import { forgetRequestLock, withoutRequestLock } from "./lock";
 import { postNative } from "./native";
 
 type Api = ExcalidrawImperativeAPI;
@@ -56,7 +60,7 @@ let lastAutosaveKey = "";
 export function autosaveSnapshot(api: Api) {
   const appState = api.getAppState();
   return {
-    scene: serializeAsJSON(api.getSceneElements(), appState, api.getFiles(), "local"),
+    scene: serializeAsJSON(withoutRequestLock(api.getSceneElements()), appState, api.getFiles(), "local"),
     theme: appState.theme,
   };
 }
@@ -145,6 +149,10 @@ function commit(api: Api, elements: El[]) {
 
 function liveElements(api: Api): El[] {
   return api.getSceneElements() as El[];
+}
+
+function draftElements(draft: Draft): El[] {
+  return draft.elements.filter((e) => !e.isDeleted);
 }
 
 function boundTextOf(el: El, byId: Map<string, El>): El | undefined {
@@ -283,7 +291,7 @@ export function bytesToBase64(bytes: Uint8Array) {
 // Operations
 
 function getScene(api: Api, p: Params) {
-  const live = liveElements(api);
+  const live = draftElements(requireDraft());
   const byId = new Map(live.map((e) => [e.id, e]));
   const appState = api.getAppState();
   const elements = live
@@ -314,8 +322,9 @@ function addElements(api: Api, p: Params) {
   if (!Array.isArray(skeletons) || skeletons.length === 0) {
     throw new Error("`elements` must be a non-empty array");
   }
-  const sceneAll = api.getSceneElementsIncludingDeleted() as El[];
-  const live = new Map(liveElements(api).map((e) => [e.id, e]));
+  const draft = requireDraft();
+  const sceneAll = draft.elements;
+  const live = new Map(draftElements(draft).map((e) => [e.id, e]));
   const usedIds = new Set(sceneAll.map((e) => e.id));
   for (const s of skeletons) {
     if (!s || typeof s !== "object" || typeof s.type !== "string") {
@@ -386,12 +395,13 @@ function addElements(api: Api, p: Params) {
     extraBound.has(e.id) ? newElementWith(e, { boundElements: [...(e.boundElements ?? []), ...extraBound.get(e.id)!] }) : e,
   );
   const newEls = [...created.values()];
-  commit(api, [...existing, ...newEls]);
-  if (p.zoom_to_fit !== false) zoomToFit(api);
+  draft.elements = [...existing, ...newEls];
+  if (p.zoom_to_fit !== false) draft.zoomOnApply = true;
   return { created: createdSummary(newEls) };
 }
 
-async function addMermaid(api: Api, p: Params) {
+async function addMermaid(_api: Api, p: Params) {
+  const draft = requireDraft();
   if (typeof p.definition !== "string" || !p.definition.trim()) throw new Error("`definition` is required");
   const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
   const fontSize = typeof p.font_size === "number" ? p.font_size : 16;
@@ -402,7 +412,7 @@ async function addMermaid(api: Api, p: Params) {
     throw new Error(`Mermaid parse error: ${e?.message ?? e}`);
   }
   let els: El[] = convertToExcalidrawElements(parsed.elements as any, { regenerateIds: true });
-  const live = liveElements(api);
+  const live = draftElements(draft);
   if (live.length && els.length) {
     // Put the new diagram to the right of whatever is already on the canvas.
     const [, minY, maxX] = getCommonBounds(live);
@@ -411,9 +421,9 @@ async function addMermaid(api: Api, p: Params) {
     const dy = minY - nMinY;
     els = els.map((e) => ({ ...e, x: e.x + dx, y: e.y + dy }));
   }
-  if (parsed.files) api.addFiles(Object.values(parsed.files) as any);
-  commit(api, [...api.getSceneElementsIncludingDeleted(), ...els]);
-  if (p.zoom_to_fit !== false) zoomToFit(api);
+  if (parsed.files) Object.assign(draft.files, parsed.files);
+  draft.elements = [...draft.elements, ...els];
+  if (p.zoom_to_fit !== false) draft.zoomOnApply = true;
   return { created: createdSummary(els), bounds: sceneBounds(els) };
 }
 
@@ -426,7 +436,8 @@ const UPDATABLE = [
 function updateElements(api: Api, p: Params) {
   const updates: Params[] = p.updates;
   if (!Array.isArray(updates) || updates.length === 0) throw new Error("`updates` must be a non-empty array");
-  const all = api.getSceneElementsIncludingDeleted() as El[];
+  const draft = requireDraft();
+  const all = draft.elements;
   const cur = new Map<string, El>(all.map((e) => [e.id, e]));
   const touched = new Set<string>();
   const put = (id: string, patch: Params) => {
@@ -529,7 +540,7 @@ function updateElements(api: Api, p: Params) {
 
   const strip = ({ version, versionNonce, updated, ...rest }: El) => rest;
   const next = all.map((e) => (touched.has(e.id) ? newElementWith(e, strip(cur.get(e.id))) : e));
-  commit(api, next);
+  draft.elements = next;
   const byId = new Map(next.map((e) => [e.id, e]));
   return { updated: updates.map((u) => summarize(byId.get(u.id), byId)) };
 }
@@ -537,7 +548,8 @@ function updateElements(api: Api, p: Params) {
 function deleteElements(api: Api, p: Params) {
   const ids: string[] = p.ids;
   if (!Array.isArray(ids) || ids.length === 0) throw new Error("`ids` must be a non-empty array");
-  const all = api.getSceneElementsIncludingDeleted() as El[];
+  const draft = requireDraft();
+  const all = draft.elements;
   const byId = new Map(all.map((e) => [e.id, e]));
   const doomed = new Set<string>();
   for (const id of ids) {
@@ -557,7 +569,7 @@ function deleteElements(api: Api, p: Params) {
     }
     return Object.keys(patch).length ? newElementWith(e, patch) : e;
   });
-  commit(api, next);
+  draft.elements = next;
   return { deleted: [...doomed] };
 }
 
@@ -571,7 +583,8 @@ function clearCanvas(api: Api) {
 async function exportImage(api: Api, p: Params) {
   const format = p.format ?? "png";
   if (format !== "png" && format !== "svg") throw new Error('`format` must be "png" or "svg"');
-  let elements = liveElements(api);
+  const draft = requireDraft();
+  let elements = draftElements(draft);
   if (Array.isArray(p.element_ids) && p.element_ids.length) {
     const ids = new Set<string>(p.element_ids);
     elements = elements.filter((e) => ids.has(e.id) || (e.containerId && ids.has(e.containerId)));
@@ -583,7 +596,7 @@ async function exportImage(api: Api, p: Params) {
     exportWithDarkMode: p.dark_mode ?? false,
     exportEmbedScene: false,
   };
-  const files = api.getFiles();
+  const files = { ...api.getFiles(), ...draft.files };
   const exportPadding = typeof p.padding === "number" ? p.padding : 20;
   if (format === "svg") {
     const svg = await exportToSvg({ elements, appState, files, exportPadding });
@@ -615,6 +628,9 @@ async function exportImage(api: Api, p: Params) {
 
 async function loadSceneJson(api: Api, p: Params) {
   if (typeof p.json !== "string") throw new Error("`json` is required");
+  // A running request's draft and lock belong to the drawing being replaced.
+  closeDraft();
+  forgetRequestLock();
   const data = await loadFromBlob(
     new Blob([p.json], { type: "application/json" }),
     api.getAppState(),
@@ -632,6 +648,8 @@ async function loadSceneJson(api: Api, p: Params) {
 }
 
 function newScene(api: Api) {
+  closeDraft();
+  forgetRequestLock();
   api.resetScene();
   api.history.clear();
   markSaved(api);
@@ -692,7 +710,9 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
     return {};
   },
   // Used by the Mac app itself:
-  get_scene_json: (api) => ({ json: serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), "local") }),
+  get_scene_json: (api) => ({
+    json: serializeAsJSON(withoutRequestLock(api.getSceneElements()), api.getAppState(), api.getFiles(), "local"),
+  }),
   get_autosave: (api) => autosaveSnapshot(api),
   load_scene_json: loadSceneJson,
   new_scene: newScene,

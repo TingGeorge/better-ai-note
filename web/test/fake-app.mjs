@@ -6,13 +6,39 @@
 import { createServer } from "node:net";
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { startHarness } from "./harness.mjs";
+import { startHarness, waitFor } from "./harness.mjs";
 
 const ANYTIME = new Set(["ping", "diagnostics", "status"]);
-const FORWARDED = new Set([
-  ...ANYTIME, "get_scene", "add_elements", "add_mermaid", "update_elements",
-  "delete_elements", "clear_canvas", "export_image", "zoom_to_fit",
+/** The page runs these only inside an AI request (web/src/draft.ts). */
+const AI_TOOLS = new Set([
+  "get_scene", "add_elements", "add_mermaid", "update_elements", "delete_elements", "export_image",
 ]);
+const FORWARDED = new Set([...ANYTIME, ...AI_TOOLS, "clear_canvas", "zoom_to_fit"]);
+
+/** The bridge as the app drives it: the AI's tools inside a request, everything else directly. */
+export function callAsApp(h, method, params) {
+  return AI_TOOLS.has(method) ? callInRequest(h, method, params) : h.call(method, params);
+}
+
+/**
+ * Runs one canvas tool the way the app does: inside an AI request. Plays the user asking (the AI
+ * button, Enter) and the app answering "done", which puts the tool's change on the canvas as one
+ * undo step. Returns the bridge's raw answer ({ ok, result } or { ok: false, error }).
+ * ponytail: one call at a time (it drives the page's AI input); callers await each call.
+ */
+export async function callInRequest(h, method, params) {
+  const sends = () => h.messages.filter((m) => m.type === "aiSend").length;
+  const before = sends();
+  await h.page.click(".ai-button");
+  await h.page.keyboard.type("tool call");
+  await h.page.keyboard.press("Enter");
+  await waitFor(() => sends() > before, 20000, `aiSend for ${method}`);
+  try {
+    return await h.call(method, params);
+  } finally {
+    await h.call("ai_result", { status: "done", message: "Done." });
+  }
+}
 
 export async function startFakeApp(home) {
   const h = await startHarness();
@@ -24,7 +50,8 @@ export async function startFakeApp(home) {
     if (!ANYTIME.has(method) && !doc.file) {
       throw new Error("No drawing is open in Invic. Ask the user to create a new file (File > New File…) or open one in the app, then try again.");
     }
-    const res = await h.call(method, params);
+    // The app only relays the AI's tools while a request runs; outside one the page refuses them.
+    const res = await callAsApp(h, method, params);
     if (!res.ok) throw new Error(res.error);
     if (method === "get_scene") return { ...res.result, file: doc.file, dirty: dirty() };
     return res.result;
