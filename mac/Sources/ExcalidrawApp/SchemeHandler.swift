@@ -10,11 +10,11 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
     static let startURL = URL(string: "excalidraw://app/index.html")!
 
     private let root: URL
-    private let session: () -> Data
+    /// The body of __native__/session; set by the window once it exists.
+    var session: () -> Data = { Data("{}".utf8) }
 
-    init(root: URL, session: @escaping () -> Data) {
+    init(root: URL) {
         self.root = root.standardizedFileURL
-        self.session = session
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -41,12 +41,17 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
                 data = Data("Not found".utf8)
             }
         }
-        let headers = [
+        var headers = [
             "Content-Type": type,
             "Content-Length": String(data.count),
             "Cache-Control": "no-store",
-            "Access-Control-Allow-Origin": "*",
         ]
+        // The session holds the user's folder paths: only the app's own page may read it.
+        // ponytail: the bundled files keep the header from upstream; whether anything (fonts,
+        // module scripts under this scheme) needs it was not checked in the app
+        if path != "/__native__/session" {
+            headers["Access-Control-Allow-Origin"] = "*"
+        }
         task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!)
         task.didReceive(data)
         task.didFinish()

@@ -3,7 +3,7 @@ import AppKit
 import BridgeCore
 
 /// Listens on the Unix socket for the MCP server (excalidraw-mcp) and passes its requests to
-/// the page of the frontmost drawing window. Only canvas operations are allowed: agents can't
+/// the page of the app's one window. Only canvas operations are allowed: agents can't
 /// open, save or export files.
 @MainActor
 final class AppBridge {
@@ -15,15 +15,12 @@ final class AppBridge {
         "delete_elements", "clear_canvas", "export_image", "zoom_to_fit",
     ]
 
-    /// The drawing window agents work on (the frontmost one), nil when no drawing is open.
+    /// The window agents work on; nil only before it exists.
     private let canvas: () -> CanvasController?
-    /// Every drawing window (window_info, for tests).
-    private let canvases: () -> [CanvasController]
     private var server: LineServer?
 
-    init(canvas: @escaping () -> CanvasController?, canvases: @escaping () -> [CanvasController]) {
+    init(canvas: @escaping () -> CanvasController?) {
         self.canvas = canvas
-        self.canvases = canvases
     }
 
     func start() throws {
@@ -56,21 +53,20 @@ final class AppBridge {
             }
         }
 
-        // Agents work on the drawing the user has open (the frontmost one); they never open or
-        // save files.
-        guard let canvas = canvas() ?? canvases().first else {
+        // Agents work on the note the user has open; they never open or save notes.
+        guard let canvas = canvas() else {
             if method == "window_info" { return respond(.success(["visibleWindows": .int(Self.visibleWindows)])) }
             return respond(
                 .failure(
                     BridgeError(
-                        "No drawing is open in Invic. Ask the user to create a new file (File > New File…) or open one in the app, then try again."
+                        "No drawing is open in Invic. Ask the user to create a new note (File > New Note…) or open one in the app, then try again."
                     )))
         }
         if !Self.anytime.contains(method) && !canvas.hasDocument {
             return respond(
                 .failure(
                     BridgeError(
-                        "No drawing is open in Invic. Ask the user to create a new file (File > New File…) or open one in the app, then try again."
+                        "No drawing is open in Invic. Ask the user to create a new note (File > New Note…) or open one in the app, then try again."
                     )))
         }
 
@@ -89,7 +85,7 @@ final class AppBridge {
                     "trafficLightsEnd": .double(Double(canvas.trafficLightsEnd)),
                     "trafficLightPasses": .int(canvas.trafficLightPasses),
                     "trafficLightMoves": .int(canvas.trafficLightMoves),
-                    // Middle of the traffic lights, from the top of the window (the row's middle is 26).
+                    // Middle of the traffic lights, from the top of the window (the row's middle is 20).
                     "trafficLightsMiddle": .double(
                         Double(
                             canvas.window.standardWindowButton(.closeButton).map {
@@ -117,10 +113,9 @@ final class AppBridge {
                             return chain.joined(separator: " < ")
                         }.joined(separator: "\n")),
                     "appearance": .string(canvas.window.effectiveAppearance.name == .darkAqua ? "dark" : "light"),
-                    // The drawing windows or the start screen, never both.
                     "visibleWindows": .int(Self.visibleWindows),
-                    // Every drawing open, frontmost first.
-                    "files": .array(canvases().compactMap { $0.file.map { .string($0.path) } }),
+                    // The open note's drawing; empty at Home (a list, as when there were several windows).
+                    "files": .array(canvas.file.map { [.string($0.path)] } ?? []),
                 ]))
 
         case "get_scene":

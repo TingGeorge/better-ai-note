@@ -1,0 +1,143 @@
+#if os(macOS)
+import BridgeCore
+import Foundation
+
+// A note is an ordinary folder holding its drawing, `<folder name>.excalidraw`, and the AI's
+// memory of it, `memory.jsonl` (written by the server). These rules only look at names, so they
+// can be checked without the app (Tests/ExcalidrawAppTests).
+
+let memoryFileName = "memory.jsonl"
+
+/// How many recent notes the shell remembers (Home shows a few and "View all (N)").
+let recentNotesLimit = 50
+
+/// What a drawing opened on its own (Finder, the Dock, the open panel) belongs to.
+enum DrawingNote: Equatable {
+    /// It is the drawing of the note in this folder.
+    case note(URL)
+    /// It sits in a note folder whose drawing is another one (that file's name).
+    case otherDrawing(String)
+    /// It sits in a folder with the AI's memory of a note but several drawings, none named
+    /// after the folder: which one is the note is unclear.
+    case unclearNote
+    /// A loose drawing: not in a note folder.
+    case loose
+}
+
+/// Which drawing in a folder is the note's.
+enum NoteCanvas: Equatable {
+    case existing(URL)
+    /// An empty folder (or one holding only memory.jsonl): a blank drawing goes here.
+    case missing(URL)
+    /// The note's drawing is in iCloud and not downloaded to this Mac (its file name).
+    case notDownloaded(String)
+    /// Not a note folder: other files, or drawings none of which is the note's.
+    case notANote
+}
+
+/// The note folder a drawing opened on its own belongs to. Only `.note` opens it as is, so
+/// memory.jsonl never lands next to loose drawings (on the Desktop, say) and a note is never
+/// nested inside another.
+func noteFor(drawing file: URL, siblingNames: [String]) -> DrawingNote {
+    let folder = file.deletingLastPathComponent()
+    switch noteCanvas(in: folder, fileNames: siblingNames) {
+    case .existing(let canvas):
+        if canvas.lastPathComponent == file.lastPathComponent {
+            return .note(folder)
+        }
+        return .otherDrawing(canvas.lastPathComponent)
+    case .notDownloaded(let name):
+        return .otherDrawing(name)
+    case .missing, .notANote:
+        return siblingNames.contains(memoryFileName) ? .unclearNote : .loose
+    }
+}
+
+/// The note's drawing in `folder`, from the names of the files in it:
+/// 1. `<folder name>.excalidraw` (any letter case; also when it is an iCloud placeholder);
+/// 2. else its only drawing, when memory.jsonl or nothing else is beside it (a renamed note);
+/// 3. else, in a folder with no visible entries but memory.jsonl, a new `<folder name>.excalidraw`;
+/// 4. else it is not a note folder.
+func noteCanvas(in folder: URL, fileNames: [String]) -> NoteCanvas {
+    let expected = folder.lastPathComponent + ".excalidraw"
+
+    // Hidden files, "._x.excalidraw" (AppleDouble on non-Mac disks) included, are not entries
+    let visible = fileNames.filter { !$0.hasPrefix(".") }
+    let drawings = visible.filter(isDrawingName)
+    // iCloud keeps a file that is not downloaded as ".<name>.icloud"
+    let placeholders = fileNames.compactMap(iCloudPlaceholderName).filter(isDrawingName)
+    let others = visible.filter { $0 != memoryFileName }
+
+    if let named = drawings.first(where: { sameName($0, expected) }) {
+        return .existing(folder.appendingPathComponent(named))
+    }
+
+    if let named = placeholders.first(where: { sameName($0, expected) }) {
+        return .notDownloaded(named)
+    }
+
+    let isRenamedNote = drawings.count == 1 && placeholders.isEmpty
+        && (fileNames.contains(memoryFileName) || others.count == 1)
+    if isRenamedNote {
+        return .existing(folder.appendingPathComponent(drawings[0]))
+    }
+
+    if drawings.isEmpty && placeholders.count == 1 && others.isEmpty {
+        return .notDownloaded(placeholders[0])
+    }
+
+    if others.isEmpty && placeholders.isEmpty {
+        return .missing(folder.appendingPathComponent(expected))
+    }
+
+    return .notANote
+}
+
+private func isDrawingName(_ name: String) -> Bool {
+    (name as NSString).pathExtension.lowercased() == "excalidraw"
+}
+
+/// Swift compares strings by canonical equivalence, so NFC and NFD spellings match too.
+private func sameName(_ a: String, _ b: String) -> Bool {
+    a.lowercased() == b.lowercased()
+}
+
+/// "x.excalidraw" for iCloud's ".x.excalidraw.icloud", nil for any other name.
+private func iCloudPlaceholderName(_ name: String) -> String? {
+    let suffix = ".icloud"
+    guard name.hasPrefix("."), name.hasSuffix(suffix), name.count > suffix.count + 1 else { return nil }
+
+    return String(name.dropFirst().dropLast(suffix.count))
+}
+
+/// The same folder however it was spelled (trailing slash, "..", a symlink such as /tmp, NFC or
+/// NFD). Resolving symlinks reads the disk for the parts that exist.
+func noteKey(_ folder: URL) -> String {
+    folder.standardizedFileURL.resolvingSymlinksInPath().path
+}
+
+struct RecentNote: Codable, Equatable {
+    /// The note folder, as noteKey gives it.
+    var path: String
+    var opened: Date
+}
+
+/// `folder` first, opened at `date`; each folder once; at most recentNotesLimit.
+func recentNotes(_ list: [RecentNote], adding folder: URL, at date: Date) -> [RecentNote] {
+    let key = noteKey(folder)
+    var updated = list.filter { $0.path != key }
+    updated.insert(RecentNote(path: key, opened: date), at: 0)
+    return Array(updated.prefix(recentNotesLimit))
+}
+
+/// What the page shows for a note (see "set_shell_state" in CanvasController.swift).
+func noteJSON(_ folder: URL) -> [String: JSON] {
+    let key = noteKey(folder)
+    let location = ((key as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath
+    return [
+        "name": .string((key as NSString).lastPathComponent),
+        "path": .string(key),
+        "location": .string(location),
+    ]
+}
+#endif

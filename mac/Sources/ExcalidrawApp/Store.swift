@@ -4,7 +4,7 @@ import CryptoKit
 import Foundation
 
 /// App state kept in ~/Library/Application Support/Invic/:
-/// - recent files, theme and library;
+/// - recent notes (folders), theme and library;
 /// - the drawings open in this session, each with a recovery copy (autosave/<hash>.excalidraw).
 ///   A recovery copy never touches the user's file: only ⌘S does. It is used only if the app
 ///   was killed with unsaved changes in that drawing; a normal close or quit (after "Save" /
@@ -19,7 +19,8 @@ final class Store {
     private struct State: Codable {
         var open: [OpenFile]?
         var theme: String?
-        var recent: [String]? = []
+        // Before note folders, `recent` held drawing files; it is no longer read (they are dropped)
+        var notes: [RecentNote]? = []
         // Before several windows: the one drawing that was open.
         var currentFile: String?
         var dirty: Bool?
@@ -30,7 +31,8 @@ final class Store {
     private var open: [(url: URL, dirty: Bool)] = []
     /// "light" / "dark", or nil to follow the system.
     private var theme: String?
-    private(set) var recentFiles: [URL] = []
+    /// Note folders, most recently opened first. May include folders that are gone.
+    private(set) var recentNotes: [RecentNote] = []
     /// Files that were open with unsaved changes when the app was last killed.
     private(set) var recoverableFiles: [URL] = []
     private var library: String?
@@ -46,7 +48,7 @@ final class Store {
         guard let data = try? Data(contentsOf: stateURL), let state = try? JSONDecoder().decode(State.self, from: data)
         else { return }
         theme = state.theme
-        recentFiles = (state.recent ?? []).map { URL(fileURLWithPath: $0) }
+        recentNotes = state.notes ?? []
         var killed = (state.open ?? []).filter(\.dirty).map { URL(fileURLWithPath: $0.file) }
         if state.open == nil, state.dirty == true, let path = state.currentFile {
             let url = URL(fileURLWithPath: path)
@@ -56,7 +58,7 @@ final class Store {
             killed = [url]
         }
         recoverableFiles = killed.filter { Self.validJSON(at: autosaveURL(for: $0)) != nil }
-        // Until each is opened again (or removed from the recent files), they stay recoverable.
+        // Until each is opened again, they stay recoverable.
         open = recoverableFiles.map { ($0, true) }
     }
 
@@ -80,15 +82,7 @@ final class Store {
         recoverableFiles.removeAll { key($0) == key(url) }
         open.removeAll { key($0.url) == key(url) }
         open.append((url, dirty))
-        noteRecent(url)
-    }
-
-    /// Save As: the drawing is now `url`; its recovery copy goes with it.
-    func documentMoved(from old: URL, to url: URL, dirty: Bool) {
-        guard key(old) != key(url) else { return documentOpened(url, dirty: dirty) }
-        open.removeAll { key($0.url) == key(old) }
-        discardAutosave(for: old)
-        documentOpened(url, dirty: dirty)
+        persistState()
     }
 
     /// The drawing was closed on purpose (saved or changes discarded): forget its recovery copy.
@@ -109,40 +103,53 @@ final class Store {
         persistState()
     }
 
-    func noteRecent(_ url: URL) {
-        recentFiles.removeAll { key($0) == key(url) }
-        recentFiles.insert(url, at: 0)
-        recentFiles = Array(recentFiles.prefix(10))
+    func noteOpened(_ folder: URL) {
+        recentNotes = ExcalidrawApp.recentNotes(recentNotes, adding: folder, at: Date())
         persistState()
     }
 
-    func removeRecent(_ url: URL) {
-        recentFiles.removeAll { key($0) == key(url) }
-        if isRecoverable(url) {
-            recoverableFiles.removeAll { key($0) == key(url) }
-            documentClosed(url)
-        }
+    /// The folder was not found: drop its row only. Its drawing's recovery copy stays (an
+    /// unplugged disk is not a deleted note).
+    func removeRecent(_ folder: URL) {
+        recentNotes.removeAll { $0.path == noteKey(folder) }
         persistState()
     }
 
-    /// A small preview of `file` for the start screen (written when the file is opened or saved).
-    func thumbnailURL(for file: URL) -> URL {
-        let digest = SHA256.hash(data: Data(file.standardizedFileURL.path.utf8))
-        let name = digest.map { String(format: "%02x", $0) }.joined().prefix(32)
-        return directory.appendingPathComponent("thumbnails/\(name).png")
+    /// The page lost the drawing (its web process ended) with unsaved changes: its recovery
+    /// copy is what gets them back, as after a kill. false when there is no usable copy.
+    @discardableResult
+    func keepForRecovery(_ url: URL) -> Bool {
+        flush()
+        guard Self.validJSON(at: autosaveURL(for: url)) != nil else { return false }
+
+        if !isRecoverable(url) { recoverableFiles.append(url) }
+        persistState()
+        return true
     }
 
-    func saveThumbnail(_ png: Data?, for file: URL) {
-        let url = thumbnailURL(for: file)
-        io.async {
-            if let png {
-                try? FileManager.default.createDirectory(
-                    at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? png.write(to: url, options: .atomic)
-            } else {
-                try? FileManager.default.removeItem(at: url)
+    /// The drawing was moved (into a new note folder): its pending recovery copy goes with it.
+    func recoveryMoved(from old: URL, to url: URL) {
+        guard isRecoverable(old) else { return }
+
+        let from = autosaveURL(for: old)
+        let to = autosaveURL(for: url)
+        io.sync {
+            do {
+                try FileManager.default.moveItem(at: from, to: to)
+            } catch {
+                NSLog("Invic: could not move the recovery copy of \(old.path) to \(url.path): \(error)")
             }
         }
+        recoverableFiles = recoverableFiles.map { key($0) == key(old) ? url : $0 }
+        open = open.map { key($0.url) == key(old) ? (url, $0.dirty) : $0 }
+        persistState()
+    }
+
+    /// File > Open Recent > Clear Menu. The open note stays: it is always in the list.
+    func clearRecent(keeping openNote: URL?) {
+        let kept = openNote.map(noteKey)
+        recentNotes = recentNotes.filter { $0.path == kept }
+        persistState()
     }
 
     /// "system", "light" or "dark" (Settings, the View menu, Excalidraw's own menu).
@@ -164,14 +171,11 @@ final class Store {
         }
     }
 
-    /// Saves the library (shared by all windows). false when it is what was saved last.
-    @discardableResult
-    func saveLibrary(_ items: String) -> Bool {
-        guard items != library else { return false }
+    func saveLibrary(_ items: String) {
+        guard items != library else { return }
         library = items
         let url = libraryURL
         io.async { try? Data(items.utf8).write(to: url, options: .atomic) }
-        return true
     }
 
     /// Wait for pending writes (before quitting).
@@ -179,19 +183,22 @@ final class Store {
         io.sync {}
     }
 
-    /// Startup data for each window's page (GET excalidraw://app/__native__/session). The page
-    /// starts empty; drawings are loaded when the user opens a file.
-    func sessionJSON() -> Data {
+    /// Startup data for the page (GET excalidraw://app/__native__/session). The page starts
+    /// empty; drawings are loaded when the user opens a note. `shellState` is what
+    /// set_shell_state sends (see CanvasController.swift).
+    func sessionJSON(shellState: JSON) -> Data {
         flush()
         let library = self.library ?? Self.validJSON(at: libraryURL) ?? "null"
         let themeJSON = JSON.string(themePreference).text
-        return Data("{\"scene\":null,\"theme\":\(themeJSON),\"dirty\":false,\"library\":\(library)}".utf8)
+        let session = "{\"scene\":null,\"theme\":\(themeJSON),\"dirty\":false,\"library\":\(library),"
+            + "\"shellState\":\(shellState.text)}"
+        return Data(session.utf8)
     }
 
     private func persistState() {
         let state = State(
             open: open.map { OpenFile(file: $0.url.path, dirty: $0.dirty) }, theme: theme,
-            recent: recentFiles.map(\.path))
+            notes: recentNotes)
         guard let data = try? JSONEncoder().encode(state) else { return }
         let url = stateURL
         io.async { try? data.write(to: url, options: .atomic) }

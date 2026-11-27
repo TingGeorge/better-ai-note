@@ -17,18 +17,22 @@ final class ServerProcess {
     private var stdinWriter: FileHandle?
     private var restartedAfterCrash = false
     /// Looked up once per launch (the login shell is slow), and again by restart().
-    private var claudePath: String?
-    private var hasLookedForClaude = false
+    private(set) var claudePath: String?
+    private(set) var hasLookedForClaude = false
+    /// Called after each look for Claude Code (the status bar shows the result).
+    var onClaudeLookup: (() -> Void)?
 
     func start() {
-        guard let executable = serverExecutable() else {
-            NSLog("Invic: no bundled server (Contents/MacOS/invic-server or INVIC_SERVER_PATH); continuing without it")
-            return
-        }
-
+        // Also without a bundled server (swift build): the status bar shows what was found
         if !hasLookedForClaude {
             claudePath = findClaude()
             hasLookedForClaude = true
+            onClaudeLookup?()
+        }
+
+        guard let executable = serverExecutable() else {
+            NSLog("Invic: no bundled server (Contents/MacOS/invic-server or INVIC_SERVER_PATH); continuing without it")
+            return
         }
 
         let logDirectory = AppPaths.supportDirectory.appendingPathComponent("Logs", isDirectory: true)

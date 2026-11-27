@@ -1,3 +1,110 @@
+// The page and the shell: the messages the screens around the canvas need (Home, title bar,
+// sidebar, status bar). The page never touches the file system or the server; the shell does.
+// Types below are TypeScript, as the page sees them.
+//
+// SHELL -> PAGE: window.excalidrawBridge.handle(method, JSON text)
+//
+//   set_shell_state  ShellState
+//     The whole state; each one replaces the last. Sent right after every "ready" (also after
+//     the page reloads), after a note opens or closes, when the recent notes change, and after
+//     each look for Claude Code. The same object is in the session (GET __native__/session) as
+//     `shellState`, so the first render is already right.
+//
+//     type ShellState = {
+//       note: Note | null;          // the open note, non-null only once its scene is loaded in
+//                                   // the page; null: no note open, show Home
+//       recentNotes: RecentNote[];  // most recently opened first; an open note is normally first,
+//                                   // but is missing if its folder was deleted meanwhile
+//       claudeCode: ClaudeCode;
+//     };
+//     type Note = {
+//       name: string;      // the note folder's name, e.g. "ai-note-test". The title bar and the
+//                          // status bar take the title and folder from here, not set_document_info
+//       path: string;      // the note folder, absolute, e.g. "/Users/me/Desktop/ai-note-test"
+//       location: string;  // the folder the note folder is in, with "~" for the home folder,
+//                          // e.g. "~/Desktop" (status bar left; right side of a Home recent row)
+//     };
+//     type RecentNote = Note & {
+//       openedAt: number;  // when it was last opened, ms since 1970 (as Date.now())
+//     };
+//       - Only folders that exist right now, at most 50. Home's "View all (N)": N is the length.
+//       - Find the open note in recentNotes by path (equal to note.path), not by index 0; the
+//         sidebar marks that row.
+//       - The page formats openedAt the way the design shows it: today the time ("14:05"),
+//         "Yesterday", this year "Nov 20", older "Nov 20, 2025". "Today" and "Yesterday" are by the
+//         local calendar; the time follows the user's 12/24-hour setting.
+//     type ClaudeCode = {
+//       state: "checking" | "found" | "not_found";
+//       path: string | null;  // the claude executable, when found
+//     };
+//       - "checking": still looking (status bar "Checking Claude Code…"). "found": an executable
+//         claude exists; version and sign-in are not checked yet, so until part 7 the status bar
+//         shows "Claude Code ready". "not_found": "Claude Code not ready".
+//       - Part 7 adds states (not signed in, version too old…) and fields (version): show any state
+//         other than "checking" and "found" as "Claude Code not ready"; ignore unknown fields.
+//
+//   set_document_info  { fullscreen: boolean; trafficLightsEnd: number; name?: string; folder?: string }
+//     (Kept from before.) name = note.name and folder = note.location, both absent at Home;
+//     Excalidraw names exported images after `name`. fullscreen: no traffic lights then.
+//     trafficLightsEnd: page x where the traffic lights end (they start at x 14 and are centred
+//     20 from the top; the page leaves that room in its title bar). Sent on every ready, when a
+//     note opens or closes, on full screen changes and when the traffic lights move.
+//
+// PAGE -> SHELL: window.webkit.messageHandlers.native.postMessage(message). No reply; the page
+// learns the outcome from the next set_shell_state.
+//
+//   { type: "menu"; action: "new" }   New note (Home card "New note", ⌘N): the system save panel
+//                                     asks for a name and a place; the shell makes the empty folder,
+//                                     adds it to the recent notes, then opens it, asking about unsaved
+//                                     changes in the open note at that point and only then writing the
+//                                     blank drawing (Cancel there keeps the open note; the new one
+//                                     stays listed). A name taken by a file or by a folder that is not
+//                                     a note: an alert asks for another name.
+//   { type: "menu"; action: "open" }  Open (Home card "Open…", sidebar "Open Other…", ⌘O): the
+//                                     system open panel, choosing a note folder or the drawing in one.
+//                                     A folder that is not a note (other files, or drawings none of
+//                                     which is the note's), a drawing in iCloud not downloaded yet,
+//                                     or a drawing in a note folder that is not the note's drawing:
+//                                     an alert says so and nothing opens. A loose drawing: an alert
+//                                     offers to move it into a new note folder.
+//   { type: "menu"; action: "save" }  Saves the open note's drawing (⌘S).
+//   { type: "openRecentNote"; path: string }
+//                                     Opens a recent note (Home row, sidebar row). `path` must be one
+//                                     of recentNotes[].path, anything else is ignored. A folder that
+//                                     is gone: the shell says so and drops it from the list.
+//   Opening a note replaces the one shown. There is no "close note" message: ⌘W and the close
+//   button close the note (Home shows), and at Home they quit. While a note is being opened or
+//   closed, or a sheet (panel, alert) is up, "menu" and "openRecentNote" are ignored.
+//
+//   { type: "titlebarHoles"; rects: [x, y, width, height][] }
+//                                     (Kept.) The page's buttons in the title bar row, page px from
+//                                     the top-left. The row is the top 40 px; every other point of
+//                                     it drags the window and a double-click zooms it. Send again
+//                                     whenever they change.
+//   { type: "dirty"; value: boolean } (Kept.) Unsaved changes; the page shows "— Edited" itself.
+//   ready, autosave, library, appearance, themePreference, editState, aiSend, aiCancel: as in
+//   web/src/native.ts. "menu" "saveAs" is gone (a note is a folder); it is ignored.
+//
+// ORDER the page can rely on
+//   - Opening a note: load_scene_json (the drawing) comes first, then set_document_info, then the
+//     set_shell_state that names the note. A note that fails to load leaves the open note as it
+//     was, except that an AI request running on it is cancelled.
+//   - On "ready", set_shell_state and set_document_info come before anything queued while the
+//     page loaded. After the page's process ends and it reloads, they say note: null, then the
+//     note that was open is opened again (load_scene_json, then set_shell_state naming it).
+//   - Closing a note (Home): new_scene first, then set_document_info and set_shell_state with
+//     note: null.
+//   - An AI request still running when the note is replaced or closed is cancelled; its
+//     ai_result { error: "cancelled" } can arrive after the next scene has loaded, so drop any AI
+//     draft and locks whenever load_scene_json or new_scene replaces the scene.
+//   - The shell keeps calling these existing page methods: load_scene_json, new_scene,
+//     get_scene_json, mark_saved, get_autosave, edit, view, open_export_dialog,
+//     set_theme_preference, ai_result (and the canvas tools for the AI). Home must keep
+//     Excalidraw mounted (hidden is fine): load_scene_json and the rest need its bridge.
+//
+// Not the shell's: the sidebar toggle (page state); the settings gear and the Setup check (React
+// panels, part 7).
+
 #if os(macOS)
 import AppKit
 import BridgeCore
@@ -9,9 +116,8 @@ extension UTType {
     static let excalidrawScene = UTType(importedAs: "io.github.tinggeorge.excalidraw.scene", conformingTo: .json)
 }
 
-/// A drawing window (the Excalidraw page with one file) and its document commands (save /
-/// export / close). The app has one of these per open file, plus a spare with the page already
-/// loaded so the next file opens right away.
+/// The app's one window: the page, showing Home or one note's canvas, and the note commands
+/// (open / save / export / close). The page stays loaded; opening a note replaces the one shown.
 @MainActor
 final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,
     WKScriptMessageHandler, WKDownloadDelegate
@@ -20,7 +126,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// The bundled AI server, for the page's AI requests.
     private let server: ServerProcess
     let window: NSWindow
-    /// The drawing shown in this window (nil: the spare, not showing anything yet).
+    /// The open note's drawing, inside its note folder; nil at Home.
     private(set) var file: URL?
     /// Unsaved changes.
     private(set) var dirty = false
@@ -28,16 +134,16 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     private var ready = false
     private var whenReady: [() -> Void] = []
     private let dragArea = TitlebarDragArea()
-    /// The title bar row the page's top bar shares, centred on the traffic lights.
-    static let titlebarHeight: CGFloat = 52
+    /// The page's title bar (Figma "App / Title bar"), centred on the traffic lights.
+    static let titlebarHeight: CGFloat = 40
 
     init(store: Store, server: ServerProcess) {
         self.store = store
         self.server = server
         let webRoot = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
         let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(
-            SchemeHandler(root: webRoot, session: { store.sessionJSON() }), forURLScheme: SchemeHandler.scheme)
+        let schemeHandler = SchemeHandler(root: webRoot)
+        config.setURLSchemeHandler(schemeHandler, forURLScheme: SchemeHandler.scheme)
         webView = CanvasWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
@@ -45,13 +151,16 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             backing: .buffered, defer: false)
         super.init()
 
+        schemeHandler.session = { [weak self] in
+            store.sessionJSON(shellState: self?.shellState() ?? .null)
+        }
         config.userContentController.add(self, name: "native")
         webView.navigationDelegate = self
         webView.uiDelegate = self
         if #available(macOS 13.3, *) { webView.isInspectable = true }
-        // The canvas fills the whole window, title bar included: the page puts its menu button,
-        // the file name, the tools, Library and Export in the traffic lights' row (see mac.css).
-        // A transparent layer over that row drags the window wherever there is no button.
+        // The page fills the whole window, title bar included: it draws its own title bar around
+        // the traffic lights. A transparent layer over that row drags the window wherever the
+        // page has no button.
         let container = CanvasContainerView(frame: webView.frame)
         webView.autoresizingMask = [.width, .height]
         container.addSubview(webView)
@@ -68,8 +177,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        // The smallest size where the title bar row (menu, file name, tools, Library / Export)
-        // fits in one line and the properties panel doesn't need to scroll much.
+        // The smallest size where the canvas's top row (menu, tools, Library / Export) fits in
+        // one line and the properties panel doesn't need to scroll much.
         window.minSize = NSSize(width: 960, height: 600)
         window.center()
         _ = window.setFrameAutosaveName("ExcalidrawMainWindow")
@@ -79,13 +188,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         webView.load(URLRequest(url: SchemeHandler.startURL))
     }
 
-    /// Called whenever the drawing window is shown (the app hides the start screen).
-    var onShow: (() -> Void)?
-
     func show() {
         window.makeKeyAndOrderFront(nil)
         repositionTrafficLights()
-        onShow?()
     }
 
     /// The traffic lights, found anew each time: AppKit may replace them (the zoom button, with
@@ -94,8 +199,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         [.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
     }
 
-    /// Moves the traffic lights down so they are centred in the 52 pt row the page's top bar
-    /// uses (the same thing Electron's `trafficLightPosition` does). Positions are worked out in
+    /// Moves the traffic lights so they are centred in the page's title bar row
+    /// (titlebarHeight) (the same thing Electron's `trafficLightPosition` does). Positions are worked out in
     /// window coordinates, so it doesn't matter which views AppKit keeps the buttons in.
     private func positionTrafficLights() {
         let buttons = trafficLights
@@ -111,7 +216,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             trafficLightSpacing = spacing > 10 && spacing < 40 ? spacing : 20
         }
         // The title bar views holding the buttons (just under the window's frame view) cover the
-        // whole 52 pt row, so nothing gets clipped.
+        // whole row, so nothing gets clipped.
         let frameView = window.contentView?.superview
         for button in buttons {
             var view: NSView = button
@@ -163,8 +268,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     /// AppKit lays the title bar out again on its own: on resize, on full screen changes, when
     /// the window becomes key, when the appearance (light / dark) or the title / edited state
-    /// changes. Each time it puts the buttons back at the top of a 28 pt title bar, half outside
-    /// our 52 pt row. So watch the buttons and the views holding them and put them back right
+    /// changes. Each time it puts the buttons back where a standard 28 pt title bar has them,
+    /// off our row's centre. So watch the buttons and the views holding them and put them back right
     /// away, before anything is drawn.
     private func watchTrafficLights(_ buttons: [NSButton]) {
         let frameView = window.contentView?.superview
@@ -186,8 +291,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
     }
 
-    /// Distance of the traffic lights (and everything else) from the window edges, in points.
-    static let edgeInset: CGFloat = 16
+    /// Distance of the traffic lights from the window's left edge, in points (the design's
+    /// title bar: 14).
+    static let edgeInset: CGFloat = 14
     /// Where the traffic lights end; the page lays out its menu button from here.
     private(set) var trafficLightsEnd: CGFloat = 70
 
@@ -253,13 +359,21 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     // MARK: Messages from the page
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        // Only the app's page: websites embedded in a drawing run in frames of it
+        guard message.frameInfo.isMainFrame else { return }
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+
         switch type {
         case "ready":
             ready = true
+            // The state as it is first, then the queued calls (a drawing being opened): the page
+            // never hears of a note before its scene is loaded
+            pushShellState()
+            sendDocumentInfo()
             let queued = whenReady
             whenReady = []
             queued.forEach { $0() }
+            reopenAfterReload()
         case "dirty":
             dirty = body["value"] as? Bool ?? false
             if let file { store.setDirty(dirty, for: file) }
@@ -267,7 +381,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         case "autosave":
             if let scene = body["scene"] as? String, let file { store.saveAutosave(scene: scene, for: file) }
         case "library":
-            if let items = body["items"] as? String { onLibrary?(self, items) }
+            if let items = body["items"] as? String { store.saveLibrary(items) }
         case "titlebarHoles":
             let rects = body["rects"] as? [[Double]] ?? []
             dragArea.holes = rects.compactMap { r in
@@ -286,12 +400,20 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             (webView as? CanvasWebView)?.textEditing = editState.textEditing
         case "menu":
             switch body["action"] as? String {
-            case "new": onNewDocument?()
-            case "open": onOpenDocument?()
-            case "save": save()
-            case "saveAs": saveAs()
+            case "new": onNewNote?()
+            case "open": onOpenNote?()
+            case "save":
+                if !isBusy { save() }
             default: break
             }
+        case "openRecentNote":
+            // Only a note from the list: other code in the page (an embedded frame) could send
+            // any path, and opening a folder creates a drawing in it
+            guard let path = body["path"] as? String,
+                let recent = store.recentNotes.first(where: { $0.path == path })
+            else { return }
+
+            onOpenRecentNote?(URL(fileURLWithPath: recent.path, isDirectory: true))
         case "aiSend":
             sendAIRequest(body)
         case "aiCancel":
@@ -310,10 +432,6 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// The running POST /generate, nil when none runs.
     private var aiRequest: Task<Void, Never>?
 
-    var isRunningAIRequest: Bool {
-        aiRequest != nil
-    }
-
     private func sendAIRequest(_ message: [String: Any]) {
         // The page sends one at a time; a second one must not take over the first one's answer
         guard aiRequest == nil else {
@@ -326,7 +444,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
 
         guard let noteFolder else {
-            return sendAIResult(["error": "bad_request", "message": "No drawing is open in this window"])
+            return sendAIResult(["error": "bad_request", "message": "No note is open"])
         }
 
         var body: [String: JSON] = [
@@ -351,47 +469,66 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         callRaw("ai_result", answer.text) { _ in }
     }
 
-    /// Where the server keeps this note's memory.jsonl. nil while no drawing is open.
-    // ponytail: the folder the drawing is in, so drawings in one folder share one memory.jsonl;
-    // part 6 replaces this with the real note folder (one canvas file and its memory.jsonl)
+    /// The open note's folder, where the server keeps its memory.jsonl. nil at Home.
     private var noteFolder: URL? {
         file?.deletingLastPathComponent()
     }
 
-    // MARK: Document commands
+    // MARK: Note commands
     //
-    // Every drawing is a file the user chose: New asks for a folder and a name and creates the
-    // file right away; only ⌘S writes to it. Agents edit the canvas but never save or open files.
+    // Every note is a folder the user chose (see NoteFolder.swift); only ⌘S writes its drawing.
+    // Agents edit the canvas but never save or open notes.
 
-    /// Called when this window's drawing is closed (the window is gone for good).
-    var onClosed: ((CanvasController) -> Void)?
-    /// Called when this window becomes the one the menus and agents act on.
-    var onActivated: ((CanvasController) -> Void)?
-    /// File > New / Open picked in the page's own menu.
-    var onNewDocument: (() -> Void)?
-    var onOpenDocument: (() -> Void)?
-    /// The page's library changed (it is shared by all windows).
-    var onLibrary: ((CanvasController, String) -> Void)?
+    /// New note / Open / a recent note, asked for by the page (AppDelegate does them).
+    var onNewNote: (() -> Void)?
+    var onOpenNote: (() -> Void)?
+    var onOpenRecentNote: ((URL) -> Void)?
 
     var hasDocument: Bool { file != nil }
 
+    /// The open note's name (its folder's), "Invic" at Home.
     var displayName: String {
-        file?.lastPathComponent ?? "Invic"
+        noteFolder?.lastPathComponent ?? "Invic"
     }
 
-    /// The page shows the file name and folder in the title bar row; the window title (hidden)
-    /// is still set for the Window menu and Mission Control.
+    /// Sends the page what its screens show (see set_shell_state at the top of this file).
+    func pushShellState() {
+        call("set_shell_state", shellState()) { _ in }
+    }
+
+    private func shellState() -> JSON {
+        var recent: [JSON] = []
+        for note in store.recentNotes where FileManager.default.fileExists(atPath: note.path) {
+            var row = noteJSON(URL(fileURLWithPath: note.path, isDirectory: true))
+            row["openedAt"] = .double((note.opened.timeIntervalSince1970 * 1000).rounded())
+            recent.append(.object(row))
+        }
+
+        var claudeState = "checking"
+        if server.hasLookedForClaude {
+            claudeState = server.claudePath == nil ? "not_found" : "found"
+        }
+
+        return [
+            "note": noteFolder.map { .object(noteJSON($0)) } ?? .null,
+            "recentNotes": .array(recent),
+            "claudeCode": ["state": .string(claudeState), "path": server.claudePath.map { .string($0) } ?? .null],
+        ]
+    }
+
+    /// The page draws the title; the window title (hidden) is still set for the Window menu and
+    /// Mission Control.
     func updateTitle() {
         // Each of these makes AppKit lay out the title bar again (and move the traffic lights):
         // only set what changed, then put the lights back.
-        let title = file?.deletingPathExtension().lastPathComponent ?? "Invic"
+        let title = displayName
         var changed = false
         if window.title != title {
             window.title = title
             changed = true
         }
-        if window.representedURL != file {
-            window.representedURL = file
+        if window.representedURL != noteFolder {
+            window.representedURL = noteFolder
             changed = true
         }
         if window.isDocumentEdited != dirty {
@@ -407,14 +544,135 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             "fullscreen": .bool(window.styleMask.contains(.fullScreen)),
             "trafficLightsEnd": .double(Double(trafficLightsEnd)),
         ]
-        if let file {
-            info["name"] = .string(file.deletingPathExtension().lastPathComponent)
-            info["folder"] = .string((file.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
+        if let noteFolder {
+            let note = noteJSON(noteFolder)
+            info["name"] = note["name"]
+            info["folder"] = note["location"]
         }
         call("set_document_info", .object(info)) { _ in }
     }
 
-    /// Before closing the drawing or replacing it with another one: offer to save unsaved
+    static let emptyScene = """
+        {"type":"excalidraw","version":2,"source":"Invic","elements":[],\
+        "appState":{"gridSize":20,"viewBackgroundColor":"#ffffff"},"files":{}}
+        """
+
+    /// A note is being opened or closed (from the unsaved-changes question to the loaded scene):
+    /// nothing else may open, close or save meanwhile.
+    private(set) var isSwitching = false
+
+    /// Open, New, Close, Save and Quit wait while a note switches or a sheet is up.
+    var isBusy: Bool {
+        isSwitching || window.attachedSheet != nil
+    }
+
+    /// Shows the note whose drawing is `url` (inside its note folder) in place of the one shown,
+    /// after asking about unsaved changes there; Cancel keeps it. `blankScene`: the drawing does
+    /// not exist yet and is written with this, only once that question is answered. If the app
+    /// lost unsaved changes in this drawing (killed, or the page's process ended), they come
+    /// back, still unsaved. `completion` gets nil when opened, cancelled or ignored (another
+    /// switch is running), the error otherwise (the open note then stays).
+    func open(_ url: URL, writingFirst blankScene: String? = nil, completion: @escaping (BridgeError?) -> Void) {
+        guard !isSwitching else { return completion(nil) }
+
+        if let file, file.standardizedFileURL == url.standardizedFileURL {
+            show()
+            return completion(nil)
+        }
+
+        isSwitching = true
+        let finish = { (error: BridgeError?) in
+            self.isSwitching = false
+            completion(error)
+        }
+        confirmClosing { ok in
+            guard ok else { return finish(nil) }
+
+            // Only now, so that Cancel above leaves nothing behind
+            if let blankScene {
+                do {
+                    try Data(blankScene.utf8).write(to: url, options: .withoutOverwriting)
+                } catch {
+                    return finish(BridgeError("Could not create \(url.path): \(error.localizedDescription)"))
+                }
+            }
+
+            self.replaceNote(with: url, completion: finish)
+        }
+    }
+
+    private func replaceNote(with url: URL, completion: @escaping (BridgeError?) -> Void) {
+        let recovered = store.recoveredScene(for: url)
+        let text: String
+        if let recovered {
+            text = recovered
+        } else {
+            do {
+                text = try String(contentsOf: url, encoding: .utf8)
+            } catch {
+                return completion(
+                    BridgeError(
+                        "Could not read \(url.path): \(error.localizedDescription)"))
+            }
+        }
+
+        // Its canvas tools must not act on the next note
+        // ponytail: cancelling does not wait for tool calls the server already started; one of
+        // them could still land on the new note
+        aiRequest?.cancel()
+
+        call("load_scene_json", ["json": .string(text), "dirty": .bool(recovered != nil)]) { result in
+            switch result {
+            case .success:
+                // Again: an aiSend between the first cancel and now would run with the old folder
+                self.aiRequest?.cancel()
+                // Saved or discarded on purpose just now (confirmClosing): no recovery copy
+                if let old = self.file { self.store.documentClosed(old) }
+                self.file = url
+                self.dirty = recovered != nil
+                self.store.documentOpened(url, dirty: recovered != nil)
+                self.store.noteOpened(url.deletingLastPathComponent())
+                self.updateTitle()
+                self.pushShellState()
+                NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                self.show()
+                if recovered != nil {
+                    let alert = NSAlert()
+                    alert.messageText = "Unsaved changes restored"
+                    alert.informativeText =
+                        "“\(self.displayName)” had changes that were not saved. They are back; press ⌘S to save them."
+                    alert.beginSheetModal(for: self.window)
+                }
+                completion(nil)
+            case .failure(let error):
+                completion(
+                    BridgeError(
+                        "\(url.lastPathComponent) is not an Excalidraw drawing (\(error))"))
+            }
+        }
+    }
+
+    /// Closes the note (after asking about unsaved changes); the window shows Home.
+    func closeNote() {
+        guard !isSwitching, hasDocument else { return }
+
+        isSwitching = true
+        confirmClosing { ok in
+            defer { self.isSwitching = false }
+            guard ok, let file = self.file else { return }
+
+            // Otherwise the agent keeps running, and its canvas tools act on the next note
+            self.aiRequest?.cancel()
+            self.store.documentClosed(file)
+            self.call("new_scene") { _ in }
+            self.file = nil
+            self.dirty = false
+            self.updateTitle()
+            self.pushShellState()
+        }
+    }
+
+    /// Before closing the note or replacing it with another one: offer to save unsaved
     /// changes. true = go ahead ("Save" succeeded or "Don't Save").
     func confirmClosing(completion: @escaping (Bool) -> Void) {
         guard hasDocument, dirty else { return completion(true) }
@@ -434,149 +692,88 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
     }
 
-    static let emptyScene = """
-        {"type":"excalidraw","version":2,"source":"Invic","elements":[],\
-        "appState":{"gridSize":20,"viewBackgroundColor":"#ffffff"},"files":{}}
-        """
-
-    /// Shows `url` in this window, which shows nothing yet (the spare). If the app was killed
-    /// while this file had unsaved changes, those changes come back (still unsaved).
-    func open(_ url: URL, completion: @escaping (BridgeError?) -> Void) {
-        let recovered = store.recoveredScene(for: url)
-        let text: String
-        if let recovered {
-            text = recovered
-        } else {
-            do {
-                text = try String(contentsOf: url, encoding: .utf8)
-            } catch {
-                return completion(
-                    BridgeError(
-                        "Could not read \(url.path): \(error.localizedDescription)"))
-            }
-        }
-        call("load_scene_json", ["json": .string(text), "dirty": .bool(recovered != nil)]) { result in
-            switch result {
-            case .success:
-                self.file = url
-                self.dirty = recovered != nil
-                self.store.documentOpened(url, dirty: recovered != nil)
-                if recovered == nil { self.refreshThumbnail() }
-                self.updateTitle()
-                NSDocumentController.shared.noteNewRecentDocumentURL(url)
-                self.show()
-                if recovered != nil {
-                    let alert = NSAlert()
-                    alert.messageText = "Unsaved changes restored"
-                    alert.informativeText = "Invic quit before you saved “\(url.lastPathComponent)”. Your changes are back; press ⌘S to save them."
-                    alert.beginSheetModal(for: self.window)
-                }
-                completion(nil)
-            case .failure(let error):
-                completion(
-                    BridgeError(
-                        "\(url.lastPathComponent) is not an Excalidraw drawing (\(error))"))
-            }
-        }
-    }
-
-    /// Closes the drawing and its window (after asking about unsaved changes).
-    func closeDocument(completion: ((Bool) -> Void)? = nil) {
-        confirmClosing { ok in
-            guard ok else {
-                completion?(false)
-                return
-            }
-            if let file = self.file { self.store.documentClosed(file) }
-            self.tearDown()
-            completion?(true)
-        }
-    }
-
-    /// The window goes away for good: the page and its web process too.
-    func tearDown() {
-        guard !tornDown else { return }
-        tornDown = true
-        // Otherwise the agent keeps running, and its canvas tools act on whichever drawing is
-        // frontmost next
-        aiRequest?.cancel()
-        file = nil
-        whenReady = []
-        for observer in watchedTitlebarViews.values { NotificationCenter.default.removeObserver(observer) }
-        watchedTitlebarViews = [:]
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "native")
-        webView.navigationDelegate = nil
-        webView.uiDelegate = nil
-        window.delegate = nil
-        window.close()
-        onClosed?(self)
-    }
-
-    private var tornDown = false
-
     func save(completion: ((Bool) -> Void)? = nil) {
         guard let url = file else {
             completion?(false)
             return
         }
+
+        let folder = url.deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath: folder.path) else {
+            return offerToRecreate(folder) { recreated in
+                guard recreated else {
+                    completion?(false)
+                    return
+                }
+
+                self.save(completion: completion)
+            }
+        }
+
         write(to: url) { error in
             if let error { self.showError(error) }
             completion?(error == nil)
         }
     }
 
-    func saveAs(completion: ((Bool) -> Void)? = nil) {
-        guard hasDocument else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.excalidrawScene]
-        panel.canCreateDirectories = true
-        panel.nameFieldStringValue = displayName
-        panel.directoryURL = file?.deletingLastPathComponent()
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let url = panel.url else {
-                completion?(false)
-                return
+    /// The open note's folder was renamed, moved or deleted in Finder: offer to make it again at
+    /// its old place so the drawing can be saved there. The moved folder is not followed.
+    private func offerToRecreate(_ folder: URL, completion: @escaping (Bool) -> Void) {
+        let place = (folder.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+        let alert = NSAlert()
+        alert.messageText = "The note folder “\(folder.lastPathComponent)” is no longer in \(place)"
+        alert.informativeText =
+            "It was renamed, moved or deleted. Invic can make the folder again there and save the drawing in it. "
+            + "The AI’s memory of the note stays with the old folder."
+        alert.addButton(withTitle: "Make Folder and Save")
+        alert.addButton(withTitle: "Cancel")
+        show()
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return completion(false) }
+
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            } catch {
+                self.showError(BridgeError("Could not make the folder \(folder.path): \(error.localizedDescription)"))
+                return completion(false)
             }
-            self.write(to: url) { error in
-                if let error { self.showError(error) }
-                completion?(error == nil)
-            }
+
+            completion(true)
         }
     }
 
-    /// Saves the canvas to `url`, which becomes the open file.
+    /// Saves the canvas to `url`, the open note's drawing.
     private func write(to url: URL, completion: @escaping (BridgeError?) -> Void) {
         call("get_scene_json") { result in
             switch result {
             case .failure(let error):
                 completion(error)
             case .success(let reply):
+                // The page reloaded meanwhile (its process ended): what it gave is not this note
+                guard self.file == url else {
+                    return completion(BridgeError("The drawing was reloaded; \(url.path) was not changed."))
+                }
+
+                // Never an empty file in place of the drawing
+                guard let json = reply["json"]?.string, !json.isEmpty else {
+                    return completion(BridgeError("The page gave no drawing to save; \(url.path) was not changed."))
+                }
+
                 do {
-                    try Data((reply["json"]?.string ?? "").utf8).write(to: url, options: .atomic)
+                    try Data(json.utf8).write(to: url, options: .atomic)
                 } catch {
                     return completion(
                         BridgeError(
                             "Could not save \(url.path): \(error.localizedDescription)"))
                 }
                 self.call("mark_saved") { _ in
-                    self.store.documentMoved(from: self.file ?? url, to: url, dirty: false)
-                    self.file = url
+                    self.store.setDirty(false, for: url)
                     self.dirty = false
-                    self.refreshThumbnail()
                     self.updateTitle()
                     NSDocumentController.shared.noteNewRecentDocumentURL(url)
                     completion(nil)
                 }
             }
-        }
-    }
-
-    /// Updates the start screen's preview of the open file (an empty drawing has none).
-    private func refreshThumbnail() {
-        guard let file else { return }
-        call("export_image", ["format": "png", "max_size": 480, "background": true, "padding": 32]) { result in
-            let png = (try? result.get())?["base64"]?.string.flatMap { Data(base64Encoded: $0) }
-            self.store.saveThumbnail(png, for: file)
         }
     }
 
@@ -719,17 +916,19 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     // MARK: NSWindowDelegate
 
-    /// Closing the window closes its drawing (the start screen shows when none is left).
+    /// The close button and ⌘W close the note (Home shows); at Home they quit, as the start
+    /// window did: there is nothing else to show.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        closeDocument()
+        if isBusy {
+            return false
+        }
+
+        if hasDocument {
+            closeNote()
+        } else {
+            NSApp.terminate(nil)
+        }
         return false
-    }
-
-    func windowDidBecomeMain(_ notification: Notification) { onActivated?(self) }
-
-    /// The shared library changed in another window.
-    func setLibrary(_ items: String) {
-        call("set_library", ["items": .string(items)]) { _ in }
     }
 
     // MARK: Navigation: keep the page local, open links in the browser, handle downloads
@@ -765,7 +964,37 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         // The reloaded page has no Cancel for it, and new Sends would get busy until it ends
         aiRequest?.cancel()
         ready = false
+
+        // The new page starts empty: detach the note first, so that neither Save nor the empty
+        // page's autosave can write over it. Unsaved changes come back from the recovery copy
+        // when the note is opened again (once the page is ready).
+        // ponytail: changes made after the page's last autosave are lost
+        if let file {
+            if dirty { store.keepForRecovery(file) }
+            noteToReopen = file
+            self.file = nil
+            dirty = false
+            updateTitle()
+        }
+
         webView.load(URLRequest(url: SchemeHandler.startURL))
+    }
+
+    /// The note that was open when the page's process ended.
+    private var noteToReopen: URL?
+
+    private func reopenAfterReload() {
+        guard let note = noteToReopen else { return }
+
+        // Another note being opened by now wins; this one's recovery copy waits for its next open
+        noteToReopen = nil
+        guard !isSwitching else { return }
+
+        isSwitching = true
+        replaceNote(with: note) { error in
+            self.isSwitching = false
+            if let error { self.showError(error) }
+        }
     }
 
     /// Excalidraw's own "Export image" dialog saves through a download: ask where to put it.

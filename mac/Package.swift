@@ -14,5 +14,7 @@ let package = Package(
         .target(name: "BridgeCore"),
         .executableTarget(name: "ExcalidrawApp", dependencies: ["BridgeCore"]),
         .executableTarget(name: "ExcalidrawMCP", dependencies: ["BridgeCore"]),
+        // Note-folder rules and recent notes (swift test; no app, no files touched).
+        .testTarget(name: "ExcalidrawAppTests", dependencies: ["ExcalidrawApp", "BridgeCore"]),
     ]
 )
