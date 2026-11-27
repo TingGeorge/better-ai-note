@@ -104,6 +104,23 @@
 - 記憶：壓縮後拿掉舊內容的做法實驗不行時，先退到「不拿掉、照原樣存」，標成等他決定。
 - 畫布模組的資料夾名字定為 `server/src/canvas/`；畫布工具少了或多了都回 `unexpected_tools`。
 
+## 2026-11-28 夜裡做到哪（因為用量上限中斷，先讀這一節）
+
+已 commit、沒 push（`git log` 看得到）：第 2 部分後端、第 3 部分外殼啟動伺服器、Figma 匯出、第 4 部分 AI 主流程（網頁和 Swift）、第 5 部分草稿和鎖定（含審查修正）、第 6 部分 Swift（單一視窗、筆記資料夾）、第 6 部分網頁（標題列、狀態列、首頁、側邊欄）、第 8 部分的伺服器 `/transcribe`。
+
+中斷時還沒完成的：
+
+- **第 6 部分網頁還沒審查完**（commit `11dd349`）。當時有一個 Opus xhigh 審查在跑，結果沒收到；要重做審查並修正。
+- **第 7 部分 Swift 沒 commit**：設定、鑰匙圈、Setup check 的程式在工作目錄裡（`mac/`，含已 `git rm` 的 `SettingsWindowController.swift`）。審查找到的 12 項問題當時正在修，不確定修到哪：先跑 `cd mac && swift build && swift test`，對照下面的清單檢查，再 commit。清單：STT 網址換主機要刪金鑰；網址只收 https（本機可 http）；空的金鑰欄位不等於刪除；選的 Claude Code 檔不見時退回自動找；讀子程序輸出要有上限和 SIGKILL；重啟要等伺服器收尾；鑰匙圈讀不到和沒設要分開；版本字串解析；Check Again 不要卡主執行緒；**STT 的 Test 改成外殼送半秒靜音到 `/transcribe`**（不要從 Swift 直接叫 STT 服務，那違反後端設計）。
+- **第 7 部分網頁沒做**：Settings 和 Setup check 的面板（React）。約定在 `CanvasController.swift` 最上面的註解；要填的兩個空函式在 `web/src/panels.ts`。
+- **第 8 部分沒做完**：Swift 錄音、網頁的麥克風按鈕（`ai.tsx` 裡有標記的位置）。
+- **收尾沒做**：拿掉 Swift 的 `excalidraw-mcp`（見「之後要拿掉的東西」）、重新 `scripts/build-app.sh`、在真的 App 裡整個跑一遍、更新 `backend-architecture.html` 和 `architecture.html`、把 CLAUDE.md 的檢查指令補上 `PW_CHROMIUM`。
+- **第 6、7 部分之後 App 沒有重新 build 過**，所以單一視窗、首頁、側邊欄都還沒在真的 App 裡跑過。螢幕鎖著時 computer-use 不能用。
+
+要使用者決定的（都先做了一個選擇）：完成提示上的 Undo 按鈕（Figma 有、他之前說不做；目前留著）；`memory.jsonl` 裡有帳號 email；Figma「缺少的畫面」那一頁的 14 個提案；單獨的 `.excalidraw` 檔要先「搬進新資料夾」；拿掉另存新檔；首頁按關閉會結束 App；伺服器當掉只自動重啟一次；淡化用 35% 白；衝突時以使用者的修改為準；STT Test 每按一次會送一筆很小的請求。
+
+其他要知道的：`server` 的測試需要 `PW_CHROMIUM` 指到 Chrome 和 build 好的 `web/dist`；網頁測試跑五次有一次出現 2 個失敗（當時別的子代理也在跑，沒查出是哪兩個）；commit `8b3c5cf` 誤帶了刪除 `StartWindowController.swift`，到 `eb433df` 才恢復 `mac/` 可 build。
+
 ## 還沒決定的（要問使用者）
 
 - 主色要不要改回和 icon 完全一樣的 `#3D6BFF`。沒說就維持 `#3C69FD`。
