@@ -93,6 +93,17 @@
 - **程式裡的舊名字**（使用者說照我的建議）：環境變數 `EXCALIDRAW_MAC_HOME` 2026-11-28 已改成 `INVIC_HOME`（沒有留舊名字的相容），因為它要變成伺服器啟動設定的一部分。其他的不改：Swift 的 package 和 target 名字（`ExcalidrawMac`、`ExcalidrawApp`、`ExcalidrawMCP`）、`excalidraw://`、`.excalidraw` 檔案類型。它們在裡面看不到，改了沒有好處；`ExcalidrawMCP` 之後整個會拿掉。
 - Figma 的 Settings 裡給外部 agent 用的「AI agent／Connect…」那一區：2026-11-28 已從三個 Settings 畫面拿掉。同一天在「Claude Code」那一組加了「Model」那一列（Settings 1、2；「找不到 Claude Code」的 Settings 3 沒有這一列，因為那個狀態下 AI 功能是關的，Location 那一列也本來就不顯示）。面板大小沒變（800×584），內容不用捲，捲軸拿掉了，最後一組下面留白約 38px。
 
+## 2026-11-28 晚上使用者說的（整晚自動做完的那一次）
+
+- 範圍：第 2 到 8 部分加打包，一路做完；他隔天看結果。他不在電腦前，不能替我們按任何視窗。
+- 遠端的雲端分支 `claude/wonderful-ritchie-9g02hh`（CI、舊筆記）放棄，不要管；GitHub 的 CI 也先不做。以本機的 `main` 為準，已 push 到 `origin/main`。
+- 真的叫 Claude 測試可以：平常用 Haiku，每部分結束用 Sonnet 驗一次。
+- 可以在他的 Mac 上 build 並啟動 `build/Invic.app`，用只針對 Invic 的 computer-use 截圖對照 Figma。
+- 還沒有 STT 金鑰：語音照做完，標成沒驗證。
+- **Figma 缺的畫面**：在同一個 Figma 檔新增一頁「缺少的畫面」，由 Opus 畫在那一頁。原本的頁面（`App` 和兩個 Archive）只能看，不能改。匯出的參考資料在 `docs/figma/`。
+- 記憶：壓縮後拿掉舊內容的做法實驗不行時，先退到「不拿掉、照原樣存」，標成等他決定。
+- 畫布模組的資料夾名字定為 `server/src/canvas/`；畫布工具少了或多了都回 `unexpected_tools`。
+
 ## 還沒決定的（要問使用者）
 
 - 主色要不要改回和 icon 完全一樣的 `#3D6BFF`。沒說就維持 `#3C69FD`。

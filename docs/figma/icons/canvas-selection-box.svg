@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="357" height="158.5" viewBox="0 0 357 158.5" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Canvas / Selection box">
+<rect id="Outline" x="4.5" y="20" width="348" height="134" stroke="#3C69FD"/>
+<rect id="Handle" x="0.5" y="16" width="8" height="8" rx="2" fill="white" stroke="#3C69FD"/>
+<rect id="Handle_2" x="348.5" y="16" width="8" height="8" rx="2" fill="white" stroke="#3C69FD"/>
+<rect id="Handle_3" x="0.5" y="150" width="8" height="8" rx="2" fill="white" stroke="#3C69FD"/>
+<rect id="Handle_4" x="348.5" y="150" width="8" height="8" rx="2" fill="white" stroke="#3C69FD"/>
+<circle id="Rotation handle" cx="178.5" cy="4" r="3.5" fill="white" stroke="#3C69FD"/>
+</g>
+</svg>
