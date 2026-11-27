@@ -1,0 +1,247 @@
+/* The AI flow (ai.tsx). Sizes, colours and text styles from the Figma components AI Button,
+   AI Floating Button, AI Input, AI Working Pill, AI Loading Placeholder and AI Toast
+   (docs/figma/README.md). Colours Figma has as variables are tokens here; the others are
+   written as Figma has them. */
+:root {
+  --color-bg-window: #ffffff;
+  --color-text-primary: #1b1b1f;
+  --color-accent: #3c69fd;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --shadow-float: 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.08);
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  /* Where the canvas's bottom controls (zoom, undo, help) end; the pill and toast line up with them. */
+  --canvas-bottom-inset: 16px;
+}
+
+/* AI Button: the last tool in the toolbar, after a divider like Excalidraw's own. */
+.excalidraw .ai-button {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-accent);
+  background: transparent;
+}
+.excalidraw .ai-button:hover {
+  background: #ecf2ff;
+}
+
+/* Floating islands: white, rounded, Shadow/Float, no border. Above the canvas but under
+   Excalidraw's own UI layer (z-index 4), so its menus and panels cover them. */
+.ai-floating-button,
+.ai-input,
+.ai-pill,
+.ai-toast {
+  position: fixed;
+  z-index: 3;
+  box-sizing: border-box;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-window);
+  box-shadow: var(--shadow-float);
+  font-family: var(--font-ui);
+  font-variation-settings: "wdth" 100;
+}
+
+/* AI Floating Button: next to the selection's top-right corner. */
+.ai-floating-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-accent);
+}
+
+/* AI Input */
+.ai-input {
+  width: 460px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+}
+.ai-input.centred {
+  left: 0;
+  right: 0;
+  bottom: calc(var(--canvas-bottom-inset) - 4px);
+  margin: 0 auto;
+}
+.ai-chip {
+  height: 24px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background: #d6e3ff;
+  color: #001352;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 510;
+  white-space: nowrap;
+}
+.ai-input input {
+  flex: 1;
+  min-width: 1px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #1d1d1f;
+  caret-color: var(--color-accent);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+.ai-input input::placeholder {
+  color: #8e8e93;
+}
+.ai-icon-button {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-primary);
+  background: transparent;
+}
+.ai-send {
+  color: #ffffff;
+  background: var(--color-accent);
+}
+.ai-send:disabled {
+  opacity: 0.35;
+}
+
+/* AI Working Pill and AI Toast: centred at the bottom, level with the zoom controls. One line in
+   the design; a long reply wraps instead of running under the zoom and undo buttons.
+   ponytail: the width cap assumes those buttons end 231 px from the left edge (Excalidraw's layout). */
+.ai-pill,
+.ai-toast {
+  left: 0;
+  right: 0;
+  bottom: var(--canvas-bottom-inset);
+  width: fit-content;
+  max-width: calc(100vw - 2 * 248px);
+  margin: 0 auto;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 12px;
+}
+.ai-toast.no-action {
+  padding-right: 12px;
+}
+.ai-pill svg,
+.ai-toast svg {
+  flex: none;
+}
+.ai-spinner {
+  color: var(--color-accent);
+  animation: ai-spin 1s steps(8) infinite;
+}
+@keyframes ai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ai-toast > svg:first-child {
+  color: var(--color-accent);
+}
+.ai-pill-label {
+  color: #3a3a3c;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.ai-divider {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  background: rgba(0, 0, 0, 0.1);
+}
+.ai-pill-cancel,
+.ai-toast-action {
+  height: 28px;
+  flex: none;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-weight: 510;
+  white-space: nowrap;
+}
+.ai-pill-cancel {
+  color: var(--color-text-primary);
+  background: rgba(0, 0, 0, 0.05);
+  font-size: 12px;
+  line-height: 16px;
+}
+.ai-toast-action {
+  color: var(--color-accent);
+  background: transparent;
+  font-size: 13px;
+  line-height: 18px;
+}
+.ai-toast-message {
+  min-width: 0;
+  padding: 9px 0;
+  color: #1d1d1f;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* AI Loading Placeholder: where the result is expected (under the handed-over elements). */
+.ai-placeholder {
+  position: fixed;
+  z-index: 3;
+  width: 362px;
+  height: 180px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* 14 + the 1.5 px outline, which Figma's layout counts */
+  padding: 15.5px;
+  border-radius: var(--radius-lg);
+  /* 1.5 px dashed #3c69fd at 70%. CSS `dashed` draws much shorter dashes than Figma's
+     (6 on, 5 off, measured from the Figma PNG), so the outline is an SVG sized to the box. */
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='362' height='180'%3E%3Crect x='0.75' y='0.75' width='360.5' height='178.5' rx='9.25' fill='none' stroke='%233c69fd' stroke-opacity='0.7' stroke-width='1.5' stroke-dasharray='6 5'/%3E%3C/svg%3E"),
+    rgba(60, 105, 253, 0.05);
+  pointer-events: none;
+}
+.ai-placeholder > svg {
+  flex: none;
+}
+.ai-placeholder-row {
+  height: 22px;
+  flex: none;
+  border-radius: 5px;
+  background: rgba(60, 105, 253, 0.16);
+}
+.ai-placeholder-row:nth-of-type(2) {
+  background: rgba(60, 105, 253, 0.1);
+}
+.ai-placeholder-row:nth-of-type(3) {
+  background: rgba(60, 105, 253, 0.07);
+}
+.ai-placeholder-row:nth-of-type(4) {
+  background: rgba(60, 105, 253, 0.05);
+}

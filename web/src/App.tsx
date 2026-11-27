@@ -28,6 +28,7 @@ import { installMacPolish } from "./macPolish";
 import { installPinchZoom } from "./pinchZoom";
 import { uiStrings } from "./i18n";
 import { postNative, type Session } from "./native";
+import { AiPanel } from "./ai";
 
 const menu = (action: "new" | "open" | "save" | "saveAs") => () => postNative({ type: "menu", action });
 
@@ -35,7 +36,7 @@ const menu = (action: "new" | "open" | "save" | "saveAs") => () => postNative({ 
 const TITLEBAR_HEIGHT = 52;
 /** What in that row is clickable; the rest of the row drags the window. */
 const TITLEBAR_BUTTONS =
-  ".main-menu-trigger, .App-toolbar, .mac-top-actions button, .sidebar, .dropdown-menu, .Modal, .popover, .context-menu";
+  ".main-menu-trigger, .App-toolbar, .mac-top-actions button, .sidebar, .dropdown-menu, .Modal, .popover, .context-menu, .ai-floating-button, .ai-input";
 
 /** Keeps the app told where the buttons in the title bar row are (event-driven, no polling). */
 function useTitlebarHoles() {
@@ -70,7 +71,13 @@ function useTitlebarHoles() {
       }
     };
     const observer = new MutationObserver(schedule);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    // "style": the AI islands move by their inline position.
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
     window.addEventListener("resize", schedule);
     schedule();
     return () => {
@@ -98,7 +105,6 @@ type DocumentInfo = { name?: string; folder?: string; fullscreen?: boolean };
 
 export function App({ session }: { session: Session }) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
-  const [agentConnected, setAgentConnected] = useState(false);
   const [theme, setTheme] = useState("light");
   const appearanceKey = useRef("");
   const [info, setInfo] = useState<DocumentInfo>({});
@@ -115,12 +121,6 @@ export function App({ session }: { session: Session }) {
       window.removeEventListener("document-info", onInfo);
       window.removeEventListener("dirty", onDirty);
     };
-  }, []);
-
-  useEffect(() => {
-    const onStatus = (e: Event) => setAgentConnected((e as CustomEvent<boolean>).detail);
-    window.addEventListener("agent-status", onStatus);
-    return () => window.removeEventListener("agent-status", onStatus);
   }, []);
 
   /** Tell the app how the canvas looks, so the title bar can blend in. */
@@ -293,7 +293,7 @@ export function App({ session }: { session: Session }) {
         </>
       )}
     </div>
-    {agentConnected && <div className={`agent-status${theme === "dark" ? " dark" : ""}`}>{t.agent}</div>}
+    {api && <AiPanel api={api} />}
     </>
   );
 }

@@ -271,7 +271,7 @@ function zoomToFit(api: Api, target?: El[]) {
   api.scrollToContent(target && target.length ? target : undefined, { fitToContent: true, animate: false });
 }
 
-function bytesToBase64(bytes: Uint8Array) {
+export function bytesToBase64(bytes: Uint8Array) {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
     bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -728,8 +728,9 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
     window.dispatchEvent(new CustomEvent("document-info", { detail: p }));
     return {};
   },
-  set_agent_status: (_api, p) => {
-    window.dispatchEvent(new CustomEvent("agent-status", { detail: !!p.connected }));
+  /** The answer to the page's aiSend (see the AI messages in native.ts). */
+  ai_result: (_api, p) => {
+    window.dispatchEvent(new CustomEvent("ai-result", { detail: p }));
     return {};
   },
 };

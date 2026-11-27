@@ -18,11 +18,11 @@ test("interface language is always English", async (t) => {
   });
   t.after(() => h.close());
 
-  ok(await h.call("set_agent_status", { connected: true }));
-  await waitFor(() => h.page.evaluate(() => !!document.querySelector(".agent-status")), 3000, "agent pill");
+  await h.page.click(".ai-button");
+  await waitFor(() => h.page.evaluate(() => !!document.querySelector(".ai-input")), 3000, "AI input");
 
   assert.equal(await h.page.evaluate(() => document.documentElement.lang), "en");
-  assert.equal(await h.page.evaluate(() => document.querySelector(".agent-status").textContent), "AI agent connected");
+  assert.equal(await h.page.evaluate(() => document.querySelector(".ai-input input").placeholder), "Ask AI…");
 });
 
 test("bridge operations", async (t) => {
@@ -172,16 +172,13 @@ test("bridge operations", async (t) => {
     assert.ok(d.loadedFonts.includes("Xiaolai"), "CJK handwriting font for 你好");
   });
 
-  await t.test("window appearance, library toggle, agent indicator", async () => {
+  await t.test("window appearance, library toggle; no agent indicator any more", async () => {
     const appearance = h.messages.filter((m) => m.type === "appearance").at(-1);
     assert.deepEqual(appearance, { type: "appearance", theme: "light", background: "#ffffff" });
     ok(await h.call("toggle_library"));
     await waitFor(() => h.page.evaluate(() => !!document.querySelector(".default-sidebar")), 3000, "library sidebar");
     ok(await h.call("toggle_library"));
-    ok(await h.call("set_agent_status", { connected: true }));
-    await waitFor(() => h.page.evaluate(() => document.querySelector(".agent-status")?.textContent === "AI agent connected"), 3000, "agent pill");
-    ok(await h.call("set_agent_status", { connected: false }));
-    await waitFor(() => h.page.evaluate(() => !document.querySelector(".agent-status")), 3000, "agent pill hidden");
+    assert.equal(await h.page.evaluate(() => document.body.innerText.includes("AI agent connected")), false);
     // no number badges or hint line in the macOS look
     assert.equal(await h.page.evaluate(() => getComputedStyle(document.querySelector(".ToolIcon__keybinding")).display), "none");
   });
@@ -472,6 +469,357 @@ test("macOS polish", async (t) => {
     const res = ok(await h.call("add_elements", { elements: [{ type: "text", id: "zh", x: 0, y: 300, text: "你好 hello", fontFamily: 1 }] }));
     const el = JSON.parse(ok(await h.call("get_scene_json")).json).elements.find((e) => e.id === "zh");
     assert.equal(el.fontFamily, 5, JSON.stringify(res));
+  });
+
+  await t.test("offline and no page errors", () => {
+    assert.deepEqual(h.external, []);
+    assert.deepEqual(h.errors, []);
+  });
+});
+
+// The AI flow (ai.tsx): the page posts one aiSend to the app and shows the app's ai_result.
+test("AI requests", async (t) => {
+  const h = await startHarness();
+  t.after(() => h.close());
+  const p = h.page;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sends = () => h.messages.filter((m) => m.type === "aiSend");
+  const text = (sel) => p.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
+  const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
+  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const count = async () => ok(await h.call("get_scene")).elementCount;
+  const pngSize = (base64) => {
+    const bytes = Buffer.from(base64, "base64");
+    assert.equal(bytes.subarray(1, 4).toString(), "PNG", "screenshot is a PNG");
+    return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  };
+  /** The colour of one pixel of a PNG (base64), as "#rrggbb". */
+  const pngPixel = (base64, x, y) =>
+    p.evaluate(async ([data, x, y]) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const [r, g, b] = ctx.getImageData(x, y, 1, 1).data;
+      return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+    }, [base64, x, y]);
+  const toast = async () => ({
+    message: await text(".ai-toast-message"),
+    action: await text(".ai-toast-action"),
+  });
+  const ask = async (request) => {
+    await p.click(".ai-button");
+    await p.keyboard.type(request);
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().at(-1)?.request === request, 5000, `aiSend "${request}"`);
+    return sends().at(-1);
+  };
+  const answer = async (result) => {
+    ok(await h.call("ai_result", result));
+    await waitFor(() => exists(".ai-toast"), 3000, "toast");
+    return toast();
+  };
+  const pressComposing = (key) =>
+    p.evaluate((key) => document.querySelector(".ai-input input").dispatchEvent(
+      new KeyboardEvent("keydown", { key, isComposing: true, bubbles: true })), key);
+
+  await t.test("the toolbar's AI button opens the input; nothing selected: centred, no chip, Send disabled",
+    async () => {
+    assert.equal(await exists(".App-toolbar .ai-button"), true, "AI button is in the toolbar");
+    assert.equal(await exists('[role="status"]'), true, "the live region is there before anything happens");
+    await p.click(".ai-button");
+    await waitFor(() => exists(".ai-input"), 3000, "input");
+    const input = await p.evaluate(() => ({
+      placeholder: document.querySelector(".ai-input input").placeholder,
+      label: document.querySelector(".ai-input input").getAttribute("aria-label"),
+      expanded: document.querySelector(".ai-button").getAttribute("aria-expanded"),
+      chip: !!document.querySelector(".ai-chip"),
+      sendDisabled: document.querySelector(".ai-send").disabled,
+      focused: document.activeElement === document.querySelector(".ai-input input"),
+      centre: (() => {
+        const r = document.querySelector(".ai-input").getBoundingClientRect();
+        return [r.x + r.width / 2, 800 - r.bottom, r.width, r.height];
+      })(),
+    }));
+    assert.deepEqual(input, {
+      placeholder: "Ask AI…",
+      label: "Ask AI",
+      expanded: "true",
+      chip: false,
+      sendDisabled: true,
+      focused: true,
+      centre: [640, 12, 460, 44],
+    });
+    await p.keyboard.type("   ");
+    assert.equal(await p.evaluate(() => document.querySelector(".ai-send").disabled), true, "blank text can't be sent");
+    await p.click(".ai-icon-button[aria-label='Voice input']");
+    assert.equal(await exists(".ai-input"), true, "the microphone does nothing yet");
+    const focused = await p.evaluate(() => document.activeElement.tagName);
+    assert.equal(focused, "INPUT", "clicking it keeps the text field focused");
+    // Escape that cancels an input method's candidate doesn't close the input
+    await pressComposing("Escape");
+    await wait(200);
+    assert.equal(await exists(".ai-input"), true);
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "closed with Escape");
+    assert.equal(await p.evaluate(() => document.querySelector(".ai-button").getAttribute("aria-expanded")), "false");
+  });
+
+  await t.test("an empty canvas with nothing selected still sends a screenshot of the view", async () => {
+    await p.click(".ai-button");
+    await p.keyboard.type("Draw a cat");
+    // Enter that confirms an input method's candidate is not a send
+    await pressComposing("Enter");
+    await wait(200);
+    assert.equal(sends().length, 0);
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().length === 1, 5000, "aiSend");
+    const sent = sends()[0];
+    assert.deepEqual([sent.request, sent.selectedIds], ["Draw a cat", []]);
+    assert.deepEqual(pngSize(sent.screenshot), [1280, 800], "the visible canvas");
+    assert.equal(await text(".ai-pill-label"), "AI is working…");
+    assert.equal(await exists(".ai-input"), false);
+    assert.equal(await exists(".ai-placeholder"), false, "no placeholder without handed-over elements");
+    const busy = await answer({ error: "busy", message: "another request is running" });
+    assert.deepEqual(busy, { message: "The AI is still working on another request.", action: null });
+    assert.equal(await exists(".ai-pill"), false);
+    const inLiveRegion = await p.evaluate(() => !!document.querySelector('[role="status"] .ai-toast'));
+    assert.equal(inLiveRegion, true, "in the live region");
+  });
+
+  ok(await h.call("add_elements", { zoom_to_fit: false, elements: [
+    {
+      type: "rectangle", id: "box", x: 200, y: 300, width: 200, height: 100,
+      backgroundColor: "#a5d8ff", fillStyle: "solid",
+    },
+  ] }));
+  const select = async () => {
+    await p.mouse.click(300, 350);
+    await waitFor(() => exists(".ai-floating-button"), 3000, "floating AI button");
+  };
+
+  await t.test("typing in the input doesn't reach the canvas", async () => {
+    await p.mouse.click(700, 600);
+    await p.click(".ai-button");
+    await p.keyboard.type("r2 x");
+    await p.keyboard.press("Backspace");
+    assert.equal(ok(await h.call("diagnostics")).activeTool, "selection");
+    assert.equal(await count(), 1);
+    assert.equal(await p.evaluate(() => document.querySelector(".ai-input input").value), "r2 ");
+    await p.fill(".ai-input input", "");
+    await p.click(".ai-button");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "toggled closed");
+  });
+
+  await t.test("keys reach the canvas again once the input closes", async () => {
+    await select();
+    await p.click(".ai-floating-button");
+    await waitFor(() => exists(".ai-input"), 3000, "input");
+    await p.click(".ai-chip");
+    const focused = await p.evaluate(() => document.activeElement.tagName);
+    assert.equal(focused, "INPUT", "clicking the chip keeps the field focused");
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
+    await p.keyboard.press("Delete");
+    await waitFor(async () => (await count()) === 0, 3000, "Delete reached the canvas");
+    ok(await h.call("edit", { action: "undo" }));
+    await waitFor(async () => (await count()) === 1, 3000, "box back");
+  });
+
+  await t.test("with a selection: floating button, input under it with the chip, send with ids and a cropped picture",
+    async () => {
+    await select();
+    const button = await rect(".ai-floating-button");
+    // 8 pt right of the selection outline (4 pt outside the box), 36 pt above its top
+    assert.deepEqual([button.x, button.y, button.width], [400 + 4 + 8, 300 - 4 - 36, 28]);
+    await p.click(".ai-floating-button");
+    await waitFor(() => exists(".ai-input"), 3000, "input");
+    const input = await p.evaluate(() => ({
+      chip: document.querySelector(".ai-chip")?.textContent,
+      placeholder: document.querySelector(".ai-input input").placeholder,
+      rect: (({ x, y }) => [x, y])(document.querySelector(".ai-input").getBoundingClientRect()),
+    }));
+    assert.deepEqual(input, {
+      chip: "1 selected",
+      placeholder: "Ask AI about the selection…",
+      rect: [196, 400 + 4 + 12],
+    });
+    assert.equal(await exists(".ai-floating-button"), false, "the input takes the floating button's place");
+    // Excalidraw's properties panel covers the input where they overlap
+    const panel = await rect(".App-menu__left");
+    assert.ok(panel.right > 206 && panel.bottom > 430, `panel ${JSON.stringify(panel)}`);
+    assert.equal(await p.evaluate(() => !!document.elementFromPoint(206, 430).closest(".App-menu__left")), true);
+    // keys typed in the input never reach the selected box
+    await p.keyboard.press("Delete");
+    await p.keyboard.press("Backspace");
+    await p.keyboard.type("v");
+    assert.equal(await count(), 1, "the box is still there");
+    assert.equal(ok(await h.call("diagnostics")).activeTool, "selection");
+    await p.fill(".ai-input input", "");
+    await p.keyboard.type("Make it blue");
+    await p.click(".ai-send");
+    await waitFor(() => sends().length === 2, 5000, "aiSend");
+    const sent = sends()[1];
+    assert.deepEqual([sent.request, sent.selectedIds], ["Make it blue", ["box"]]);
+    const [w, h2] = pngSize(sent.screenshot);
+    // the box plus 40 on each side (and Excalidraw's stroke)
+    assert.ok(Math.abs(w - 280) <= 4 && Math.abs(h2 - 180) <= 4, `${w}x${h2}`);
+    assert.equal(await pngPixel(sent.screenshot, 140, 90), "#a5d8ff", "the box in the middle");
+    assert.equal(await pngPixel(sent.screenshot, 5, 5), "#ffffff", "the margin around it");
+    const focused = await p.evaluate(() => document.activeElement.classList.contains("excalidraw-container"));
+    assert.equal(focused, true, "keyboard back on the canvas");
+  });
+
+  await t.test("working: pill, placeholder under the handed-over box; Cancel waits for the app's answer", async () => {
+    assert.equal(await text(".ai-pill-label"), "AI is working…");
+    const placeholder = await rect(".ai-placeholder");
+    assert.deepEqual([placeholder.x, placeholder.y, placeholder.width, placeholder.height], [200, 400 + 33, 362, 180]);
+    await p.click(".ai-button");
+    await wait(200);
+    assert.equal(await exists(".ai-input"), false, "no second request while one runs");
+    await p.click(".ai-pill-cancel");
+    await waitFor(() => h.messages.some((m) => m.type === "aiCancel"), 3000, "aiCancel");
+    assert.equal(await exists(".ai-pill"), true, "still working until the app answers");
+    const cancelled = await answer({ error: "cancelled" });
+    assert.deepEqual(cancelled, { message: "Cancelled. Nothing on the canvas was changed.", action: null });
+    assert.equal(await exists(".ai-placeholder"), false);
+  });
+
+  await t.test("failed, Try Again sends the same request; done shows the reply, clears the selection, Undo undoes",
+    async () => {
+    await select();
+    await p.click(".ai-floating-button");
+    await p.keyboard.type("Add a title");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().length === 3, 5000, "aiSend");
+    const failed = await answer({ error: "agent_failed", message: "The agent stopped after 12 steps." });
+    assert.deepEqual(failed, { message: "The AI request failed", action: "Try Again" });
+    await p.click(".ai-toast-action");
+    await waitFor(() => sends().length === 4, 5000, "sent again");
+    assert.deepEqual([sends()[3].request, sends()[3].selectedIds], ["Add a title", ["box"]]);
+    // what the AI's tools would do meanwhile
+    const title = { type: "text", id: "title", x: 200, y: 250, text: "Title" };
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [title] }));
+    const done = await answer({ status: "done", message: "I added a title above the box." });
+    assert.deepEqual(done, { message: "I added a title above the box.", action: "Undo" });
+    assert.deepEqual(ok(await h.call("get_scene")).selectedElementIds, [], "nothing selected (Figma Canvas 8)");
+    assert.equal(await exists(".ai-floating-button"), false);
+    await p.click(".ai-toast-action");
+    await waitFor(async () => (await count()) === 1, 3000, "undone");
+    assert.equal(await exists(".ai-toast"), false);
+  });
+
+  await t.test("Undo only when the AI changed the canvas, and only until the next change", async () => {
+    await ask("What is this?");
+    const textOnly = await answer({ status: "done", message: "It is a blue box." });
+    assert.deepEqual(textOnly, { message: "It is a blue box.", action: null }, "a text-only answer has no Undo");
+
+    await ask("Add a circle");
+    const circle = { type: "ellipse", x: 500, y: 300, width: 80, height: 80 };
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [circle] }));
+    assert.equal((await answer({ status: "done", message: "I added a circle." })).action, "Undo");
+    // the user draws something: Undo would now undo that, so it goes away
+    const square = { type: "rectangle", x: 700, y: 300, width: 50, height: 50 };
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [square] }));
+    await waitFor(async () => (await toast()).action === null, 3000, "Undo dropped");
+    assert.equal(await text(".ai-toast-message"), "I added a circle.");
+    assert.equal(await count(), 3);
+    ok(await h.call("edit", { action: "undo" }));
+    ok(await h.call("edit", { action: "undo" }));
+    await waitFor(async () => (await count()) === 1, 3000, "cleaned up");
+  });
+
+  await t.test("every failure kind has its toast; a malformed answer counts as agent_failed", async () => {
+    const expected = [
+      [{ error: "bad_request", message: "x" }, "The AI request failed", null],
+      [{ error: "claude_code_unavailable", message: "x" }, "Claude Code isn’t ready", "Open Setup"],
+      [{ error: "usage_limit", message: "x" }, "You’ve reached your Claude usage limit. Try again later.", null],
+      [{ error: "unexpected_tools" }, "The AI was given tools Invic doesn’t allow. Update Invic.", null],
+      [null, "The AI request failed", "Try Again"],
+      [5, "The AI request failed", "Try Again"],
+      [{ status: "done" }, "The AI request failed", "Try Again"],
+      [{ error: "no_such_kind" }, "The AI request failed", "Try Again"],
+    ];
+    for (const [result, message, action] of expected) {
+      await ask(`request ${JSON.stringify(result)}`);
+      assert.deepEqual(await answer(result), { message, action }, JSON.stringify(result));
+    }
+    await p.click(".ai-button");
+    assert.equal(await exists(".ai-toast"), false, "opening the input clears the toast");
+    await p.keyboard.press("Escape");
+  });
+
+  await t.test("the floating button stays in the window and is a clickable place in the title bar row", async () => {
+    ok(await h.call("update_elements", { updates: [{ id: "box", x: 600 }] }));
+    await p.mouse.click(700, 600);
+    await p.mouse.click(700, 350);
+    await waitFor(() => exists(".ai-floating-button"), 3000, "floating AI button");
+    // the box moves to the top edge: the button moves by its inline position, and is clamped
+    ok(await h.call("update_elements", { updates: [{ id: "box", y: 40 }] }));
+    await waitFor(async () => (await rect(".ai-floating-button")).y === 16, 3000, "clamped to the top");
+    const { x } = await rect(".ai-floating-button");
+    assert.equal(x, 800 + 4 + 8);
+    await waitFor(() => {
+      const holes = h.messages.filter((m) => m.type === "titlebarHoles").at(-1)?.rects ?? [];
+      return holes.some(([hx, hy, hw, hh]) => hx === x && hy === 16 && hw === 28 && hh === 28);
+    }, 3000, "floating button reported as clickable");
+    ok(await h.call("update_elements", { updates: [{ id: "box", x: 200, y: 300 }] }));
+    await p.mouse.click(900, 600);
+  });
+
+  await t.test("nothing selected: the screenshot is what is on screen, also after scrolling and zooming", async () => {
+    await p.mouse.move(700, 600);
+    await p.mouse.wheel(0, 100);
+    await wait(300);
+    // the box moved up by 100: selecting it there shows the floating button 100 higher
+    await p.mouse.click(300, 250);
+    await waitFor(() => exists(".ai-floating-button"), 3000, "floating AI button");
+    assert.equal((await rect(".ai-floating-button")).y, 200 - 40);
+    await p.mouse.click(900, 600);
+    await waitFor(async () => !(await exists(".ai-floating-button")), 3000, "deselected");
+    let sent = await ask("What is this?");
+    assert.deepEqual(sent.selectedIds, []);
+    assert.deepEqual(pngSize(sent.screenshot), [1280, 800]);
+    assert.equal(await pngPixel(sent.screenshot, 300, 250), "#a5d8ff", "the box where it is on screen");
+    assert.equal(await pngPixel(sent.screenshot, 300, 350), "#ffffff", "not where it was before scrolling");
+    await answer({ status: "done", message: "It is a blue box." });
+    // zoomed in, the picture keeps the detail on screen (not the canvas units)
+    ok(await h.call("view", { action: "zoomIn" }));
+    ok(await h.call("view", { action: "zoomIn" }));
+    await wait(300);
+    assert.ok(ok(await h.call("diagnostics")).zoom > 1.1);
+    sent = await ask("And now?");
+    const [w, h2] = pngSize(sent.screenshot);
+    assert.ok(Math.abs(w - 1280) <= 1 && Math.abs(h2 - 800) <= 1, `${w}x${h2}`);
+    await answer({ status: "done", message: "Still a blue box." });
+    ok(await h.call("view", { action: "actualSize" }));
+  });
+
+  await t.test("Cancel while the screenshot is taken: nothing is sent", async () => {
+    await p.mouse.click(700, 700);
+    await p.click(".ai-button");
+    await p.keyboard.type("Never mind");
+    const before = sends().length;
+    // Enter starts the request; Cancel is pressed before the screenshot is ready
+    await p.evaluate(() => {
+      const input = document.querySelector(".ai-input input");
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await p.evaluate(() => document.querySelector(".ai-pill-cancel").click());
+    await waitFor(() => exists(".ai-toast"), 3000, "toast");
+    assert.deepEqual(await toast(), { message: "Cancelled. Nothing on the canvas was changed.", action: null });
+    assert.equal(sends().length, before, "no aiSend");
+    assert.ok(h.messages.filter((m) => m.type === "aiCancel").length >= 2);
+  });
+
+  await t.test("a result nobody waits for is ignored", async () => {
+    await p.click(".ai-button");
+    await p.keyboard.press("Escape");
+    ok(await h.call("ai_result", { status: "done", message: "late" }));
+    await wait(200);
+    assert.equal(await exists(".ai-toast"), false);
   });
 
   await t.test("offline and no page errors", () => {

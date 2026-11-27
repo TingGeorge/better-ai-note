@@ -17,7 +17,48 @@ export type NativeMessage =
   /** The user picked a theme in Excalidraw's menu / the View menu. */
   | { type: "themePreference"; value: string }
   /** What the Edit menu can do right now (see watchEditState in bridge.ts). */
-  | { type: "editState"; textEditing: boolean; canUndo: boolean; canRedo: boolean; hasSelection: boolean };
+  | { type: "editState"; textEditing: boolean; canUndo: boolean; canRedo: boolean; hasSelection: boolean }
+  | AiSend
+  | { type: "aiCancel" };
+
+// AI requests (ai.tsx). The page never talks to the server and never sees the token.
+//
+// Page -> Swift, when the user presses Send (or Try Again):
+//   { type: "aiSend", request, selectedIds, screenshot }
+//   - request:     what the user typed, trimmed, never empty.
+//   - selectedIds: the element ids selected when Send was pressed; [] when nothing was selected.
+//   - screenshot:  PNG as plain base64 (no "data:" prefix), at most 1568 px wide and high: the
+//                  selection plus a margin, or the visible part of the canvas when nothing is selected.
+//   Swift adds noteFolder, model and the token and sends POST /generate with these fields.
+//   The page sends one aiSend at a time: no new one until the result of the last one came back.
+//
+// Page -> Swift, when the user presses Cancel while the AI works:
+//   { type: "aiCancel" }
+//   Swift cancels the running /generate (aborts the HTTP request); nothing to do if none is running.
+//
+// Swift -> page, exactly once for every aiSend, also after aiCancel:
+//   excalidrawBridge.handle("ai_result", JSON)
+//   - done:   { "status": "done", "message": "…" }  (the server's 200 body as is)
+//   - failed: { "error": kind, "message": "…" }     (the server's error body as is)
+//     kind: "bad_request" | "busy" | "claude_code_unavailable" | "unexpected_tools" | "usage_limit"
+//           | "agent_failed" | "cancelled"
+//   After aiCancel the aborted request has no response body: Swift answers { "error": "cancelled" }
+//   itself. Any other failure Swift sees on its own (server not running, 401, a body it can't read)
+//   is { "error": "agent_failed", "message": what went wrong }.
+//   The page shows its own text for each kind; `message` is only shown for "done". Anything else
+//   (not an object, an unknown kind, "done" without a message) is shown as agent_failed.
+export type AiSend = { type: "aiSend"; request: string; selectedIds: string[]; screenshot: string };
+
+export type AiErrorKind =
+  | "bad_request"
+  | "busy"
+  | "claude_code_unavailable"
+  | "unexpected_tools"
+  | "usage_limit"
+  | "agent_failed"
+  | "cancelled";
+
+export type AiResult = { status: "done"; message: string } | { error: AiErrorKind; message?: string };
 
 export type Session = {
   /** Parsed .excalidraw JSON of the last autosave, or null. */

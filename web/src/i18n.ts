@@ -4,7 +4,6 @@ export const uiStrings = {
   save: "Save",
   saveAs: "Save As…",
   welcome: "Start drawing! Press ⌘S to save it to your file.",
-  agent: "AI agent connected",
   library: "Library",
   export: "Export",
   edited: "Edited",
