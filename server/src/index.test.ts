@@ -1,6 +1,25 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const ACCESS_TOKEN = "test-token";
+
+// The route test reaches /generate, which logs every request: keep that line out of a real log
+const logDir = mkdtempSync(join(tmpdir(), "invic-index-test-"));
+const originalLogDir = Bun.env.LOG_DIR;
+Bun.env.LOG_DIR = logDir;
+
+afterAll(() => {
+  // Assigning undefined would store the string "undefined"
+  if (originalLogDir === undefined) {
+    delete Bun.env.LOG_DIR;
+  } else {
+    Bun.env.LOG_DIR = originalLogDir;
+  }
+
+  rmSync(logDir, { recursive: true, force: true });
+});
 
 // Set before importing the server: it reads the token once at load time
 Bun.env.ACCESS_TOKEN = ACCESS_TOKEN;
@@ -12,6 +31,7 @@ test("rejects_request_without_token", async () => {
   const response = await server.fetch(request);
 
   expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({ error: "unauthorized", message: "Missing or wrong access token" });
 });
 
 test("rejects_request_with_wrong_token", async () => {
@@ -38,6 +58,7 @@ test("answers_404_for_unknown_route", async () => {
   const response = await server.fetch(request);
 
   expect(response.status).toBe(404);
+  expect(await response.json()).toEqual({ error: "not_found", message: "No route for POST /unknown" });
 });
 
 test("refuses_to_start_with_empty_token", () => {

@@ -1,0 +1,339 @@
+// The canvas tools through a real MCP client, first against a stub app (socket behaviour, no
+// browser), then against web/test/fake-app.mjs (the real page in headless Chromium).
+// The fake app needs web/dist (cd web && bun run build) and Chromium: Playwright's own
+// (bunx playwright-core install chromium-headless-shell) or PW_CHROMIUM=<path to Chrome>.
+// Tests in a file run in order and share the one socket connection, like the server does.
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { Socket, UnixSocketListener } from "bun";
+import { callApp } from "./app-socket.ts";
+import { CANVAS_TOOL_NAMES, createCanvasMcpServer } from "./index.ts";
+
+const FAKE_APP = new URL("../../../web/test/fake-app.mjs", import.meta.url).pathname;
+const WEB_DIST_PAGE = new URL("../../../web/dist/index.html", import.meta.url).pathname;
+const EMPTY_SCENE =
+  '{"type":"excalidraw","version":2,"source":"Invic","elements":[],"appState":{},"files":{}}';
+
+// Short on purpose: the socket path must fit macOS's 104 bytes
+const home = mkdtempSync("/tmp/canvas-");
+const originalInvicHome = Bun.env.INVIC_HOME;
+
+afterAll(() => {
+  // Assigning undefined would store the string "undefined"
+  if (originalInvicHome === undefined) {
+    delete Bun.env.INVIC_HOME;
+  } else {
+    Bun.env.INVIC_HOME = originalInvicHome;
+  }
+
+  rmSync(home, { recursive: true, force: true });
+});
+
+// The first two bytes of "中": a character the connection cuts in half
+const HALF_A_CHARACTER = new Uint8Array([0xe4, 0xb8]);
+
+/**
+ * Stands in for the app: answers every call with its method name, except "hang" (no answer),
+ * "garbage" (a line that is not JSON, then the answer) and "cut" (half a character, then it
+ * closes the connection).
+ */
+function startStubApp() {
+  const received: string[] = [];
+  const stats = { opens: 0 };
+  const listener: UnixSocketListener<undefined> = Bun.listen({
+    unix: `${home}/bridge.sock`,
+    socket: {
+      open() {
+        stats.opens += 1;
+      },
+      data(socket: Socket, chunk: Buffer) {
+        // ponytail: assumes whole lines per chunk, true for the few small requests sent here
+        for (const line of chunk.toString().split("\n").filter(Boolean)) {
+          const { id, method } = JSON.parse(line) as { id: number; method: string };
+          received.push(method);
+          if (method === "hang") {
+            continue;
+          }
+
+          if (method === "cut") {
+            socket.write(HALF_A_CHARACTER);
+            socket.end();
+            continue;
+          }
+
+          if (method === "garbage") {
+            socket.write("{this is not json\n");
+          }
+
+          socket.write(JSON.stringify({ id, ok: true, result: { method } }) + "\n");
+        }
+      },
+    },
+  });
+
+  // Like the app quitting; the pause lets the server's side see the connection close
+  async function stop() {
+    listener.stop(true);
+    await Bun.sleep(50);
+  }
+
+  return { received, stats, stop };
+}
+
+async function connectClient(): Promise<Client> {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await createCanvasMcpServer().instance.connect(serverSide);
+  const client = new Client({ name: "canvas-test", version: "1.0.0" });
+  await client.connect(clientSide);
+  return client;
+}
+
+async function callTool(client: Client, name: string, args: object = {}): Promise<CallToolResult> {
+  return (await client.callTool({ name, arguments: { ...args } })) as CallToolResult;
+}
+
+function textOf(result: CallToolResult): string {
+  return result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+}
+
+async function waitFor(condition: () => boolean) {
+  while (!condition()) {
+    await Bun.sleep(10);
+  }
+}
+
+describe("socket layer, against a stub app", () => {
+  test("rejects_a_socket_path_over_the_macos_limit", async () => {
+    Bun.env.INVIC_HOME = `/tmp/${"x".repeat(100)}`;
+
+    const error = await callApp("ping", {}, undefined).catch((thrown: Error) => thrown);
+    Bun.env.INVIC_HOME = home;
+
+    expect(String(error)).toContain("over the macOS limit of 103");
+  });
+
+  test("says_the_app_is_not_running_when_nobody_listens", async () => {
+    const call = callApp("ping", {}, undefined);
+
+    await expect(call).rejects.toThrow("The Invic app is not running");
+  });
+
+  test("lists_exactly_the_six_canvas_tools", async () => {
+    const client = await connectClient();
+
+    const { tools } = await client.listTools();
+
+    const names = tools.map((listed) => `mcp__canvas__${listed.name}`).sort();
+    expect(names).toEqual([...CANVAS_TOOL_NAMES].sort());
+    expect(names).toEqual([
+      "mcp__canvas__add_elements",
+      "mcp__canvas__add_mermaid",
+      "mcp__canvas__delete_elements",
+      "mcp__canvas__get_scene",
+      "mcp__canvas__render_image",
+      "mcp__canvas__update_elements",
+    ]);
+    await client.close();
+  });
+
+  test("two_server_objects_share_one_connection", async () => {
+    const app = startStubApp();
+    const first = await connectClient();
+    const second = await connectClient();
+
+    const results = await Promise.all([callTool(first, "get_scene"), callTool(second, "get_scene")]);
+    await first.close();
+    await second.close();
+    await app.stop();
+
+    expect(results.map(textOf)).toEqual(['{"method":"get_scene"}', '{"method":"get_scene"}']);
+    expect(app.stats.opens).toBe(1);
+  });
+
+  test("reconnects_after_the_app_restarts", async () => {
+    const app = startStubApp();
+    await callApp("ping", {}, undefined);
+    await app.stop();
+
+    const restarted = startStubApp();
+    const result = await callApp("ping", {}, undefined);
+    await restarted.stop();
+
+    expect(result).toEqual({ method: "ping" });
+    expect(restarted.stats.opens).toBe(1);
+  });
+
+  test("skips_a_reply_line_that_is_not_json_and_keeps_reading", async () => {
+    const app = startStubApp();
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+
+    const answered = await callApp("garbage", {}, undefined);
+    const next = await callApp("ping", {}, undefined);
+    const printed = stderr.mock.calls.map((call) => String(call[0]));
+    stderr.mockRestore();
+    await app.stop();
+
+    expect(answered).toEqual({ method: "garbage" });
+    expect(next).toEqual({ method: "ping" });
+    expect(printed).toHaveLength(1);
+    expect(printed[0]).toContain("not JSON");
+  });
+
+  test("a_character_cut_by_a_disconnect_does_not_spoil_the_next_connection", async () => {
+    const app = startStubApp();
+    const cut = await callApp("cut", {}, undefined).catch((thrown: Error) => thrown);
+    await app.stop();
+
+    const restarted = startStubApp();
+    const result = await callApp("ping", {}, undefined);
+    await restarted.stop();
+
+    expect(String(cut)).toContain("the Invic app closed the connection");
+    expect(result).toEqual({ method: "ping" });
+  });
+
+  test("stops_waiting_when_cancelled_after_the_request_was_sent", async () => {
+    const app = startStubApp();
+    const abort = new AbortController();
+    const call = callApp("hang", {}, abort.signal);
+    await waitFor(() => app.received.includes("hang"));
+
+    abort.abort();
+    const error = await call.catch((thrown: Error) => thrown);
+    await app.stop();
+
+    expect(String(error)).toContain("cancelled while waiting");
+  });
+
+  test("fails_a_waiting_call_when_the_app_closes_mid_call", async () => {
+    const app = startStubApp();
+    const failed = callApp("hang", {}, undefined).catch((thrown: Error) => thrown);
+    await waitFor(() => app.received.includes("hang"));
+
+    await app.stop();
+    const error = await failed;
+
+    expect(String(error)).toContain("the Invic app closed the connection");
+  });
+
+  test("a_tool_cancelled_before_it_runs_never_reaches_the_app", async () => {
+    const app = startStubApp();
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createCanvasMcpServer().instance.connect(serverSide);
+    await clientSide.start();
+
+    // The cancel arrives right behind the call, so extra.signal is aborted before the tool runs
+    const elements = [{ type: "text", text: "too late" }];
+    const toolCall = { name: "add_elements", arguments: { elements } };
+    void clientSide.send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: toolCall });
+    void clientSide.send({
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: 1 },
+    });
+    await Bun.sleep(100);
+    // One connection keeps the order: once this answer is back, anything sent before has arrived
+    await callApp("ping", {}, undefined);
+    await clientSide.close();
+    await app.stop();
+
+    expect(app.received).toEqual(["ping"]);
+  });
+});
+
+describe("tools, against the fake app", () => {
+  let fake: { openFile: (path: string) => Promise<void>; close: () => Promise<void> };
+  let client: Client;
+
+  beforeAll(async () => {
+    if (!existsSync(WEB_DIST_PAGE)) {
+      throw new Error(`${WEB_DIST_PAGE} is missing: run cd web && bun run build first`);
+    }
+
+    const { startFakeApp } = await import(FAKE_APP);
+    fake = await startFakeApp(home);
+    client = await connectClient();
+  });
+
+  afterAll(async () => {
+    await client.close();
+    await fake.close();
+  });
+
+  test("passes_the_apps_own_error_when_no_drawing_is_open", async () => {
+    const result = await callTool(client, "get_scene");
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("No drawing is open in Invic");
+
+    // The user opens a drawing; the tests below draw in it
+    const file = `${home}/drawing.excalidraw`;
+    writeFileSync(file, EMPTY_SCENE);
+    await fake.openFile(file);
+  });
+
+  test(
+    "round_trips_chinese_text_large_enough_to_need_drain",
+    async () => {
+      // About 290 kB of UTF-8: many partial writes, and characters split across chunks
+      const longText = "中文測試，一二三四五。\n".repeat(8000);
+      const element = { type: "text", id: "long", x: 0, y: 0, text: longText };
+
+      const added = await callTool(client, "add_elements", {
+        elements: [element],
+        zoom_to_fit: false,
+      });
+      const scene = JSON.parse(textOf(await callTool(client, "get_scene"))) as {
+        elements: { id: string; text?: string }[];
+      };
+
+      expect(added.isError).toBeFalsy();
+      const readBack = scene.elements.find((drawn) => drawn.id === "long")?.text;
+      expect(readBack === longText).toBe(true);
+    },
+    30_000,
+  );
+
+  test("update_mermaid_and_delete_reach_the_app", async () => {
+    const updated = await callTool(client, "update_elements", {
+      updates: [{ id: "long", text: "改好了" }],
+    });
+    const mermaid = await callTool(client, "add_mermaid", { definition: "flowchart LR\n  A --> B" });
+    const deleted = await callTool(client, "delete_elements", { ids: ["long"] });
+    const scene = textOf(await callTool(client, "get_scene"));
+
+    expect(textOf(updated)).toContain("改好了");
+    expect(mermaid.isError).toBeFalsy();
+    expect(deleted.isError).toBeFalsy();
+    expect(scene).not.toContain('"id":"long"');
+  });
+
+  test("render_image_gives_the_model_a_png", async () => {
+    const result = await callTool(client, "render_image");
+
+    const image = result.content[0];
+    expect(image?.type).toBe("image");
+    if (image?.type !== "image") {
+      return;
+    }
+
+    expect(image.mimeType).toBe("image/png");
+    const pngMagic = Buffer.from(image.data, "base64").subarray(1, 4).toString();
+    expect(pngMagic).toBe("PNG");
+  });
+
+  test("render_image_keeps_a_wide_drawing_within_2000_px_and_refuses_a_large_scale", async () => {
+    const wide = { type: "rectangle", id: "wide", x: 0, y: 0, width: 5000, height: 100 };
+    await callTool(client, "add_elements", { elements: [wide], zoom_to_fit: false });
+
+    const rendered = await callTool(client, "render_image", { element_ids: ["wide"] });
+    const tooSharp = await callTool(client, "render_image", { scale: 3 });
+
+    const [width, height] = (textOf(rendered).match(/PNG (\d+)x(\d+)/) ?? []).slice(1).map(Number);
+    expect(Math.max(width ?? Infinity, height ?? Infinity)).toBeLessThanOrEqual(2000);
+    expect(tooSharp.isError).toBe(true);
+  });
+});

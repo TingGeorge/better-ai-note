@@ -1,0 +1,1 @@
+The user pressed the AI button without typing a request. Look at the canvas (the screenshot if there is one, otherwise render_image) and the selection, decide what would help most here, and do it in the form that fits best.

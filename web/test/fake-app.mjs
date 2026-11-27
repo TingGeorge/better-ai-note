@@ -34,6 +34,8 @@ export async function startFakeApp(home) {
   await rm(socketPath, { force: true });
   const server = createServer((sock) => {
     let buf = "";
+    // Decode as a stream: a UTF-8 character split across two chunks stays whole
+    sock.setEncoding("utf8");
     sock.on("data", async (chunk) => {
       buf += chunk;
       let nl;

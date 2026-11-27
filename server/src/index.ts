@@ -31,15 +31,19 @@ export default {
   // Only this Mac: the token keeps out other programs on it, this keeps out everything else
   hostname: "127.0.0.1",
   port: Number(Bun.env.PORT ?? 3000),
+  // Bun closes a connection that is silent for 10 s, which would cancel every longer AI request
+  idleTimeout: 0,
   fetch(request: Request): Response | Promise<Response> {
     if (!hasValidToken(request)) {
-      return Response.json({ error: "Missing or wrong access token" }, { status: 401 });
+      const message = "Missing or wrong access token";
+      return Response.json({ error: "unauthorized", message }, { status: 401 });
     }
 
     const { pathname } = new URL(request.url);
     const handler = routes[`${request.method} ${pathname}`];
     if (!handler) {
-      return Response.json({ error: `No route for ${request.method} ${pathname}` }, { status: 404 });
+      const message = `No route for ${request.method} ${pathname}`;
+      return Response.json({ error: "not_found", message }, { status: 404 });
     }
 
     return handler(request);
