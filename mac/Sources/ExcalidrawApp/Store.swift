@@ -232,16 +232,21 @@ final class Store {
         io.sync {}
     }
 
-    /// Startup data for the page (GET excalidraw://app/__native__/session). The page starts
-    /// empty; drawings are loaded when the user opens a note. `shellState` is what
-    /// set_shell_state sends (see CanvasController.swift).
+    /// Startup data for the page: set before it runs (CanvasController.loadPage), and served at
+    /// GET excalidraw://app/__native__/session. The page starts empty; drawings are loaded when
+    /// the user opens a note. `shellState` is what set_shell_state sends (see
+    /// CanvasController.swift). No library: it is read apart (libraryJSON), after the first paint.
     func sessionJSON(shellState: JSON) -> Data {
-        flush()
-        let library = self.library ?? Self.validJSON(at: libraryURL) ?? "null"
         let themeJSON = JSON.string(themePreference).text
-        let session = "{\"scene\":null,\"theme\":\(themeJSON),\"dirty\":false,\"library\":\(library),"
-            + "\"shellState\":\(shellState.text)}"
+        let session = "{\"scene\":null,\"theme\":\(themeJSON),\"dirty\":false,\"shellState\":\(shellState.text)}"
         return Data(session.utf8)
+    }
+
+    /// The library's items, a JSON array, or null when there is none
+    /// (GET excalidraw://app/__native__/library).
+    func libraryJSON() -> Data {
+        flush()
+        return Data((library ?? Self.validJSON(at: libraryURL) ?? "null").utf8)
     }
 
     private func persistState() {

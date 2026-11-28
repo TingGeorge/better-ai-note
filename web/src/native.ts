@@ -2,7 +2,12 @@
 //
 // Page -> Swift: window.webkit.messageHandlers.native.postMessage(msg)
 // Swift -> page: webView.callAsyncJavaScript("window.excalidrawBridge.handle(m, p)")
-// Startup data:  GET __native__/session (served by the app's URL scheme handler)
+// Startup data:  window.__invicSession, set by the app before the page runs (a WKUserScript at
+//                document start: no round trip, and index.html's startup shell can read it before
+//                the first paint); without it, GET __native__/session (the same body, served by the
+//                app's URL scheme handler).
+// Library:       GET __native__/library, once Excalidraw is there (not in the startup data, so a
+//                big library does not delay the first paint).
 
 export type NativeMessage =
   | { type: "ready" }
@@ -93,8 +98,6 @@ export type Session = {
   theme: "light" | "dark" | "system" | null;
   /** True when the restored scene has changes not yet saved to its file. */
   dirty: boolean;
-  /** Library items (parsed), or null. */
-  library: any[] | null;
   /** The shell's state for the screens around the canvas (read by shell.tsx), or absent. */
   shellState?: unknown;
 };
@@ -110,6 +113,8 @@ declare global {
       handle: (method: string, params: string) => Promise<string>;
     };
     EXCALIDRAW_ASSET_PATH?: string | string[];
+    /** The session, set by the app at document start (see the top of this file). */
+    __invicSession?: unknown;
   }
 }
 
@@ -118,7 +123,14 @@ export function postNative(msg: NativeMessage) {
 }
 
 export async function loadSession(): Promise<Session> {
-  const empty: Session = { scene: null, theme: null, dirty: false, library: null };
+  const empty: Session = { scene: null, theme: null, dirty: false };
+  const injected = window.__invicSession;
+  if (typeof injected === "object" && injected !== null) {
+    // Read once: nothing else in the page should rely on it
+    delete window.__invicSession;
+    return { ...empty, ...injected };
+  }
+
   try {
     const res = await fetch(new URL("__native__/session", location.href), {
       cache: "no-store",
@@ -128,4 +140,19 @@ export async function loadSession(): Promise<Session> {
   } catch {
     return empty;
   }
+}
+
+/**
+ * The library the app keeps. Excalidraw also reads it before each save, to apply its change to.
+ * Outside the app there is none (the page's own server has no such path).
+ */
+export async function loadLibrary(): Promise<{ libraryItems: any[] } | null> {
+  const res = await fetch(new URL("__native__/library", location.href), { cache: "no-store" });
+  if (!res.ok) {
+    return null;
+  }
+
+  // null: no library saved yet
+  const items = await res.json();
+  return { libraryItems: items ?? [] };
 }

@@ -21,7 +21,7 @@ import {
 import { installMacPolish } from "./macPolish";
 import { installPinchZoom } from "./pinchZoom";
 import { uiStrings } from "./i18n";
-import { postNative, type Session } from "./native";
+import { loadLibrary, postNative, type Session } from "./native";
 import { AiPanel } from "./ai";
 import { Home, Sidebar, StatusBar, TitleBar, useShellState, useSidebarOpen } from "./shell";
 import { Panels } from "./dialogs";
@@ -108,14 +108,18 @@ export function App({ session }: { session: Session }) {
   // Home covers the canvas. When a note opens, the canvas takes the keyboard (shortcuts work
   // without a click first); when it closes, Home does (Tab then reaches its actions; no focus ring
   // on a card, which Figma's Home does not show).
-  const atHome = !shell.note;
+  // Launched by opening a note, its canvas (title, folder) shows while it loads, never Home first.
+  const shownNote = shell.note ?? shell.opening;
+  const atHome = !shownNote;
   // The sidebar lists the notes beside an open note; at Home the recent notes are on Home itself,
   // and the toggle looks closed as in Figma Home 1–2 (it still changes the remembered choice).
   const showSidebar = sidebarOpen && !atHome;
+  // Also once Excalidraw is there (api): launched into a note, its container does not exist yet
+  // on the first render
   useEffect(() => {
     const target = atHome ? ".home" : ".excalidraw-container";
     document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-  }, [atHome]);
+  }, [atHome, api]);
 
   /** Tell the app how the canvas looks, so the title bar can blend in. */
   const syncAppearance = (appState: { theme: string; viewBackgroundColor: string }) => {
@@ -156,7 +160,7 @@ export function App({ session }: { session: Session }) {
   useHandleLibrary({
     excalidrawAPI: api,
     adapter: {
-      load: () => ({ libraryItems: session.library ?? [] }),
+      load: loadLibrary,
       save: ({ libraryItems }) => saveLibrary(libraryItems),
     },
   });
@@ -183,6 +187,8 @@ export function App({ session }: { session: Session }) {
       // in it before that. Excalidraw's welcome screen (replaced by Home) used to load the
       // hand-drawn font this early; without it, the AI's first text is measured too narrow.
       document.fonts.load("20px Excalifont").catch((e) => console.error("Excalifont did not load", e));
+      // Excalidraw draws its own canvas now (shell.css)
+      document.documentElement.removeAttribute("data-startup-canvas");
       postNative({ type: "ready" });
     };
     waitForLoad();
@@ -195,13 +201,13 @@ export function App({ session }: { session: Session }) {
   return (
     <div className={`shell${sidebarOpen ? " with-sidebar" : ""}`}>
       <TitleBar
-        title={shell.note?.name ?? "Invic"}
+        title={shownNote?.name ?? "Invic"}
         edited={!atHome && dirty}
         sidebarActive={showSidebar}
         onToggleSidebar={toggleSidebar}
       />
       <div className="shell-main">
-        {shell.note && showSidebar && <Sidebar recentNotes={shell.recentNotes} openPath={shell.note.path} />}
+        {shownNote && showSidebar && <Sidebar recentNotes={shell.recentNotes} openPath={shownNote.path} />}
         {/* Under Home the canvas keeps the width it will have beside the sidebar (see shell.css). */}
         {atHome && sidebarOpen && <div className="shell-sidebar-room" />}
         <div className="shell-content">
@@ -209,9 +215,13 @@ export function App({ session }: { session: Session }) {
             <Excalidraw
               excalidrawAPI={setApi}
               initialData={initialData as any}
+              // Its first frame in the theme (initialData applies only after it has started).
+              // Excalidraw reads this again only when it changes, so it never undoes a later
+              // switch; given it, Excalidraw hides its theme toggle unless toggleTheme says so.
+              theme={initialData.appState.theme}
               langCode="en"
               aiEnabled={false}
-              UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false } }}
+              UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, toggleTheme: true } }}
               renderTopRightUI={() => (
                 <div className="mac-top-actions">
                   <button
@@ -272,7 +282,7 @@ export function App({ session }: { session: Session }) {
         </div>
         {atHome && <Home recentNotes={shell.recentNotes} />}
       </div>
-      <StatusBar location={shell.note?.location ?? null} claudeCode={shell.claudeCode} />
+      <StatusBar location={shownNote?.location ?? null} claudeCode={shell.claudeCode} />
       <Panels api={api} shell={shell} />
     </div>
   );

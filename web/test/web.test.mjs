@@ -740,6 +740,264 @@ test("restores the saved session", async (t) => {
   assert.deepEqual(h.external, []);
 });
 
+// The first screen at launch: index.html's startup shell, painted before the page's script runs,
+// must look exactly like what React then renders in its place (App.tsx, shell.tsx); the app's
+// injected session (window.__invicSession) picks Home or the note being opened.
+test("startup shell and session", async (t) => {
+  const note = (name, location) => ({ name, path: `/Users/me/${name}`, location, editedAt: Date.now() });
+  const recentNotes = [note("Trip plan", "~/Documents"), note("Q4 budget", "~/Documents/Work")];
+  const checking = { state: "checking" };
+  const home = { note: null, recentNotes, claudeCode: checking };
+  const opening = { name: "Trip plan", path: "/Users/me/Trip plan", location: "~/Documents" };
+  const launching = { ...home, opening };
+  const sidebarRemembered = () => localStorage.setItem("invic.sidebarOpen", "true");
+
+  /** Box, text and look of each selector's first element (null when there is none). */
+  const layout = (page, selectors) =>
+    page.evaluate((sels) => sels.map((sel) => {
+      const e = document.querySelector(sel);
+      if (!e) return [sel, null];
+      const r = e.getBoundingClientRect();
+      const s = getComputedStyle(e);
+      return [sel, {
+        box: [r.x, r.y, r.width, r.height],
+        // the shell's markup is indented: only the letters count
+        text: e.textContent.replace(/\s+/g, ""),
+        look: [s.color, s.backgroundColor, s.boxShadow, s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.letterSpacing],
+      }];
+    }), selectors);
+  /** Where each selector's first element starts and how wide it is (its height follows its content). */
+  const topLeft = (page, selectors) =>
+    page.evaluate((sels) => sels.map((sel) => {
+      const r = document.querySelector(sel).getBoundingClientRect();
+      return [sel, r.x, r.y, r.width];
+    }), selectors);
+  /** The pixels of one part of the window, CSS animations (the spinner) held at their start. */
+  const pixels = async (page, sel) => {
+    await page.waitForFunction(() => [...document.images].every((img) => img.complete));
+    const clip = await page.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+    return page.screenshot({ clip, animations: "disabled" });
+  };
+  /** The shell alone (the page's script never loads), then the mounted page, with the same session. */
+  const both = async (options) => {
+    const shell = await startHarness({ ...options, inject: true, shellOnly: true });
+    const mounted = await startHarness({ ...options, inject: true });
+    t.after(() => shell.close());
+    t.after(() => mounted.close());
+    return [shell, mounted];
+  };
+  const BARS = [".titlebar", ".titlebar-sidebar-toggle", ".titlebar-title", ".titlebar-settings", ".statusbar",
+    ".statusbar-path", ".statusbar-claude-code"];
+
+  // Home shows 5 recent notes and "View all (N)" for more, or a line when there are none
+  const sixNotes = ["Trip plan", "Q4 budget", "Lecture 7 — sorting", "Reading list", "Ideas", "Old one"]
+    .map((name, i) => note(name, `~/Documents/Folder ${i}`));
+  for (const [label, notes] of [["two notes", recentNotes], ["six notes", sixNotes], ["no notes", []]]) {
+    await t.test(`Home, ${label}: the shell draws all of Home where React draws it`, async () => {
+      const [shell, mounted] = await both({ session: { shellState: { ...home, recentNotes: notes } } });
+      const parts = [...BARS, ".home", ".home-column", ".home-brand", ".home-brand img", ".home-card",
+        ".home-card + .home-card", ".home-card-shortcut", ".home-recent", ".home-recent-header", ".home-view-all",
+        ".home-recent-empty", ".home-recent-row", ".home-recent-row + .home-recent-row", ".home-recent-row:last-child",
+        ".home-recent-name", ".home-recent-path"];
+      const rows = (page) => page.evaluate(() => [...document.querySelectorAll(".home-recent-row")].map((e) => e.innerText));
+
+      assert.equal(await shell.page.evaluate(() => !!document.querySelector(".shell[inert]")), true, "the shell shows");
+      assert.equal(await mounted.page.evaluate(() => !!document.querySelector(".shell[inert]")), false, "React replaced it");
+      assert.deepEqual(await layout(shell.page, parts), await layout(mounted.page, parts));
+      assert.deepEqual(await rows(shell.page), await rows(mounted.page));
+      for (const part of [".titlebar", ".statusbar", ".home-brand", ".home-actions", ".home-recent"]) {
+        assert.ok((await pixels(shell.page, part)).equals(await pixels(mounted.page, part)), `${part} looks the same`);
+      }
+      const icon = (page) => page.evaluate(() => new URL(document.querySelector(".home-brand img").currentSrc).pathname);
+      assert.equal(await icon(shell.page), await icon(mounted.page), "the same icon file");
+    });
+  }
+
+  await t.test("launched into a note, sidebar remembered open: the note's canvas frame, no Home", async () => {
+    const [shell, mounted] = await both({ session: { shellState: launching }, init: sidebarRemembered });
+    const parts = [...BARS, ".home", ".shell-sidebar-label"];
+    const frames = [".shell-sidebar", ".shell-content"];
+
+    const shellLayout = await layout(shell.page, parts);
+    assert.deepEqual(shellLayout, await layout(mounted.page, parts));
+    assert.deepEqual(await topLeft(shell.page, frames), await topLeft(mounted.page, frames));
+    assert.equal(shellLayout.find(([sel]) => sel === ".home")[1], null);
+    const text = (sel) => shell.page.evaluate((s) => document.querySelector(s).textContent, sel);
+    assert.equal(await text(".titlebar-title"), "Trip plan");
+    assert.equal(await text(".statusbar-path"), "~/Documents");
+    for (const part of [".titlebar", ".statusbar", ".shell-sidebar-label"]) {
+      assert.ok((await pixels(shell.page, part)).equals(await pixels(mounted.page, part)), `${part} looks the same`);
+    }
+  });
+
+  await t.test("launched into a note with the dark theme: the canvas frame is Excalidraw's dark canvas", async () => {
+    const [shell, mounted] = await both({ session: { shellState: launching, theme: "dark" } });
+    const middle = { x: 640, y: 420, width: 1, height: 1 };
+
+    const shellPixel = await shell.page.screenshot({ clip: middle });
+    const mountedPixel = await mounted.page.screenshot({ clip: middle });
+
+    assert.equal(await shell.page.evaluate(() => getComputedStyle(document.querySelector(".shell-canvas")).backgroundColor),
+      "rgb(18, 18, 18)");
+    assert.ok(shellPixel.equals(mountedPixel), "the same colour as the mounted canvas");
+  });
+
+  /**
+   * Records every frame from the first paint on: whether the canvas's middle looks dark, whether
+   * Excalidraw's "Loading scene…" shows, and Excalidraw's theme once it is there.
+   */
+  const recordCanvasFrames = () => {
+    window.__canvasFrames = [];
+    const looksDark = () => {
+      const lightness = ([r, g, b]) => (r + g + b) / 3;
+      const canvas = document.querySelector("canvas.excalidraw__canvas.static");
+      const pixel = canvas?.getContext("2d").getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
+      if (pixel && pixel[3] === 255) {
+        // The dark theme inverts the canvas with a CSS filter
+        const inverted = getComputedStyle(canvas).filter !== "none";
+        return inverted ? lightness(pixel) > 127 : lightness(pixel) < 128;
+      }
+
+      // Nothing drawn there yet: the canvas frame's background shows, or the first opaque one
+      // behind it (walked up, not hit-tested: the startup shell is inert)
+      for (let e = document.querySelector(".shell-canvas"); e; e = e.parentElement) {
+        const bg = getComputedStyle(e).backgroundColor.match(/[\d.]+/g).map(Number);
+        if (bg.length === 3 || bg[3] === 1) return lightness(bg) < 128;
+      }
+      return null;
+    };
+    const tick = () => {
+      // Before the stylesheet applies nothing is painted (it blocks rendering)
+      const styled = getComputedStyle(document.querySelector(".shell")).display === "flex";
+      const excalidraw = document.querySelector(".excalidraw");
+      if (styled) {
+        window.__canvasFrames.push({
+          dark: looksDark(),
+          loading: [...document.querySelectorAll(".LoadingMessage")].some((e) => e.getClientRects().length > 0),
+          theme: excalidraw ? (excalidraw.classList.contains("theme--dark") ? "dark" : "light") : null,
+        });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+
+  for (const theme of ["light", "dark"]) {
+    await t.test(`launched into a note, ${theme} theme: the canvas keeps its colour until Excalidraw is ready`, async () => {
+      const h = await startHarness({ session: { shellState: launching, theme }, inject: true, init: recordCanvasFrames });
+      t.after(() => h.close());
+
+      // A little past "ready", for what changes then
+      await new Promise((r) => setTimeout(r, 300));
+      const frames = await h.page.evaluate(() => window.__canvasFrames);
+
+      assert.ok(frames.length > 5, `frames recorded: ${frames.length}`);
+      assert.deepEqual(frames.filter((f) => f.dark !== (theme === "dark")), [], "the canvas never changes colour");
+      assert.deepEqual(frames.filter((f) => f.loading), [], "no loading message");
+      assert.deepEqual(frames.filter((f) => f.theme !== null && f.theme !== theme), [], "Excalidraw in its theme from the start");
+    });
+  }
+
+  await t.test("the app's injected session is used as is: no fetch", async () => {
+    const h = await startHarness({ session: { shellState: home }, inject: true });
+    t.after(() => h.close());
+
+    assert.equal(h.requests.includes("/__native__/session"), false);
+    assert.deepEqual(await h.page.evaluate(() => [...document.querySelectorAll(".home-recent-name")].map((e) => e.textContent)),
+      ["Trip plan", "Q4 budget"]);
+  });
+
+  await t.test("the library is fetched apart from the session, which is read once", async () => {
+    const item = {
+      id: "lib-1", status: "unpublished", created: 1,
+      elements: [{ id: "r", type: "rectangle", x: 0, y: 0, width: 40, height: 30, angle: 0, strokeColor: "#1e1e1e",
+        backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid", roughness: 1,
+        opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1,
+        isDeleted: false, boundElements: null, updated: 1, link: null, locked: false }],
+    };
+    const h = await startHarness({ session: { shellState: home, library: [item] }, inject: true });
+    t.after(() => h.close());
+
+    ok(await h.call("toggle_library"));
+    await waitFor(() => h.page.evaluate(() => document.querySelectorAll(".library-unit").length > 0), 5000, "library item shown");
+
+    assert.equal(h.requests.includes("/__native__/library"), true);
+    assert.equal(await h.page.evaluate(() => "__invicSession" in window), false, "the injected session is used up");
+    // Startup never writes the library back (an empty one would replace the saved one)
+    assert.deepEqual(h.messages.filter((m) => m.type === "library"), []);
+  });
+
+  await t.test("two library adds in a row: the saved library keeps both", async () => {
+    const h = await startHarness({ session: { shellState: NOTE_OPEN, library: [] }, inject: true });
+    t.after(() => h.close());
+    const saved = () => h.messages.filter((m) => m.type === "library");
+    const addShapeToLibrary = async (id) => {
+      ok(await callAsApp(h, "clear_canvas"));
+      ok(await callAsApp(h, "add_elements", { elements: [{ id, type: "rectangle", x: 0, y: 0, width: 120, height: 80 }] }));
+      ok(await callAsApp(h, "zoom_to_fit"));
+      ok(await h.call("edit", { action: "selectAll" }));
+      const before = saved().length;
+      // The middle of the canvas, where zoom_to_fit put the shape
+      await h.page.mouse.click(640, 420, { button: "right" });
+      await waitFor(() => h.page.evaluate(() => !!document.querySelector(".context-menu")), 3000, "context menu");
+      await h.page.click('.context-menu [data-testid="addToLibrary"]');
+      await waitFor(() => saved().length > before, 3000, `library saved with ${id}`);
+    };
+
+    await addShapeToLibrary("first");
+    await addShapeToLibrary("second");
+
+    const items = JSON.parse(saved().at(-1).items);
+    assert.deepEqual(items.map((item) => item.elements[0].id).sort(), ["first", "second"]);
+  });
+
+  await t.test("without an injected session (outside the app) the page fetches it", async () => {
+    const h = await startHarness({ session: { shellState: home } });
+    t.after(() => h.close());
+
+    assert.equal(h.requests.includes("/__native__/session"), true);
+    assert.equal(await h.page.evaluate(() => document.querySelectorAll(".home-recent-row").length), 2);
+  });
+
+  /** Counts the frames that showed Home, from before the first paint on. */
+  const countHomeFrames = () => {
+    window.__homeFrames = 0;
+    const tick = () => {
+      if (document.querySelector(".home")) window.__homeFrames++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+  const frames = () => new Promise((r) => setTimeout(r, 200));
+
+  await t.test("launched into a note: the app's order of messages never shows Home", async () => {
+    const h = await startHarness({ session: { shellState: launching }, inject: true, init: countHomeFrames });
+    t.after(() => h.close());
+    const scene = { type: "excalidraw", version: 2, elements: [], appState: {}, files: {} };
+
+    ok(await h.call("set_shell_state", launching));
+    ok(await h.call("load_scene_json", { json: JSON.stringify(scene) }));
+    ok(await h.call("set_shell_state", { ...home, note: opening, opening: null }));
+    await frames();
+
+    assert.equal(await h.page.evaluate(() => window.__homeFrames), 0);
+    assert.equal(await h.page.evaluate(() => document.querySelector(".titlebar-title").textContent), "Trip plan");
+    // The canvas has the keyboard, as when a note opens from Home: shortcuts work without a click
+    assert.equal(await h.page.evaluate(() => document.activeElement?.classList.contains("excalidraw-container")), true);
+  });
+
+  await t.test("launched into a note that does not open: Home after all", async () => {
+    const h = await startHarness({ session: { shellState: launching }, inject: true });
+    t.after(() => h.close());
+
+    ok(await h.call("set_shell_state", { ...home, opening: null }));
+    await frames();
+
+    assert.equal(await h.page.evaluate(() => !!document.querySelector(".home")), true);
+    assert.equal(await h.page.evaluate(() => document.querySelector(".titlebar-title").textContent), "Invic");
+  });
+});
+
 // The screens around the canvas (shell.tsx): Home, title bar, status bar, sidebar, driven by the
 // shell's set_shell_state (contract: mac/Sources/ExcalidrawApp/CanvasController.swift).
 test("the screens around the canvas", async (t) => {

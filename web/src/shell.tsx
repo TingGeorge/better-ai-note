@@ -21,6 +21,8 @@ export type RecentNote = Note & {
 
 export type ShellState = {
   note: Note | null;
+  /** The note being opened at launch: its canvas shows instead of Home until it loads. */
+  opening: Note | null;
   recentNotes: RecentNote[];
   claudeCode: ClaudeCode;
   settings: Settings;
@@ -46,6 +48,7 @@ export type Settings = {
 
 const NO_NOTE_CHECKING: ShellState = {
   note: null,
+  opening: null,
   recentNotes: [],
   claudeCode: {
     state: "checking",
@@ -101,6 +104,7 @@ function readShellState(raw: unknown): ShellState {
   const fields = raw as Partial<ShellState>;
   return {
     note: fields.note ?? null,
+    opening: fields.opening ?? null,
     recentNotes: Array.isArray(fields.recentNotes) ? fields.recentNotes : [],
     claudeCode: { ...NO_NOTE_CHECKING.claudeCode, ...fields.claudeCode },
     settings: { ...NO_NOTE_CHECKING.settings, ...fields.settings },

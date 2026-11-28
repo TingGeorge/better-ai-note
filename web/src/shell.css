@@ -226,6 +226,16 @@
 .with-sidebar .shell-canvas {
   --canvas-left: var(--sidebar-width);
 }
+/* Launched into a note with the dark theme: until Excalidraw is ready the canvas frame is its
+   dark canvas (displayedBackground in bridge.ts of its default white), not the window's white.
+   index.html sets the attribute, App.tsx takes it away. */
+:root[data-startup-canvas="dark"] .shell-canvas {
+  background: #121212;
+}
+/* Excalidraw's "Loading scene…" while it starts: the startup shell already shows the screen. */
+.shell-canvas .LoadingMessage {
+  display: none;
+}
 
 /* App / Sidebar: 220 wide, the note rows (Sidebar / Note row), then "Open Other…". */
 .shell-sidebar {
