@@ -176,7 +176,7 @@ function showTip(target: HTMLElement) {
         host.appendChild(tipEl);
     }
     tipEl.textContent = text;
-    tipEl.classList.toggle("dark", !!document.querySelector(".excalidraw.theme--dark"));
+    tipEl.classList.toggle("dark", document.documentElement.dataset.theme === "dark");
     const r = target.getBoundingClientRect();
     const tip = tipEl.getBoundingClientRect();
     const below = r.bottom + 8 + tip.height < window.innerHeight;
