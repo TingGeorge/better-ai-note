@@ -688,6 +688,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 background: (body["background"] as? String).flatMap { NSColor(hex: $0) })
         case "themePreference":
             if let value = body["value"] as? String { onThemePreference?(value) }
+        case "sidebar":
+            sidebarShown = body["open"] as? Bool ?? false
         case "editState":
             editState = EditState(
                 textEditing: body["textEditing"] as? Bool ?? false, canUndo: body["canUndo"] as? Bool ?? false,
@@ -1354,8 +1356,23 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         call("view", ["action": .string(action)]) { _ in }
     }
 
-    /// Called when the user picks light / dark in the page (Excalidraw's menu, the View menu).
+    /// Called when the user picks light / dark in the page (Excalidraw's menu, Settings).
     var onThemePreference: ((String) -> Void)?
+
+    /// View > Theme: "system", "light" or "dark", as Settings > Appearance sets it.
+    func setThemePreference(_ preference: String) {
+        call("set_theme_preference", ["preference": .string(preference)]) { _ in }
+    }
+
+    /// The page's sidebar is open (its "sidebar" message); it shows only beside an open note.
+    private(set) var sidebarShown = false
+
+    /// File > Show in Finder: the open note's folder, selected in a Finder window.
+    func showNoteInFinder() {
+        guard let noteFolder else { return }
+
+        NSWorkspace.shared.activateFileViewerSelecting([noteFolder])
+    }
 
     // MARK: Edit menu
     //

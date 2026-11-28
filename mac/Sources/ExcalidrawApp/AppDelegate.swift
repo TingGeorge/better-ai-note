@@ -300,13 +300,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item.toolTip = note.path
             menu.addItem(item)
         }
+        let hasNotes = !menu.items.isEmpty
         menu.addItem(.separator())
-        menu.addItem(
-            ClosureMenuItem(title: "Clear Menu") { [weak self] in
-                self?.store.clearRecent(keeping: self?.canvas?.file?.deletingLastPathComponent())
-                NSDocumentController.shared.clearRecentDocuments(nil)
-                self?.canvas?.pushShellState()
-            })
+        let clear = ClosureMenuItem(title: "Clear Menu") { [weak self] in
+            self?.store.clearRecent(keeping: self?.canvas?.file?.deletingLastPathComponent())
+            NSDocumentController.shared.clearRecentDocuments(nil)
+            self?.canvas?.pushShellState()
+        }
+        // As in other Mac apps: nothing to clear, nothing to click (the menu sets each item itself)
+        clear.isEnabled = hasNotes
+        menu.addItem(clear)
     }
 
     /// Back from installing or signing in to Claude Code in Terminal: the Setup check sees it
@@ -369,8 +372,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func zoomOut(_ sender: Any?) { canvas?.view("zoomOut") }
     @objc func actualSize(_ sender: Any?) { canvas?.view("actualSize") }
     @objc func zoomToFit(_ sender: Any?) { canvas?.view("zoomToFit") }
-    @objc func toggleDarkMode(_ sender: Any?) { canvas?.view("toggleTheme") }
     @objc func toggleLibrary(_ sender: Any?) { canvas?.view("toggleLibrary") }
+    @objc func toggleNoteSidebar(_ sender: Any?) { canvas?.view("toggleSidebar") }
+    @objc func showInFinder(_ sender: Any?) { canvas?.showNoteInFinder() }
+
+    /// View > Theme > System / Light / Dark; the item's representedObject is the preference.
+    @objc func chooseTheme(_ sender: NSMenuItem) {
+        guard let preference = sender.representedObject as? String else { return }
+
+        store.setThemePreference(preference)
+        canvas?.setThemePreference(preference)
+    }
 
     @objc func askAI(_ sender: Any?) { canvas?.toggleAIInput() }
     @objc func stopAIRequest(_ sender: Any?) { canvas?.cancelAIRequest() }
@@ -380,8 +392,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(toggleDarkMode(_:)):
-            menuItem.state = canvas?.window.appearance?.name == .darkAqua ? .on : .off
+        case #selector(chooseTheme(_:)):
+            let isChosen = menuItem.representedObject as? String == store.themePreference
+            menuItem.state = isChosen ? .on : .off
+            return true
+        case #selector(toggleNoteSidebar(_:)):
+            let isShown = canvas?.sidebarShown == true
+            menuItem.title = isShown ? "Hide Sidebar" : "Show Sidebar"
+            return canvas?.hasDocument == true
+        case #selector(showInFinder(_:)):
             return canvas?.hasDocument == true
         case #selector(newDocument(_:)), #selector(openDocument(_:)):
             return canvas?.isBusy == false
@@ -429,10 +448,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return i
         }
 
+        let services = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        services.submenu = NSMenu(title: "Services")
+        NSApp.servicesMenu = services.submenu
         submenu("Invic", [
             item("About Invic", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
             item("Settings…", #selector(showSettings(_:)), ",", target: self),
+            .separator(),
+            services,
             .separator(),
             item("Hide Invic", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -442,6 +466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         ])
         let openRecent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         openRecentMenu.delegate = self
+        openRecentMenu.autoenablesItems = false
         openRecent.submenu = openRecentMenu
         submenu("File", [
             item("New Note…", #selector(newDocument(_:)), "n", target: self),
@@ -451,6 +476,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // A note open: closes it (Home shows); at Home: quits (CanvasController.windowShouldClose)
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
             item("Save", #selector(saveDocument(_:)), "s", target: self),
+            .separator(),
+            item("Show in Finder", #selector(showInFinder(_:)), target: self),
             .separator(),
             // Excalidraw's export dialog: preview, PNG / SVG / clipboard, background, dark mode, scale.
             item("Export Image…", #selector(exportImage(_:)), "e", [.command, .shift], target: self),
@@ -470,13 +497,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item("Ask AI…", #selector(askAI(_:)), "j", target: self),
             item("Stop AI Request", #selector(stopAIRequest(_:)), ".", target: self),
         ])
+        // The same three choices as Settings > Appearance > Theme
+        let theme = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
+        theme.submenu = NSMenu(title: "Theme")
+        for (title, preference) in [("System", "system"), ("Light", "light"), ("Dark", "dark")] {
+            let choice = item(title, #selector(chooseTheme(_:)), target: self)
+            choice.representedObject = preference
+            theme.submenu?.addItem(choice)
+        }
         submenu("View", [
+            // Titled Show or Hide Sidebar as it is (validateMenuItem)
+            item("Show Sidebar", #selector(toggleNoteSidebar(_:)), "s", [.command, .control], target: self),
+            .separator(),
             item("Zoom In", #selector(zoomIn(_:)), "+", target: self),
             item("Zoom Out", #selector(zoomOut(_:)), "-", target: self),
             item("Actual Size", #selector(actualSize(_:)), "0", target: self),
             item("Zoom to Fit", #selector(zoomToFit(_:)), target: self),
             .separator(),
-            item("Dark Mode", #selector(toggleDarkMode(_:)), target: self),
+            theme,
             item("Library", #selector(toggleLibrary(_:)), target: self),
             .separator(),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
@@ -484,6 +522,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let window = submenu("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),
+            .separator(),
+            item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
         NSApp.windowsMenu = window
         let help = submenu("Help", [
