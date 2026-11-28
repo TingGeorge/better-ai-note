@@ -63,8 +63,9 @@ export async function logResponse(entry: LogEntry): Promise<void> {
     const now = new Date();
     const today = now.toISOString().slice(0, 10);
 
-    // Fields in the order of backend-architecture.html section 7, copied one by one so that
-    // nothing else a caller passes along ends up in the file
+    // Fields in the order of backend-architecture.html section 7 plus reason and claudeCodeVersion,
+    // pending the doc update in docs/設計文件差異.md B5; copied one by one so that nothing else a
+    // caller passes along ends up in the file
     const line = JSON.stringify({
         time: now.toISOString(),
         endpoint: entry.endpoint,
