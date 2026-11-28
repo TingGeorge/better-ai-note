@@ -467,6 +467,36 @@
     user-select: text;
     cursor: text;
 }
+/* The command with Copy beside it (no Figma frame yet): the command box takes the rest of the row. */
+.setup-command-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.setup-command-row .setup-command {
+    flex: 1;
+    min-width: 0;
+}
+/* "Copy" and "Copied" in one cell: the button is as wide as the wider one and never changes width. */
+.panel .button.setup-copy {
+    display: inline-grid;
+    place-items: center;
+}
+.setup-copy > span {
+    grid-area: 1 / 1;
+}
+.setup-copy > .setup-copy-hidden {
+    visibility: hidden;
+}
+/* "Copied" for screen readers: the button's new name alone is not read out. */
+.panel-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 .setup-help-hint {
     color: var(--color-text-tertiary);
     font-size: 11px;

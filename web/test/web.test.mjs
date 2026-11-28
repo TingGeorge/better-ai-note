@@ -7412,3 +7412,44 @@ test("agent_failed shows a short reason per known cause, never the raw message",
         await p.keyboard.press("Escape");
     }
 });
+
+test("Setup check: Copy beside a command to paste; it reads Copied for a moment", async (t) => {
+    const h = await startHarness({ session: { shellState: panelShellState(), theme: "light" } });
+    t.after(() => h.close());
+    const { p, setState, openSetup, exists } = panelHelpers(h);
+    const button = () =>
+        p.evaluate(() => {
+            const copy = document.querySelector(".setup-copy");
+            return {
+                name: [...copy.children]
+                    .filter((label) => getComputedStyle(label).visibility === "visible")
+                    .map((label) => label.textContent)
+                    .join(""),
+                width: copy.offsetWidth,
+                announced: copy.parentElement.querySelector('[role="status"]').textContent,
+            };
+        });
+
+    await setState(panelShellState(panelClaudeCode("not_found", NOT_FOUND)));
+    await openSetup();
+    await p.evaluate(() => {
+        window.__copied = [];
+        document.addEventListener("copy", () =>
+            window.__copied.push(document.getSelection().toString()),
+        );
+    });
+    const before = await button();
+    assert.deepEqual([before.name, before.announced], ["Copy", ""]);
+
+    await p.click(".setup-copy");
+    assert.deepEqual(await p.evaluate(() => window.__copied), [
+        "curl -fsSL https://claude.ai/install.sh | bash",
+    ]);
+    const after = await button();
+    assert.deepEqual([after.name, after.announced], ["Copied", "Copied"]);
+    assert.equal(after.width, before.width, "the button keeps its width");
+    await waitFor(async () => (await button()).name === "Copy", 3000, "Copy again");
+
+    await setState(panelShellState(panelClaudeCode("not_signed_in", { signedIn: false })));
+    assert.equal(await exists(".setup-copy"), false, "no Copy for claude → /login");
+});

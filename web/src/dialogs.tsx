@@ -45,12 +45,21 @@ type CheckRow = {
 type SetupScreen = {
     title: string;
     explanation: string;
-    help: { heading: string; intro: string; command: string; hint?: string } | null;
+    help: {
+        heading: string;
+        intro: string;
+        command: string;
+        /** Pasted into Terminal as it is: Copy beside it. */
+        copyable?: boolean;
+        hint?: string;
+    } | null;
     buttons: ("chooseLocation" | "checkAgain" | "continue")[];
 };
 
 const API_KEY_BULLETS = "••••••••••••••••••••";
 const INSTALL_COMMAND = "curl -fsSL https://claude.ai/install.sh | bash";
+/** How long Copy reads "Copied" after a click. */
+const COPIED_MS = 1500;
 /** The shell keeps a key of printable ASCII without spaces, at most this long, and drops others. */
 const KEY_MAX_LENGTH = 1024;
 
@@ -830,7 +839,7 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter
                 <div className="setup-help">
                     <h3 className="setup-help-heading">{screen.help.heading}</h3>
                     <p className="setup-help-intro">{screen.help.intro}</p>
-                    <code className="setup-command">{screen.help.command}</code>
+                    <SetupCommand command={screen.help.command} copyable={!!screen.help.copyable} />
                     {screen.help.hint && <p className="setup-help-hint">{screen.help.hint}</p>}
                 </div>
             )}
@@ -866,6 +875,57 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter
                 )}
             </div>
         </Dialog>
+    );
+}
+
+/** The command to type, selectable, and Copy beside it when it is pasted as it is. */
+function SetupCommand(props: { command: string; copyable: boolean }) {
+    const code = useRef<HTMLElement>(null);
+    /** When Copy last worked; 0: it reads "Copy". */
+    const [copiedAt, setCopiedAt] = useState(0);
+    const copied = copiedAt > 0;
+
+    useEffect(() => {
+        if (!copiedAt) {
+            return;
+        }
+        const timer = setTimeout(() => setCopiedAt(0), COPIED_MS);
+        return () => clearTimeout(timer);
+    }, [copiedAt]);
+
+    // Through the selection: navigator.clipboard may be missing on the app's own excalidraw://
+    // page. When the copy fails the command stays selected, for ⌘C.
+    const copy = () => {
+        const selection = window.getSelection();
+        if (!code.current || !selection) {
+            return;
+        }
+
+        selection.selectAllChildren(code.current);
+        if (document.execCommand("copy")) {
+            selection.removeAllRanges();
+            setCopiedAt(Date.now());
+        }
+    };
+
+    // Both labels share one cell, so the button keeps the wider one's width (dialogs.css).
+    return (
+        <div className="setup-command-row">
+            <code ref={code} className="setup-command">
+                {props.command}
+            </code>
+            {props.copyable && (
+                <>
+                    <button className="button setup-copy" onClick={copy}>
+                        <span className={copied ? "setup-copy-hidden" : undefined}>Copy</span>
+                        <span className={copied ? undefined : "setup-copy-hidden"}>Copied</span>
+                    </button>
+                    <span className="panel-visually-hidden" role="status">
+                        {copied ? "Copied" : ""}
+                    </span>
+                </>
+            )}
+        </div>
     );
 }
 
@@ -1011,6 +1071,7 @@ function setupScreen(state: string): SetupScreen {
         heading: "How to install",
         intro: "Paste this into Terminal:",
         command: INSTALL_COMMAND,
+        copyable: true,
         hint: "Installed somewhere unusual? Choose its location instead.",
     };
 
@@ -1060,6 +1121,7 @@ function setupScreen(state: string): SetupScreen {
                     heading: "How to update",
                     intro: "Paste this into Terminal:",
                     command: "claude update",
+                    copyable: true,
                 },
                 buttons: ["checkAgain"],
             };
