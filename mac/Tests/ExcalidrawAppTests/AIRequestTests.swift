@@ -11,11 +11,13 @@ struct AIRequestTests {
         let timedOut = try JSON.parse(requestFailed(URLError(.timedOut)))
         let refused = try JSON.parse(requestFailed(URLError(.cannotConnectToHost)))
         let garbled = try JSON.parse(requestFailed(URLError(.badServerResponse)))
+        let unparsable = try JSON.parse(requestFailed(URLError(.cannotParseResponse)))
 
         #expect(timedOut["error"]?.string == "agent_failed")
         #expect(timedOut["reason"]?.string == "timeout")
         #expect(refused["reason"]?.string == "unreachable")
         #expect(garbled["reason"]?.string == "server_error")
+        #expect(unparsable["reason"]?.string == "server_error")
         #expect(refused["message"]?.string?.hasPrefix("The request to the AI server failed: ") == true)
     }
 

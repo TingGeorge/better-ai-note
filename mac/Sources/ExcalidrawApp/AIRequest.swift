@@ -55,7 +55,7 @@ func requestFailed(_ error: Error) -> String {
     switch (error as? URLError)?.code {
     case .timedOut:
         reason = "timeout"
-    case .badServerResponse:
+    case .badServerResponse, .cannotParseResponse:
         // The server answered, but not with valid HTTP
         reason = "server_error"
     default:
