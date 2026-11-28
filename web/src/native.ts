@@ -86,7 +86,7 @@ export type SettingsMessage = {
 //     kind: "bad_request" | "busy" | "claude_code_unavailable" | "unexpected_tools" | "usage_limit"
 //           | "agent_failed" | "cancelled"
 //     agent_failed also has "reason": "unreachable" | "server_error" | "timeout" | "overloaded"
-//           | "crashed" | "max_turns" | "memory_open" | "memory_save" | "unknown"
+//           | "needs_credits" | "crashed" | "max_turns" | "memory_open" | "memory_save" | "unknown"
 //   After aiCancel the aborted request has no response body: Swift answers { "error": "cancelled" }
 //   itself. Any other failure Swift sees on its own is agent_failed with its own reason:
 //   "unreachable" (server not running or not reachable), "timeout" or "server_error" (401, a body

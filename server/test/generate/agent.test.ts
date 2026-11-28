@@ -463,6 +463,25 @@ test("a_usage_limit_frame_followed_by_a_500_result_is_a_server_error", async () 
     expect(result).toMatchObject({ outcome: "agent_failed", reason: "server_error" });
 });
 
+test("a_request_that_needs_usage_credits_for_its_long_context_reports_needs_credits", async () => {
+    // How Claude Code 2.1.332's text starts (read in its binary); the hint after it depends on the setup
+    const text = "API Error: Usage credits required for 1M context";
+    const tag = { api_error: "long_context_credits_required" };
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            REJECTED_EVENT,
+            assistantErrorMessage("rate_limit", text, tag),
+            resultMessage({ is_error: true, api_error_status: 429, result: text, ...tag }),
+        ],
+        thenThrow: "Claude Code returned an error result: credits",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "needs_credits" });
+});
+
 test("a_429_without_api_error_is_overloaded_even_after_a_rejected_rate_limit_event", async () => {
     // What Claude Code 2.1.332 writes for a 429 that is not the plan's limit (read in its binary)
     const shortLivedText =

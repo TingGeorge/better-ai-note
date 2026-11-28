@@ -18,6 +18,7 @@ export type FailureReason =
     | "unreachable"
     | "server_error"
     | "overloaded"
+    | "needs_credits"
     | "crashed"
     | "max_turns"
     | "memory_open"

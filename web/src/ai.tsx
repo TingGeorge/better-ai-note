@@ -239,6 +239,11 @@ const AGENT_FAILED_REASONS: Record<string, FailureReason> = {
     server_error: { message: "The AI server had a problem." },
     timeout: { message: "The AI took too long." },
     overloaded: { message: "The AI is busy right now. Try again in a moment." },
+    // Try Again would ask for the same credits again.
+    needs_credits: {
+        message: "This conversation is too long for your plan. It needs extra usage credits.",
+        noTryAgain: true,
+    },
     crashed: { message: "The AI stopped unexpectedly." },
     // Try Again would stop at the same step cap.
     max_turns: { message: "The AI stopped after too many steps.", noTryAgain: true },

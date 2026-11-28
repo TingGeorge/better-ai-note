@@ -7722,6 +7722,12 @@ test("agent_failed shows the text for its reason, never the message", async (t) 
         ["server_error", "The AI server had a problem.", "Try Again"],
         ["timeout", "The AI took too long.", "Try Again"],
         ["overloaded", "The AI is busy right now. Try again in a moment.", "Try Again"],
+        // It would ask for the same usage credits again
+        [
+            "needs_credits",
+            "This conversation is too long for your plan. It needs extra usage credits.",
+            null,
+        ],
         ["crashed", "The AI stopped unexpectedly.", "Try Again"],
         // It would stop at the same step cap again
         ["max_turns", "The AI stopped after too many steps.", null],
