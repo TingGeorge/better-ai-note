@@ -8,6 +8,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { CANVAS_TOOL_NAMES } from "../../src/canvas/index.ts";
+import { lastReportedClaudeCodeVersion } from "../../src/claude-code.ts";
 import { type AgentInput, runAgent } from "../../src/generate/agent.ts";
 
 // What the fake Claude Code does, in order, once the user message has arrived
@@ -21,6 +22,8 @@ type Script = {
     afterStop?: object[];
     // Thrown last, as the SDK does after every error result
     thenThrow?: string;
+    // initializationResult()'s claude_code_version
+    initializeVersion?: string;
 };
 
 const SIX_TOOLS = [...CANVAS_TOOL_NAMES];
@@ -591,6 +594,29 @@ test("a_rejected_memory_append_does_not_hide_a_usage_limit_on_a_cli_that_does_no
     expect(result.outcome).toBe("usage_limit");
 });
 
+test("notes_the_claude_code_version_from_the_init_message_over_the_initialize_answer", async () => {
+    const fake = fakeClaudeCode({
+        initializeVersion: "9.0.0-initialize",
+        messages: [
+            { ...initMessage(SIX_TOOLS), claude_code_version: "9.0.0-init" },
+            resultMessage({ result: "Done." }),
+        ],
+    });
+
+    await runAgent(agentInput(), fake.runQuery);
+
+    expect(lastReportedClaudeCodeVersion()).toBe("9.0.0-init");
+});
+
+// A run whose canvas never connects sends no turn, so no init message comes
+test("notes_the_claude_code_version_from_the_initialize_answer_without_an_init_message", async () => {
+    const fake = fakeClaudeCode({ initializeVersion: "9.0.1-initialize", canvasStatus: "failed" });
+
+    await runAgent(agentInput(), fake.runQuery);
+
+    expect(lastReportedClaudeCodeVersion()).toBe("9.0.1-initialize");
+});
+
 test("reports_claude_code_unavailable_when_claude_code_does_not_start", async () => {
     const fake = fakeClaudeCode({
         startError: "Claude Code native binary not found at /fake/claude",
@@ -778,7 +804,7 @@ function fakeClaudeCode(script: Script) {
                 if (script.startError) {
                     throw new Error(script.startError);
                 }
-                return {};
+                return { claude_code_version: script.initializeVersion };
             },
             async mcpServerStatus() {
                 events.push("mcp status");

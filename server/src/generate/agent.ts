@@ -10,7 +10,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { CANVAS_SERVER_NAME, CANVAS_TOOL_NAMES, createCanvasMcpServer } from "../canvas/index.ts";
-import { claudeCodeProcess } from "../claude-code.ts";
+import { claudeCodeProcess, noteClaudeCodeVersion } from "../claude-code.ts";
 import type { AgentErrorKind, Ending, FailureReason, Model } from "./types.ts";
 
 export type AgentInput = {
@@ -253,7 +253,8 @@ async function stopQuery(q: Query, abortController: AbortController): Promise<vo
 
 // Throws when Claude Code did not start (e.g. "Claude Code native binary not found at …")
 async function canvasConnects(q: Query, signal: AbortSignal): Promise<boolean> {
-    await q.initializationResult();
+    const initialized = await q.initializationResult();
+    noteClaudeCodeVersion(initialized.claude_code_version);
 
     // The server starts as "pending" and is "connected" after about 0.3 s
     const deadline = Date.now() + CANVAS_WAIT_MS;
@@ -278,6 +279,7 @@ async function canvasConnects(q: Query, signal: AbortSignal): Promise<boolean> {
 function noteMessage(message: SDKMessage, facts: RunFacts): void {
     if (message.type === "system" && message.subtype === "init") {
         facts.reportedModel = message.model;
+        noteClaudeCodeVersion(message.claude_code_version);
         return;
     }
 

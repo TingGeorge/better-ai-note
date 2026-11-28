@@ -1,3 +1,4 @@
+import { lastReportedClaudeCodeVersion } from "../claude-code.ts";
 import { logResponse } from "../log.ts";
 
 type Outcome = "done" | "bad_request" | "stt_not_configured" | "stt_failed" | "cancelled";
@@ -41,6 +42,7 @@ export async function logAndAnswer(answer: Answer): Promise<Response> {
             durationMs: Date.now() - answer.startedAt,
             model: answer.model,
             cacheReadInputTokens: null,
+            claudeCodeVersion: lastReportedClaudeCodeVersion(),
             outcome: answer.outcome,
             message: answer.message,
         });

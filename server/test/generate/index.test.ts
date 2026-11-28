@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentInput, AgentResult } from "../../src/generate/agent.ts";
+import { noteClaudeCodeVersion } from "../../src/claude-code.ts";
 import { generate } from "../../src/generate/index.ts";
 import type { Ending } from "../../src/generate/types.ts";
 import { compactAfterRound, openMemory } from "../../src/memory/index.ts";
@@ -271,6 +272,19 @@ test("writes_one_log_line_with_the_request_and_the_agents_counts", async () => {
         message: "Done.",
     });
     expect(lines[0]?.durationMs).toBeGreaterThanOrEqual(0);
+});
+
+test("the_log_line_names_the_claude_code_version_the_run_reported", async () => {
+    const fake = fakeAgent(agentResult({ outcome: "done", message: "Done." }));
+    async function reportingRun(input: AgentInput): Promise<AgentResult> {
+        noteClaudeCodeVersion("9.1.0-generate");
+        return fake.run(input);
+    }
+
+    await generate(postGenerate(validBody()), reportingRun);
+
+    const [line] = await readLogLines();
+    expect(line?.claudeCodeVersion).toBe("9.1.0-generate");
 });
 
 test("still_answers_when_the_log_line_cannot_be_written", async () => {

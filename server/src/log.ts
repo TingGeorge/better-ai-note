@@ -11,6 +11,8 @@ export type LogEntry = {
     turns: number | null;
     durationMs: number;
     model: string;
+    // e.g. "2.1.332" (claude-code.ts lastReportedClaudeCodeVersion); null when no run has reported one
+    claudeCodeVersion: string | null;
     cacheReadInputTokens: number | null;
     // The AI's final words, or what went wrong
     message: string;
@@ -36,6 +38,8 @@ export type CompactionLogEntry = {
     // The conversation's size before the compaction
     contextTokens: number;
     durationMs: number;
+    // Like LogEntry's
+    claudeCodeVersion: string | null;
     // What went wrong; "" when it worked
     message: string;
 };
@@ -71,6 +75,7 @@ export async function logResponse(entry: LogEntry): Promise<void> {
         turns: entry.turns,
         durationMs: entry.durationMs,
         model: entry.model,
+        claudeCodeVersion: entry.claudeCodeVersion,
         cacheReadInputTokens: entry.cacheReadInputTokens,
         outcome: entry.outcome,
         reason: entry.reason,
@@ -99,6 +104,7 @@ export async function logCompaction(entry: CompactionLogEntry): Promise<void> {
         roundsAfter: entry.roundsAfter,
         contextTokens: entry.contextTokens,
         durationMs: entry.durationMs,
+        claudeCodeVersion: entry.claudeCodeVersion,
         message: entry.message,
     });
 

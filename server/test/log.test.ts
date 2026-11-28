@@ -39,11 +39,13 @@ test("appends_one_line_per_request_to_todays_file_with_the_fields_in_order", asy
         "turns",
         "durationMs",
         "model",
+        "claudeCodeVersion",
         "cacheReadInputTokens",
         "outcome",
         "message",
     ]);
     expect(first.request).toBe("first");
+    expect(first.claudeCodeVersion).toBe("2.1.332");
     expect(JSON.parse(lines[1] ?? "").request).toBe("second");
 });
 
@@ -62,6 +64,16 @@ test("writes_an_agent_failed_lines_reason_between_its_outcome_and_message", asyn
     const last = JSON.parse(lines.at(-1) ?? "");
     expect(Object.keys(last).slice(-3)).toEqual(["outcome", "reason", "message"]);
     expect(last.reason).toBe("overloaded");
+});
+
+test("writes_null_when_no_claude_code_version_is_known", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+
+    await logResponse({ ...entry("no version"), claudeCodeVersion: null });
+
+    const lines = (await Bun.file(join(logDir, `${today}.jsonl`)).text()).trimEnd().split("\n");
+    const last = JSON.parse(lines.at(-1) ?? "");
+    expect(last).toHaveProperty("claudeCodeVersion", null);
 });
 
 test("never_writes_fields_the_entry_type_does_not_have", async () => {
@@ -110,6 +122,7 @@ function entry(request: string): LogEntry {
         turns: 2,
         durationMs: 5100,
         model: "claude-sonnet-5-5",
+        claudeCodeVersion: "2.1.332",
         cacheReadInputTokens: 1200,
         outcome: "done",
         message: "I added a bar chart.",

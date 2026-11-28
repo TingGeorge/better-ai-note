@@ -21,6 +21,24 @@ export function claudeCodeProcess(): ClaudeCodeProcess | undefined {
     };
 }
 
+// The version the last Claude Code run reported (its init message or initialize answer), so every
+// log line can name it without starting claude just to ask; null until a run has reported one.
+// ponytail: a line with no run of its own (bad_request, busy, a compaction, a recording), or a run
+// that reported nothing, names the version of the last run that did, so right after an upgrade it
+// can name the old one. Ceiling: the server never asks claude itself.
+let lastReportedVersion: string | null = null;
+
+/** Notes the version a run reported; anything but a string is ignored. */
+export function noteClaudeCodeVersion(version: unknown): void {
+    if (typeof version === "string") {
+        lastReportedVersion = version;
+    }
+}
+
+export function lastReportedClaudeCodeVersion(): string | null {
+    return lastReportedVersion;
+}
+
 // Claude Code gets the server's environment (PATH, HOME, …) without the server's secrets
 function claudeCodeEnv(): Record<string, string | undefined> {
     const env: Record<string, string | undefined> = {};

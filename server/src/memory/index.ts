@@ -2,6 +2,7 @@
 // newest rounds by compacting it after a round.
 // Design: docs/backend-architecture.html, section 4.
 import { basename } from "node:path";
+import { lastReportedClaudeCodeVersion } from "../claude-code.ts";
 import { logCompaction } from "../log.ts";
 import { contextTokens, rewriteMark, roundsToKeep, splitRounds } from "./rounds.ts";
 import { type Memory, openStore, readMemoryFile, rewriteMemoryFile } from "./store.ts";
@@ -153,7 +154,11 @@ export async function compactAfterRound(memory: Memory, summarize = writeSummary
 
     // A lost log line must not turn into an unhandled rejection: nobody awaits this function
     try {
-        await logCompaction({ ...entry, durationMs: Date.now() - startedAt });
+        await logCompaction({
+            ...entry,
+            durationMs: Date.now() - startedAt,
+            claudeCodeVersion: lastReportedClaudeCodeVersion(),
+        });
     } catch (error) {
         console.error(`The log line for a compaction (${entry.outcome}) was not written: ${error}`);
     }

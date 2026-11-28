@@ -1,6 +1,7 @@
 // The generate module: one AI request, from the JSON body to the answer.
 // Design: docs/backend-architecture.html, section 3.
 import { showOrganizingMemory } from "../canvas/index.ts";
+import { lastReportedClaudeCodeVersion } from "../claude-code.ts";
 import { compactAfterRound, type Memory, openMemory } from "../memory/index.ts";
 import { type AgentResult, runAgent } from "./agent.ts";
 import { buildPrompt } from "./prompt.ts";
@@ -36,6 +37,7 @@ export async function generate(request: Request, run = runAgent): Promise<Respon
             durationMs: Date.now() - startedAt,
             model: "",
             cacheReadInputTokens: null,
+            claudeCodeVersion: lastReportedClaudeCodeVersion(),
             outcome: "bad_request",
             message: parsed.problem,
         });
@@ -58,6 +60,7 @@ export async function generate(request: Request, run = runAgent): Promise<Respon
             durationMs: Date.now() - startedAt,
             model: body.model,
             cacheReadInputTokens: null,
+            claudeCodeVersion: lastReportedClaudeCodeVersion(),
             outcome: "busy",
             message: "Another AI request is still running",
         });
@@ -126,5 +129,7 @@ export async function generate(request: Request, run = runAgent): Promise<Respon
         ...asked,
         ...result,
         durationMs: Date.now() - startedAt,
+        // Read after the run, so it is the version this run reported when it reported one
+        claudeCodeVersion: lastReportedClaudeCodeVersion(),
     });
 }
