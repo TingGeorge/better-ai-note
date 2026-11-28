@@ -7158,54 +7158,150 @@ test("a failed or cancelled request goes back into the input, selected; done cle
     assert.equal((await field()).value, "", "done: the field is empty for the next question");
 });
 
-test("a toast without a button goes by itself after 4.5 s, not while hovered; Undo stays", async (t) => {
-    const h = await startHarness();
-    t.after(() => h.close());
+// The toast's time is counted on Playwright's clock, paused just before the result lands: the
+// 4.5 s are counted from that instant, and only runFor moves them on.
+async function toastClock(h) {
     const p = h.page;
     await p.clock.install();
     const sends = () => h.messages.filter((m) => m.type === "aiSend");
     const toast = () =>
         p.evaluate(() => {
             const shown = document.querySelector(".ai-toast:not([data-leaving])");
-            return shown
-                ? {
-                      message: shown.querySelector(".ai-toast-message").textContent,
-                      inLiveRegion: !!shown.closest('[role="status"]'),
-                  }
-                : null;
+            return shown ? shown.querySelector(".ai-toast-message").textContent : null;
         });
+    const inputOpen = () => p.evaluate(() => !!document.querySelector(".ai-input input"));
+    /** `ms` of page time, then a moment for the page to render. */
     const pass = async (ms) => {
-        await p.clock.fastForward(ms);
+        await p.clock.runFor(ms);
         await new Promise((r) => setTimeout(r, 100));
     };
+    /** Sends `request` from the input (time flowing), then lands `result` with the clock paused. */
     const ask = async (request, result) => {
-        await p.click(".ai-button");
+        await p.clock.resume();
+        if (!(await inputOpen())) {
+            await p.click(".ai-button");
+        }
         await p.keyboard.press("ControlOrMeta+a");
         await p.keyboard.type(request);
         await p.keyboard.press("Enter");
         await waitFor(() => sends().at(-1)?.request === request, 5000, "aiSend");
+        await p.clock.pauseAt((await p.evaluate(() => Date.now())) + 100);
         ok(await h.call("ai_result", result));
         await waitFor(async () => (await toast()) !== null, 3000, "toast");
-        // Only the toast: the input closed
-        await p.keyboard.press("Escape");
     };
+    /** Only the toast: the input closed. */
+    const closeInput = async () => {
+        await p.keyboard.press("Escape");
+        await waitFor(async () => !(await inputOpen()), 3000, "input closed");
+    };
+    const gone = () =>
+        waitFor(async () => !(await p.$(".ai-toast")), 2000, "gone, its exit copy too");
+    const pointAtToast = async () => {
+        const box = await p.evaluate(() => {
+            const r = document
+                .querySelector(".ai-toast:not([data-leaving])")
+                .getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        });
+        await p.mouse.move(box.x, box.y);
+    };
+    return { p, sends, toast, inputOpen, pass, ask, closeInput, gone, pointAtToast };
+}
+
+test("a status toast goes by itself 4.5 s after it lands, not while hovered or in the background", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const { p, toast, inputOpen, pass, ask, closeInput, gone, pointAtToast } = await toastClock(h);
+    const BUSY = "The AI is still working on another request.";
 
     await ask("Draw a cat", { error: "busy", message: "another request is running" });
-    assert.deepEqual(await toast(), {
-        message: "The AI is still working on another request.",
-        inLiveRegion: true,
-    });
-    await pass(4000);
-    assert.notEqual(await toast(), null, "still there after 4 s");
-    await p.hover(".ai-toast");
-    await pass(10_000);
-    assert.notEqual(await toast(), null, "kept while the pointer is on it");
-    await p.mouse.move(640, 300);
-    await pass(4000);
-    assert.notEqual(await toast(), null, "the time starts again when the pointer leaves");
-    await pass(600);
-    await waitFor(async () => !(await p.$(".ai-toast")), 2000, "gone, its exit copy too");
+    await closeInput();
+    assert.equal(await toast(), BUSY);
+    assert.equal(
+        await p.evaluate(() => !!document.querySelector(".ai-toast").closest('[role="status"]')),
+        true,
+        "read out as it lands",
+    );
+    await pass(4499);
+    assert.equal(await toast(), BUSY, "still there just before 4.5 s");
+    await pass(1);
+    await gone();
 
+    await ask("Draw a cat", { error: "busy" });
+    await closeInput();
+    await pointAtToast();
+    await pass(10_000);
+    assert.equal(await toast(), BUSY, "kept while the pointer is on it");
+    await p.mouse.move(640, 300);
+    await pass(4499);
+    assert.equal(await toast(), BUSY, "the time starts again when the pointer leaves");
+    await pass(1);
+    await gone();
+
+    await ask("Draw a cat", { error: "cancelled" });
+    await closeInput();
+    await pass(2000);
+    await p.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await pass(10_000);
+    assert.notEqual(await toast(), null, "the window in the background: no time passes");
+    await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await pass(4499);
+    assert.notEqual(await toast(), null, "back in front: the full time again");
+    await pass(1);
+    await gone();
+
+    await ask("Draw a cat", { error: "busy" });
+    await closeInput();
+    await p.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await pass(10_000);
+    assert.equal(await toast(), BUSY, "the window hidden: no time passes");
+    await p.evaluate(() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await pass(4500);
+    await gone();
+
+    await ask("Draw a cat", { status: "done" });
+    assert.equal(await inputOpen(), true, "the input open over the toast");
+    assert.equal(await toast(), "Done.", "nothing changed: no Undo");
+    await pass(4500);
+    await gone();
+    assert.equal(
+        await inputOpen(),
+        true,
+        "the input stays open, with the toast gone from under it",
+    );
+});
+
+test("failures that ask the user to act, Undo, and a reply that changed nothing stay; a reply goes with its Undo", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const { p, toast, pass, ask, closeInput, gone } = await toastClock(h);
+    const action = () =>
+        p.evaluate(() => document.querySelector(".ai-toast-action")?.textContent ?? null);
+
+    for (const result of [
+        { error: "usage_limit" },
+        { error: "unexpected_tools" },
+        { error: "bad_request" },
+    ]) {
+        await ask("Draw a cat", result);
+        await pass(60_000);
+        assert.notEqual(await toast(), null, `${result.error} stays: it asks the user to act`);
+        await closeInput();
+    }
+
+    await ask("Why is the sky blue?", { status: "done", message: "Light scatters." });
+    await pass(60_000);
+    assert.equal(await toast(), "Light scatters.", "the reply, shown nowhere else, stays");
+    await closeInput();
+
+    // The canvas tools wait on the page's timers: the clock runs again.
+    await p.clock.resume();
     ok(
         await callAsApp(h, "add_elements", {
             elements: [{ type: "rectangle", id: "r", x: 0, y: 0, width: 50, height: 50 }],
@@ -7214,25 +7310,31 @@ test("a toast without a button goes by itself after 4.5 s, not while hovered; Un
     await p.click(".ai-button");
     await p.keyboard.type("Add a box");
     await p.keyboard.press("Enter");
-    await waitFor(() => sends().at(-1)?.request === "Add a box", 5000, "aiSend");
+    await waitFor(
+        () => h.messages.filter((m) => m.type === "aiSend").at(-1)?.request === "Add a box",
+        5000,
+        "aiSend",
+    );
     ok(await h.call("add_elements", { elements: [{ type: "ellipse", x: 100, y: 0 }] }));
-    ok(await h.call("ai_result", { status: "done", message: "Added." }));
+    await p.clock.pauseAt((await p.evaluate(() => Date.now())) + 100);
+    ok(await h.call("ai_result", { status: "done", message: "I added an ellipse." }));
     await waitFor(async () => (await toast()) !== null, 3000, "done toast");
-    await pass(10_000);
-    assert.equal(
-        await p.evaluate(() => document.querySelector(".ai-toast-action")?.textContent),
-        "Undo",
-        "a toast with a button stays",
-    );
+    await closeInput();
+    await pass(60_000);
+    assert.equal(await action(), "Undo", "a toast with a button stays");
 
-    await p.keyboard.press("Escape");
-    await ask("Why is the sky blue?", { status: "done", message: "Light scatters." });
-    await pass(10_000);
+    // The next change on the canvas, here the selection: Undo goes, and the reply after it.
+    await p.keyboard.press("ControlOrMeta+a");
+    await waitFor(async () => (await action()) === null, 3000, "Undo gone");
+    assert.equal(await toast(), "I added an ellipse.");
+    await pass(4499);
     assert.equal(
-        (await toast())?.message,
-        "Light scatters.",
-        "the model's reply, shown nowhere else, stays",
+        await toast(),
+        "I added an ellipse.",
+        "seen with its change, it goes like the others",
     );
+    await pass(1);
+    await gone();
 });
 
 test("⌘. cancels a running AI request; the input opens again with it", async (t) => {

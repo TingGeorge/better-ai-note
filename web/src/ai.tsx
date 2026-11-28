@@ -63,8 +63,13 @@ type Toast = {
     icon: "ai" | "error";
     message: string;
     action?: "undo" | "retry" | "setup";
-    /** The message is the model's own reply, shown nowhere else: it never goes by itself. */
+    /**
+     * The model's own reply to a request that changed nothing on the canvas, shown nowhere else: it
+     * never goes by itself.
+     */
     isReply?: boolean;
+    /** Only says how things stand (busy, cancelled, done): with no button left, it goes by itself. */
+    isStatus?: boolean;
 };
 
 type Phase =
@@ -199,7 +204,7 @@ const FAILURES: Record<AiErrorKind, Toast> = {
     // No design of its own: shown like agent_failed, without Try Again (it would fail the same way).
     bad_request: { icon: "error", message: "The AI request failed" },
     claude_code_unavailable: { icon: "error", message: "Claude Code isn’t ready", action: "setup" },
-    busy: { icon: "error", message: "The AI is still working on another request." },
+    busy: { icon: "error", message: "The AI is still working on another request.", isStatus: true },
     usage_limit: {
         icon: "error",
         message: "You’ve reached your Claude usage limit. Try again later.",
@@ -208,7 +213,11 @@ const FAILURES: Record<AiErrorKind, Toast> = {
         icon: "error",
         message: "The AI was given tools Invic doesn’t allow. Update Invic.",
     },
-    cancelled: { icon: "ai", message: "Cancelled. Nothing on the canvas was changed." },
+    cancelled: {
+        icon: "ai",
+        message: "Cancelled. Nothing on the canvas was changed.",
+        isStatus: true,
+    },
 };
 
 /**
@@ -316,6 +325,10 @@ export function AiPanel({ api }: { api: Api }) {
                 const changed = endRequest(api, draft, handedOverIds, done);
                 if (done && !changed) {
                     delete toast.action;
+                }
+                // A reply next to Undo was seen with the change it made: once Undo goes, it goes too.
+                if (done && changed) {
+                    delete toast.isReply;
                 }
                 setPhase(phaseAfterRequest(toast, landedMidGesture || actedOnCanvas.current));
             });
@@ -477,14 +490,7 @@ export function AiPanel({ api }: { api: Api }) {
                 if (!hasToast || !current.toast) {
                     return current;
                 }
-                return {
-                    ...current,
-                    toast: {
-                        icon: current.toast.icon,
-                        message: current.toast.message,
-                        isReply: current.toast.isReply,
-                    },
-                };
+                return { ...current, toast: { ...current.toast, action: undefined } };
             });
         });
     }, [api, offersUndo]);
@@ -530,7 +536,7 @@ export function AiPanel({ api }: { api: Api }) {
             endRequest(api, closeDraft(), request.ids, false);
             setPhase(
                 phaseAfterRequest(
-                    FAILURES.cancelled,
+                    { ...FAILURES.cancelled },
                     isGestureRunning(api) || actedOnCanvas.current,
                 ),
             );
@@ -719,13 +725,14 @@ export function AiPanel({ api }: { api: Api }) {
     }
     const resultToastClass = `ai-toast${resultToast?.action ? "" : " no-action"}${toastPlace}`;
 
-    // A toast with nothing to press goes by itself once it has been on screen a while; not while the
-    // pointer or the keyboard is on it, and the time only runs while the window is in front (a
-    // request takes minutes: its result must not go unseen). It leaves through its exit copy.
-    // Screen readers have it already: the live region reads it as it lands.
+    // A status toast with nothing to press goes by itself once it has been on screen a while; not
+    // while the pointer is on it, and the time only runs while the window is in front (a request
+    // takes minutes: its result must not go unseen). It leaves through its exit copy. A failure that
+    // asks the user to act, and a reply shown nowhere else, stay. Screen readers have it already:
+    // the live region reads it as it lands.
     const [heldToast, setHeldToast] = useState<Toast | null>(null);
     const dismissesItself =
-        showsResultToast && !!resultToast && !resultToast.action && !resultToast.isReply;
+        showsResultToast && !!resultToast?.isStatus && !resultToast.action && !resultToast.isReply;
     const isHeld = !!resultToast && heldToast === resultToast;
     useEffect(() => {
         if (!dismissesItself || isHeld || !resultToast) {
@@ -757,8 +764,6 @@ export function AiPanel({ api }: { api: Api }) {
     const holdToast = {
         onMouseEnter: () => setHeldToast(resultToast ?? null),
         onMouseLeave: () => setHeldToast(null),
-        onFocus: () => setHeldToast(resultToast ?? null),
-        onBlur: () => setHeldToast(null),
     };
 
     // What just went away stays a moment as a copy, to play its exit: the result toast, and the
@@ -1422,7 +1427,7 @@ function toastFor(result: unknown): Toast {
     if (fields.status === "done") {
         const hasMessage = typeof fields.message === "string" && fields.message !== "";
         const message = hasMessage ? (fields.message as string) : DONE_WITHOUT_MESSAGE;
-        return { icon: "ai", message, action: "undo", isReply: hasMessage };
+        return { icon: "ai", message, action: "undo", isReply: hasMessage, isStatus: true };
     }
     const kind = typeof fields.error === "string" ? fields.error : "";
     const toast = kind in FAILURES ? FAILURES[kind as AiErrorKind] : FAILURES.agent_failed;
