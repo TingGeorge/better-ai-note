@@ -187,3 +187,10 @@ private func stepsTaken(
     #expect(switching.isCurrent(open))
     #expect(switching.isSwitching)
 }
+
+@Test func windowCloseClosesAPanelFirstThenTheNoteThenTheApp() {
+    #expect(windowCloseTarget(panelOpen: true, noteOpen: true) == .panel)
+    #expect(windowCloseTarget(panelOpen: true, noteOpen: false) == .panel)
+    #expect(windowCloseTarget(panelOpen: false, noteOpen: true) == .note)
+    #expect(windowCloseTarget(panelOpen: false, noteOpen: false) == .app)
+}

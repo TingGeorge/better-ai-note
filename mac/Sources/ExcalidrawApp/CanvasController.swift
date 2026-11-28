@@ -115,10 +115,11 @@
 //     (the page sends aiCancel). The shell cancels the request itself too, whatever the page
 //     answers, which still ends in ai_result cancelled. The menu item has no shortcut: ⌘. is the
 //     page's own (a menu item would take it even while disabled, from alerts too).
-//   close_panel  {} -> boolean | { closed: boolean }
-//     ⌘W or the close button with the window's Close menu item reaching the window first: close
-//     the Settings or Setup check panel if one is up and may be closed; true when one was closed.
-//     Only false (or no answer within 1 s, or an error) lets the shell close the note or quit.
+//   close_panel  {}
+//     ⌘W or the close button reaching the window while the page's last "panel" message said a
+//     panel that may be closed is up: close it, as Escape does. The shell decides from that
+//     message alone, without waiting for an answer, so a page that hangs or answers late never
+//     closes the note or quits in its place.
 //
 //   view  { action: "toggleSidebar" }  (with the other view actions)
 //     View > Show / Hide Sidebar (⌃⌘S), only while a note is open: the title bar's toggle.
@@ -223,9 +224,10 @@
 //                                     is gone: the shell says so and drops it from the list.
 //   Opening a note replaces the one shown. There is no "close note" message: ⌘W and the close
 //   button close the note (Home shows), and at Home they quit; an open Settings or Setup check
-//   panel closes first (close_panel). While a note is being opened or closed, or a sheet (panel,
-//   alert) is up, "menu" and "openRecentNote" are ignored; except while the next note's drawing is
-//   still being read from disk: a new open then wins over that one.
+//   panel closes first (close_panel, decided from the "panel" message). While a note is being
+//   opened or closed, or a sheet (panel, alert) is up, "menu" and "openRecentNote" are ignored;
+//   except while the next note's drawing is still being read from disk: a new open, ⌘W or quitting
+//   then wins over that one (the note shown is saved, after the read, only once).
 //
 //   Menu shortcuts: the page sees key equivalents first, except ⌃⌘F, ⌃⌘S, ⌘N, ⌘O, ⌘, and ⌘J,
 //   which go to the menu bar first (menuFirstShortcuts), also while a text field has the keyboard.
@@ -246,6 +248,12 @@
 //   { type: "sidebar"; open: boolean }
 //                                     The sidebar was shown or hidden, and once at start: the View
 //                                     menu's item reads Show or Hide Sidebar from it.
+//   { type: "panel"; open: boolean }  A Settings or Setup check panel that may be closed came up
+//                                     (true) or is gone, or may no longer be closed (false); once
+//                                     at start. ⌘W and the close button close it (close_panel)
+//                                     while it is up, else the note, at Home Invic. The launch
+//                                     Setup check that stays until Claude Code is found counts as
+//                                     false. A page that loads anew counts as false until it says.
 //   ready, library, appearance, themePreference, editState, aiSend, aiCancel: as in
 //   web/src/native.ts. "menu" "saveAs" is gone (a note is a folder); it is ignored.
 //
@@ -335,10 +343,10 @@
 //     View > Theme.
 //
 // Not the shell's: the sidebar's state (page state; the shell only asks for the toggle and is told
-// the result); opening the Settings and Setup check panels (closing only through close_panel),
-// and when the Setup check shows (the page decides from claudeCode.state). The shell checks
-// Claude Code again, without "checking", when Invic becomes active while the check shows a
-// problem.
+// the result); opening the Settings and Setup check panels (the shell closes one only through
+// close_panel), and when the Setup check shows (the page decides from claudeCode.state). The
+// shell checks Claude Code again, without "checking", when Invic becomes active while the check
+// shows a problem.
 
 #if os(macOS)
 import AppKit
@@ -451,6 +459,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// Loads the page with its session already in it (window.__invicSession, set before any of
     /// the page runs), so the startup shell in index.html and the first render need no fetch.
     private func loadPage() {
+        // The new page shows no panel until it says so (a crash with Settings up must not leave ⌘W
+        // closing nothing)
+        panelOpen = false
         let scripts = webView.configuration.userContentController
         // Each load gets the session as it is now (user scripts stay for every later load)
         scripts.removeAllUserScripts()
@@ -727,6 +738,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             if let value = body["value"] as? String { onThemePreference?(value) }
         case "sidebar":
             sidebarShown = body["open"] as? Bool ?? false
+        case "panel":
+            panelOpen = body["open"] as? Bool ?? false
         case "editState":
             editState = EditState(
                 textEditing: body["textEditing"] as? Bool ?? false, canUndo: body["canUndo"] as? Bool ?? false,
@@ -1567,43 +1580,25 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     /// The close button and ⌘W close the note (Home shows); at Home they quit, as the start
     /// window did: there is nothing else to show. A Settings or Setup check panel in the page
-    /// closes first, the way a sheet keeps its window open.
+    /// closes first, the way a sheet keeps its window open (windowCloseTarget).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if isBusy {
             return false
         }
 
-        closePanelInPage { closed in
-            guard !closed, !self.isBusy else { return }
-
-            if self.hasDocument {
-                self.closeNote()
-            } else {
-                NSApp.terminate(nil)
-            }
+        switch windowCloseTarget(panelOpen: panelOpen, noteOpen: hasDocument) {
+        case .panel:
+            call("close_panel") { _ in }
+        case .note:
+            closeNote()
+        case .app:
+            NSApp.terminate(nil)
         }
         return false
     }
 
-    /// How long the page gets to say whether it closed a panel; a hung page must not keep the
-    /// window open.
-    private static let closePanelTimeout: TimeInterval = 1
-
-    /// The page closes its Settings or Setup check panel (close_panel); true when one was up and
-    /// closed. A page that is reloading, does not answer in time or does not know the method
-    /// closed nothing. Its answer may be a bare boolean or { closed }.
-    private func closePanelInPage(completion: @escaping (Bool) -> Void) {
-        guard ready else { return completion(false) }
-
-        let ask = { (done: @escaping (Bool) -> Void) in
-            self.call("close_panel") { result in
-                guard case .success(let value) = result else { return done(false) }
-
-                done(value.bool ?? value["closed"]?.bool ?? false)
-            }
-        }
-        answerWithin(Self.closePanelTimeout, else: false, ask, then: completion)
-    }
+    /// The page shows a Settings or Setup check panel that may be closed (its "panel" message).
+    private var panelOpen = false
 
     // MARK: Navigation: keep the page local, open links in the browser, handle downloads
 
@@ -1923,6 +1918,24 @@ struct NoteSwitch {
         isSwitching = false
         isReadingDrawing = false
     }
+}
+
+/// What ⌘W and the window's close button close.
+enum WindowCloseTarget {
+    case panel
+    case note
+    case app
+}
+
+/// The page's Settings or Setup check panel first, then the note (Home shows), at Home the app.
+/// `panelOpen`: the page's last "panel" message, so the decision never waits for a page that
+/// hangs.
+func windowCloseTarget(panelOpen: Bool, noteOpen: Bool) -> WindowCloseTarget {
+    if panelOpen {
+        return .panel
+    }
+
+    return noteOpen ? .note : .app
 }
 
 /// Menu shortcuts the page would otherwise take for its own: Excalidraw opens its search on ⌃⌘F
