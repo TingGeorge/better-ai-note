@@ -72,6 +72,20 @@ struct StoreTests {
         #expect(afterQuitAtHome == nil)
     }
 
+    @Test func aLaunchForgetsTheLastNoteBeforeItTriesToReopenIt() throws {
+        _ = try useNewAppFolder()
+        let note = URL(fileURLWithPath: "/Users/me/Notes/Trip", isDirectory: true)
+        let quit = Store()
+        quit.noteShown(note)
+        quit.flush()
+
+        let taken = Store().takeLastOpenNote()
+
+        #expect(taken == noteKey(note))
+        // What the launch after a crash or a hang on that note reads
+        #expect(Store().lastOpenNote == nil)
+    }
+
     @Test func clearingTheRecentNotesKeepsTheOpenNote() throws {
         _ = try useNewAppFolder()
         let store = Store()

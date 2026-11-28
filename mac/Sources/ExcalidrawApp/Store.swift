@@ -154,6 +154,16 @@ final class Store {
         persistState()
     }
 
+    /// The note shown at the last quit, forgotten on disk too before this returns: a launch that
+    /// fails on it, hangs there or ends the page's process on it does not try it again. Loading it
+    /// remembers it again (noteShown).
+    func takeLastOpenNote() -> String? {
+        let taken = lastOpenNote
+        noteShown(nil)
+        flush()
+        return taken
+    }
+
     func noteOpened(_ folder: URL) {
         recentNotes = ExcalidrawApp.recentNotes(recentNotes, adding: folder, at: Date())
         persistState()

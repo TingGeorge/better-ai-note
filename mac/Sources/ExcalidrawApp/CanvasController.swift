@@ -1091,45 +1091,89 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         // them could still land on the new note
         aiRequest?.cancel()
 
-        call("load_scene_json", ["json": .string(text), "dirty": .bool(restored)]) { result in
-            switch result {
-            case .success:
-                // Again: an aiSend between the first cancel and now would run with the old folder
-                self.aiRequest?.cancel()
-                // The words were meant for the note that is gone
-                self.voiceInput.cancel()
-                // Saved just now (saveBeforeClosing); after Don't Save its recovery copy stays
-                if let old = self.file { self.store.documentClosed(old) }
-                self.file = url
-                self.dirty = restored
-                self.saveFailureShown = false
-                self.lastSavedAt = nil
-                self.store.documentOpened(url, dirty: restored)
-                self.store.noteOpened(url.deletingLastPathComponent())
-                self.store.noteShown(url.deletingLastPathComponent())
-                self.updateTitle()
-                // A note is in: `opening` ends with this push (endOpening then has nothing to send)
-                self.openingNote = nil
-                self.pushShellState()
-                NSDocumentController.shared.noteNewRecentDocumentURL(url)
-                self.show()
-                if restored {
-                    let alert = NSAlert()
-                    alert.messageText = "Unsaved changes restored"
-                    alert.informativeText =
-                        "“\(self.displayName)” had changes that could not be saved. "
-                        + "They are back and will be saved in a moment."
-                    alert.beginSheetModal(for: self.window)
+        // nil: the page did not answer in time
+        let loaded = { (result: Result<JSON, BridgeError>?) in
+            guard case .success = result else {
+                let name = url.lastPathComponent
+                let detail: String
+                if let result, case .failure(let error) = result {
+                    NSLog("Invic: the canvas did not load %@: %@", url.path, error.description)
+                    detail = "Its drawing “\(name)” is damaged or not an Excalidraw drawing"
+                } else {
+                    detail = "The canvas did not finish loading its drawing “\(name)” within "
+                        + "\(Int(Self.openingLoadTimeout)) seconds"
                 }
-                completion(nil)
-            case .failure(let error):
-                completion(
-                    BridgeError(
-                        "Its drawing “\(url.lastPathComponent)” is damaged or not an Excalidraw drawing; the note "
-                            + "shown stays open. (\(error))"))
+                // At Home, or after the page's process ended, there is no note shown to stay
+                let stays = self.file == nil ? "." : "; the note shown stays open."
+                return completion(BridgeError(detail + stays))
+            }
+
+            // Again: an aiSend between the first cancel and now would run with the old folder
+            self.aiRequest?.cancel()
+            // The words were meant for the note that is gone
+            self.voiceInput.cancel()
+            // Saved just now (saveBeforeClosing); after Don't Save its recovery copy stays
+            if let old = self.file { self.store.documentClosed(old) }
+            self.file = url
+            self.dirty = restored
+            self.saveFailureShown = false
+            self.lastSavedAt = nil
+            self.store.documentOpened(url, dirty: restored)
+            self.store.noteOpened(url.deletingLastPathComponent())
+            self.store.noteShown(url.deletingLastPathComponent())
+            self.updateTitle()
+            // A note is in: `opening` ends with this push (endOpening then has nothing to send)
+            self.openingNote = nil
+            self.pushShellState()
+            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            self.show()
+            if restored {
+                let alert = NSAlert()
+                alert.messageText = "Unsaved changes restored"
+                alert.informativeText =
+                    "“\(self.displayName)” had changes that could not be saved. "
+                    + "They are back and will be saved in a moment."
+                alert.beginSheetModal(for: self.window)
+            }
+            completion(nil)
+        }
+
+        let params: JSON = ["json": .string(text), "dirty": .bool(restored)]
+        guard openingNote != nil else {
+            return call("load_scene_json", params) { loaded($0) }
+        }
+
+        // The note Invic opens by itself (at launch, after the page's process ended) shows in place
+        // of Home: a drawing the page hangs on must not hold the window there for good. The clock
+        // starts once the page is ready (calls wait for it), so a slow page load is no hang.
+        let loadWithinTimeout = {
+            let answered = Once()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.openingLoadTimeout) {
+                guard !answered.done else { return }
+
+                answered.done = true
+                loaded(nil)
+            }
+            self.call("load_scene_json", params) { result in
+                guard !answered.done else {
+                    // Loaded after all, with Home shown: no scene stays behind Home that a later
+                    // open could mix up with its own
+                    if case .success = result, self.file == nil, !self.isSwitching {
+                        self.call("new_scene") { _ in }
+                    }
+                    return
+                }
+
+                answered.done = true
+                loaded(result)
             }
         }
+        if ready { loadWithinTimeout() } else { whenReady.append(loadWithinTimeout) }
     }
+
+    /// How long the page gets to load a note Invic opens by itself (loadNote); generous, for
+    /// drawings with many MB of images.
+    private static let openingLoadTimeout: TimeInterval = 30
 
     /// Closes the note (after saving it); the window shows Home.
     func closeNote() {
