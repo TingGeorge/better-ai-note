@@ -111,9 +111,10 @@
 //     Edit > Ask AI… (⌘J), only while a note is open: open the AI input as the AI button does, or
 //     close it when it is open.
 //   cancel_ai_request  {}
-//     Edit > Stop AI Request (⌘.), only while an aiSend has no ai_result yet: the AI input's own
-//     Cancel (the page sends aiCancel). If the page answers with an error (it lacks the method),
-//     the shell cancels the request itself, which still ends in ai_result cancelled.
+//     Edit > Stop AI Request, only while an aiSend has no ai_result yet: the AI input's own Cancel
+//     (the page sends aiCancel). The shell cancels the request itself too, whatever the page
+//     answers, which still ends in ai_result cancelled. The menu item has no shortcut: ⌘. is the
+//     page's own (a menu item would take it even while disabled, from alerts too).
 //   close_panel  {} -> boolean | { closed: boolean }
 //     ⌘W or the close button with the window's Close menu item reaching the window first: close
 //     the Settings or Setup check panel if one is up and may be closed; true when one was closed.
@@ -842,14 +843,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         call("toggle_ai_input") { _ in }
     }
 
-    /// Edit > Stop AI Request (⌘.): the page's own Cancel, so it looks the same as its button. A
-    /// page without that method still gets its cancelled ai_result from the request itself.
+    /// Edit > Stop AI Request: the page's own Cancel, so it looks the same as its button, and the
+    /// request is cancelled here too, whatever the page answers (a page that hangs, or lacks the
+    /// method, still gets its cancelled ai_result from the request itself).
     func cancelAIRequest() {
-        call("cancel_ai_request") { result in
-            if case .failure = result {
-                self.aiRequest?.cancel()
-            }
-        }
+        call("cancel_ai_request") { _ in }
+        aiRequest?.cancel()
     }
 
     /// The open note's folder, where the server keeps its memory.jsonl. nil at Home.
@@ -1929,9 +1928,7 @@ struct NoteSwitch {
 /// Menu shortcuts the page would otherwise take for its own: Excalidraw opens its search on ⌃⌘F
 /// (it reads ⌘F with any extra key) and saves a file on ⌃⌘S; ⌘N, ⌘O, ⌘, and ⌘J stay the app's
 /// while a text field in the page has the keyboard. Text editing shortcuts (⌘Z, ⌘C, ⌘A…) are not
-/// here: the page does those. ⌘. (Stop AI Request) is not here either: the page gets it first and
-/// does not use it, so it reaches the menu anyway. A disabled item still takes its shortcut
-/// (NSMenu answers true), so with no request running ⌘. ends at the disabled item.
+/// here: the page does those.
 let menuFirstShortcuts: [(key: String, modifiers: NSEvent.ModifierFlags)] = [
     ("f", [.control, .command]),
     ("s", [.control, .command]),

@@ -533,7 +533,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .separator(),
             // The page's AI input, as its AI button opens it; ⌘J is none of Excalidraw's shortcuts
             item("Ask AI…", #selector(askAI(_:)), "j", target: self),
-            item("Stop AI Request", #selector(stopAIRequest(_:)), ".", target: self),
+            // No ⌘.: a menu item takes its shortcut even while disabled, and ⌘. must still cancel
+            // alerts and reach the page (which stops a running request on it itself)
+            item("Stop AI Request", #selector(stopAIRequest(_:)), target: self),
         ])
         // The same three choices as Settings > Appearance > Theme
         let theme = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
