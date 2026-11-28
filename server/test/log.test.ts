@@ -49,7 +49,7 @@ test("appends_one_line_per_request_to_todays_file_with_the_fields_in_order", asy
 
 test("writes_an_agent_failed_lines_reason_between_its_outcome_and_message", async () => {
     const today = new Date().toISOString().slice(0, 10);
-    const failed = {
+    const failed: LogEntry = {
         ...entry("failed"),
         outcome: "agent_failed",
         reason: "overloaded",

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentInput, AgentResult } from "../../src/generate/agent.ts";
 import { generate } from "../../src/generate/index.ts";
+import type { Ending } from "../../src/generate/types.ts";
 import { compactAfterRound, openMemory } from "../../src/memory/index.ts";
 
 const SESSION = "2962d32b-1e70-4c87-aa63-9ce9196e65cf";
@@ -51,7 +52,7 @@ test("answers_done_with_the_agents_message_and_passes_the_prompt_memory_model_an
 
 test("resumes_the_conversation_kept_in_the_notes_memory_file", async () => {
     const folder = await newNoteFolder([{ type: "user", uuid: "u1", sessionId: SESSION }]);
-    const fake = fakeAgent(agentResult({ outcome: "done" }));
+    const fake = fakeAgent(agentResult());
 
     await generate(postGenerate(body({ noteFolder: folder })), fake.run);
 
@@ -61,7 +62,7 @@ test("resumes_the_conversation_kept_in_the_notes_memory_file", async () => {
 test("answers_agent_failed_without_running_the_agent_when_the_memory_file_is_broken", async () => {
     const folder = await newNoteFolder([]);
     await Bun.write(join(folder, "memory.jsonl"), "{broken\n{}\n");
-    const fake = fakeAgent(agentResult({ outcome: "done" }));
+    const fake = fakeAgent(agentResult());
 
     const response = await generate(postGenerate(body({ noteFolder: folder })), fake.run);
 
@@ -78,7 +79,7 @@ test("compacts_the_memory_in_the_background_after_the_round", async () => {
     const folder = await newNoteFolder(fifteenRounds());
     const originalPath = Bun.env.CLAUDE_CODE_PATH;
     delete Bun.env.CLAUDE_CODE_PATH;
-    const fake = fakeAgent(agentResult({ outcome: "done" }));
+    const fake = fakeAgent(agentResult());
 
     const response = await generate(postGenerate(body({ noteFolder: folder })), fake.run);
     // The next open waits for the compaction the answer left running
@@ -106,7 +107,7 @@ test("a_cancel_while_waiting_for_a_compaction_answers_cancelled_without_running_
         throw new Error("not needed here");
     });
     const stderr = spyOn(console, "error").mockImplementation(() => {});
-    const fake = fakeAgent(agentResult({ outcome: "done" }));
+    const fake = fakeAgent(agentResult());
     const client = new AbortController();
 
     const answering = generate(postGenerate(body({ noteFolder: folder }), client.signal), fake.run);
@@ -137,7 +138,7 @@ test.each([
     ["model is missing", body({ model: undefined })],
     ["model is not one of the three", body({ model: "gpt-4" })],
 ])("answers_bad_request_when_%s", async (_case, rawBody) => {
-    const fake = fakeAgent(agentResult({ outcome: "done" }));
+    const fake = fakeAgent(agentResult());
 
     const response = await generate(postGenerate(rawBody), fake.run);
 
@@ -154,7 +155,7 @@ test.each([
 });
 
 test("accepts_an_empty_request_and_no_screenshot", async () => {
-    const fake = fakeAgent(agentResult({ outcome: "done" }));
+    const fake = fakeAgent(agentResult());
 
     const response = await generate(
         postGenerate(body({ request: "", screenshot: undefined })),
@@ -167,8 +168,8 @@ test("accepts_an_empty_request_and_no_screenshot", async () => {
 
 test("answers_busy_while_another_request_runs_and_takes_requests_again_after_it", async () => {
     const firstMayEnd = Promise.withResolvers<void>();
-    const slow = fakeAgent(agentResult({ outcome: "done" }), firstMayEnd.promise);
-    const fast = fakeAgent(agentResult({ outcome: "done" }));
+    const slow = fakeAgent(agentResult(), firstMayEnd.promise);
+    const fast = fakeAgent(agentResult());
 
     const first = generate(postGenerate(validBody()), slow.run);
     await slow.started;
@@ -192,7 +193,7 @@ test("answers_agent_failed_in_json_and_logs_it_when_the_run_throws", async () =>
     }
 
     const response = await generate(postGenerate(validBody()), crashingRun);
-    const afterCrash = await generate(postGenerate(validBody()), fakeAgent(agentResult({})).run);
+    const afterCrash = await generate(postGenerate(validBody()), fakeAgent(agentResult()).run);
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
@@ -242,14 +243,15 @@ test.each([
 
 test("writes_one_log_line_with_the_request_and_the_agents_counts", async () => {
     const fake = fakeAgent(
-        agentResult({
-            outcome: "done",
-            message: "Done.",
-            toolsUsed: ["mcp__canvas__get_scene"],
-            turns: 2,
-            cacheReadInputTokens: 900,
-            model: "claude-haiku-5-5",
-        }),
+        agentResult(
+            { outcome: "done", message: "Done." },
+            {
+                toolsUsed: ["mcp__canvas__get_scene"],
+                turns: 2,
+                cacheReadInputTokens: 900,
+                model: "claude-haiku-5-5",
+            },
+        ),
     );
 
     await generate(postGenerate(validBody()), fake.run);
@@ -340,17 +342,19 @@ function fakeAgentThatWaitsForCancel() {
     return { run, started: started.promise, ended: ended.promise };
 }
 
-// An agent_failed result needs its reason in `fields`
-function agentResult(fields: Partial<AgentResult>): AgentResult {
+// Typed as an Ending, so an agent_failed result without its reason does not compile
+function agentResult(
+    ending: Ending = { outcome: "done", message: "ok" },
+    counts: Partial<Omit<AgentResult, keyof Ending>> = {},
+): AgentResult {
     return {
-        outcome: "done",
-        message: "ok",
         toolsUsed: [],
         turns: 1,
         cacheReadInputTokens: 0,
         model: "claude-haiku-5-5",
-        ...fields,
-    } as AgentResult;
+        ...counts,
+        ...ending,
+    };
 }
 
 function validBody(): string {

@@ -12,13 +12,20 @@ export type LogEntry = {
     durationMs: number;
     model: string;
     cacheReadInputTokens: number | null;
-    // "done" or an error kind
-    outcome: string;
-    // Why an agent_failed request failed (generate/types.ts FailureReason); only on those lines
-    reason?: string;
     // The AI's final words, or what went wrong
     message: string;
-};
+} & (
+    | {
+          outcome: "agent_failed";
+          // Why it failed (generate/types.ts FailureReason)
+          reason: string;
+      }
+    | {
+          // "done" or an error kind; only an agent_failed line has a reason
+          outcome: string;
+          reason?: undefined;
+      }
+);
 
 // One compaction of a note's memory (memory/index.ts), so how often it runs and fails can be seen
 export type CompactionLogEntry = {

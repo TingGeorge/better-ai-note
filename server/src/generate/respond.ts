@@ -43,9 +43,7 @@ export async function logAndAnswer(entry: LogEntry & RequestEnding): Promise<Res
     }
 
     const status = HTTP_STATUS[entry.outcome];
-    // JSON leaves out a reason that is undefined, so only agent_failed has one
-    return Response.json(
-        { error: entry.outcome, reason: entry.reason, message: entry.message },
-        { status },
-    );
+    // JSON leaves out a reason that is undefined
+    const reason = entry.outcome === "agent_failed" ? entry.reason : undefined;
+    return Response.json({ error: entry.outcome, reason, message: entry.message }, { status });
 }
