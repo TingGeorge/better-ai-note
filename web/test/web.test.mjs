@@ -939,6 +939,8 @@ test("startup shell and session", async (t) => {
 
     assert.equal(await h.page.evaluate(() => window.__homeFrames), 0);
     assert.equal(await h.page.evaluate(() => document.querySelector(".titlebar-title").textContent), "Trip plan");
+    // The canvas has the keyboard, as when a note opens from Home: shortcuts work without a click
+    assert.equal(await h.page.evaluate(() => document.activeElement?.classList.contains("excalidraw-container")), true);
   });
 
   await t.test("launched into a note that does not open: Home after all", async () => {

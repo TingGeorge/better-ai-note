@@ -119,10 +119,12 @@ export function App({ session }: { session: Session }) {
   // The sidebar lists the notes beside an open note; at Home the recent notes are on Home itself,
   // and the toggle looks closed as in Figma Home 1–2 (it still changes the remembered choice).
   const showSidebar = sidebarOpen && !atHome;
+  // Also once Excalidraw is there (api): launched into a note, its container does not exist yet
+  // on the first render
   useEffect(() => {
     const target = atHome ? ".home" : ".excalidraw-container";
     document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-  }, [atHome]);
+  }, [atHome, api]);
 
   /** Tell the app how the canvas looks, so the title bar can blend in. */
   const syncAppearance = (appState: { theme: string; viewBackgroundColor: string }) => {
