@@ -1412,7 +1412,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
             // Never an empty file in place of the drawing
             guard let json = reply["json"]?.string, !json.isEmpty else {
-                return finish(.noDrawing(BridgeError("The canvas gave no drawing to save, so its file was not changed.")))
+                let empty = BridgeError("The canvas gave no drawing to save, so its file was not changed.")
+                return finish(.noDrawing(empty))
             }
 
             let folder = url.deletingLastPathComponent()
