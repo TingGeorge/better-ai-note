@@ -95,7 +95,8 @@
 - **不卡主執行緒**：STT 金鑰寫鑰匙圈、打開筆記時讀畫布檔，都在背景做。讀檔時舊筆記還能用，這時再開別的筆記就以新的為準；讀檔期間改的東西會先存。設定訊息照順序套用；語音和 Test 會等還在寫的金鑰。
 - **New Note**：預設放在最後打開的筆記所在的資料夾（沒有就 Documents），名字用那裡還沒有的「Untitled note」「Untitled note 2」…，不會一開就問 Replace。
 - **錯誤提示**：標題說是什麼失敗（「“Trip” can’t be opened」「“Trip” could not be saved」），內文說原因和怎麼做；拿掉完整路徑，只在「筆記不在原處」時留位置。
-- **網頁程序一直當**：10 秒內第二次當掉就不再重開那份筆記，回首頁並跳提示（以前會無限重開）。
+- **網頁程序一直當**：10 秒內第二次當掉就不再重開那份筆記，回首頁並跳提示（以前會無限重開）；重開 App 也不會帶回它。第二次當在那份筆記還沒載入完時，跳的是「could not be opened again」那個提示。
+- ⌘. 沒有請求時停在灰掉的「Stop AI Request」上（NSMenu 對灰掉的項目也回 true），所以網頁裡 ⌘. 不再等於 Esc（推測，沒在 App 裡試）。
 - **重開 App 回到上次的筆記**：只在系統設定「結束 App 時關閉視窗」關掉時（`NSQuitAlwaysKeepsWindows`）。**這台 Mac 沒設這個值，也就是預設「關閉視窗」，所以現在重開還是首頁**；要這個功能得到「桌面與 Dock」把那個選項關掉。走啟動時的 `opening`，不會先閃首頁。資料夾不見或不是筆記就首頁、不跳提示。⌥ 的「Quit and Keep Windows」沒有分開處理。
 - **沒做**：Undo 標成「Undo AI Changes」：`editState` 沒有說最上面一步是不是 AI 的，外殼不知道。
 - **要等網頁那邊**：`toggle_ai_input`、`cancel_ai_request`、`close_panel` 由另一個分支加在網頁；合併前 ⌘J 沒反應、⌘. 直接取消請求（請求本身會回 `cancelled`）、⌘W 照舊。`close_panel` 回 `true` 或 `{ closed: true }` 都可以。

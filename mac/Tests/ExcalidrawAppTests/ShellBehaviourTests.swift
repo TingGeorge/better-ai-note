@@ -11,8 +11,9 @@ import Testing
     #expect(goesToMenuFirst(key: "n", modifiers: .command))
     #expect(goesToMenuFirst(key: "o", modifiers: .command))
     #expect(goesToMenuFirst(key: ",", modifiers: .command))
-    // Caps Lock and the function-key flag do not change the shortcut
-    #expect(goesToMenuFirst(key: "j", modifiers: [.command, .capsLock, .function]))
+    // Caps Lock (an upper-case key) and the function-key flag do not change the shortcut
+    #expect(goesToMenuFirst(key: "F", modifiers: [.control, .command, .capsLock]))
+    #expect(goesToMenuFirst(key: "j", modifiers: [.command, .function]))
 }
 
 @Test func textEditingAndThePagesOwnShortcutsStayWithThePage() {

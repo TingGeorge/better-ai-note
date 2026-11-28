@@ -1607,11 +1607,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         let shownNote = file
         if let file {
             if dirty { store.keepForRecovery(file) }
-            // Again so soon: the page likely stops on this very drawing, so it opens to Home (and
-            // a relaunch does not bring it back either)
-            if isLoop {
-                store.noteShown(nil)
-            } else {
+            // Again so soon: the page likely stops on this very drawing, so it opens to Home
+            if !isLoop {
                 noteToReopen = file
                 // The reloaded page shows this note's canvas until it is back, not Home
                 openingNote = file.deletingLastPathComponent()
@@ -1619,6 +1616,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.file = nil
             dirty = false
             updateTitle()
+        }
+
+        // Also when it stopped while that note was still loading (no note shown yet): a relaunch
+        // must not bring the note back either
+        if isLoop {
+            store.noteShown(nil)
         }
 
         // ponytail: a page that stops at Home itself reloads each time; nothing else can show it
@@ -1765,9 +1768,9 @@ func isCrashLoop(previousCrash: Date?, now: Date) -> Bool {
 /// Menu shortcuts the page would otherwise take for its own: Excalidraw opens its search on ⌃⌘F
 /// (it reads ⌘F with any extra key) and saves a file on ⌃⌘S; ⌘N, ⌘O, ⌘, and ⌘J stay the app's
 /// while a text field in the page has the keyboard. Text editing shortcuts (⌘Z, ⌘C, ⌘A…) are not
-/// here: the page does those. A disabled item still takes its shortcut (NSMenu answers true), so
-/// ⌘. (Stop AI Request) is not here: the page gets it first and does not use it, and with nothing
-/// running it stays WebKit's Escape.
+/// here: the page does those. ⌘. (Stop AI Request) is not here either: the page gets it first and
+/// does not use it, so it reaches the menu anyway. A disabled item still takes its shortcut
+/// (NSMenu answers true), so with no request running ⌘. ends at the disabled item.
 let menuFirstShortcuts: [(key: String, modifiers: NSEvent.ModifierFlags)] = [
     ("f", [.control, .command]),
     ("s", [.control, .command]),
@@ -1778,10 +1781,11 @@ let menuFirstShortcuts: [(key: String, modifiers: NSEvent.ModifierFlags)] = [
 ]
 
 /// Whether a key equivalent goes to the menu bar before the page. `key`: the event's
-/// charactersIgnoringModifiers (Shift is in it, so ⌘⇧N is "N").
+/// charactersIgnoringModifiers, upper case with Caps Lock on; Shift counts in the modifiers, and
+/// none of these shortcuts has it.
 func goesToMenuFirst(key: String, modifiers: NSEvent.ModifierFlags) -> Bool {
     let pressed = modifiers.intersection([.command, .control, .option, .shift])
-    return menuFirstShortcuts.contains { $0.key == key && $0.modifiers == pressed }
+    return menuFirstShortcuts.contains { $0.key == key.lowercased() && $0.modifiers == pressed }
 }
 
 /// Holds the web view and the title bar drag area, and does the Edit menu's actions for the
