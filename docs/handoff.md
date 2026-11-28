@@ -23,11 +23,11 @@
 - **Setup check 的 Copy**（Figma「UX polish (round 1)」P2／P2b）：指令框佔滿一列，Copy 是框裡最右邊 26×26 的圖示按鈕；按了圖示變灰色勾 1.5 秒，不再有「Copied」字，讀螢幕的「Copied」還在。它的提示「Copy」現在放進面板的 `<dialog>` 裡（放在 `<body>` 會被 modal 的 top layer 蓋住，以前在面板裡從來看不到）。
 - 測試：`web.test.mjs` 的「startup shell and session」首頁三種和側邊欄那項在淺色、深色各跑一次；新的「dark mode」查首頁、AI toast、Settings 的顏色和 token 一樣、文字對比 ≥ 4.5、選取框是藍不是紫（看像素）、System 即時跟著變、Excalidraw 自己的切換也讓整頁變深；Copy 的測試改成新的樣子（深淺色都查）。這些在改動前的程式上跑過，都會失敗（「Home in light: as it was」本來就該過，是確認淺色沒變）。`ShellBehaviourTests` 多兩項（主題 → 視窗外觀、畫之前的視窗顏色），沒有改動時編不過。
 - **審查後修正**（2026-11-29）：
-  - Dark／Light 改回 System：視窗剛解除釘住時，網頁的 `prefers-color-scheme` 可能還是舊的。Swift 每次因主題偏好改了視窗外觀，就送 `set_mac_appearance`（`NSApp.effectiveAppearance`，沒人釘它），只帶 Mac 的外觀、不帶偏好；網頁在 System 時用它。之後 Mac 再變，照樣跟 media query。
+  - Dark／Light 改回 System：視窗剛解除釘住時，網頁的 `prefers-color-scheme` 可能還是舊的。Swift 在視窗解除釘住（改回 System）時送 `set_mac_appearance`（`NSApp.effectiveAppearance`，沒人釘它），只帶 Mac 的外觀、不帶偏好；網頁在 System 時用它，改成 Light／Dark 時忘掉它（釘住時 Mac 可能變了）。之後 Mac 再變，照樣跟 media query。
   - 首頁即時切主題不再有卡片從舊顏色淡過去：`setPageTheme` 切換時關掉所有 transition，到下一格之後才打開。
   - 首頁時視窗的顏色是首頁的（深色 `#1E1E20`），打開筆記才是畫布的。
   - 深色：按住／正在打開的列，路徑和日期用 text/secondary（tertiary 在 bg/active 上只有 4.08:1）；提示框看 `<html data-theme>`；右鍵選單有深色浮動元件的細線和陰影。
-  - 「從筆記啟動、側邊欄開著」那項以前只比外殼和網頁，兩個都錯也會過（在改深色前的程式上也過）；現在查主題、視窗顏色、側邊欄文字，在改深色前的程式上會失敗。新的 4 項（兩條改回 System 的路、切主題不淡入、首頁的視窗顏色）拿掉各自的修正時都會失敗（View > Theme 那條另外試過：留著 `set_mac_appearance` 但不用它，也失敗）。
+  - 「從筆記啟動、側邊欄開著」那項以前只比外殼和網頁，兩個都錯也會過（在改深色前的程式上也過）；現在查主題、視窗顏色、側邊欄文字，在改深色前的程式上會失敗。新的 5 項（兩條改回 System 的路、釘住時 Mac 變了再改回 System、切主題不淡入、首頁的視窗顏色）拿掉各自的修正時都會失敗（View > Theme 那條另外試過：留著 `set_mac_appearance` 但不用它，也失敗）。
   - 沒有 `__invicSession` 時（App 外）第一格跟 Mac，存的 Light／Dark 要等 React；App 一定會放 session，留了 `ponytail:` 註解。
 - 和設計不一樣、看得到的地方：Canvas 7（AI 工作中）鎖住的元素被深色薄紗壓暗了，Figma 的深色畫面上沒有壓暗（淺色也一樣是我們自己加的薄紗）。要不要拿掉請使用者決定。
 - 淺色沒變：同一組淺色畫面用改之前（`d8bbc41`）和現在各截一次、逐像素比：首頁、Settings、Setup check 1／3 完全一樣；畫布那幾張只有畫上去的長方形不同（Excalidraw 每次隨機的手繪線條），介面一樣；Setup check 2／4 只有 Copy（故意改的）。
