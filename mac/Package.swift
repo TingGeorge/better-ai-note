@@ -7,13 +7,10 @@ let package = Package(
     products: [
         // The app itself (AppKit + WKWebView; macOS only).
         .executable(name: "Invic", targets: ["ExcalidrawApp"]),
-        // The MCP server agents launch; it talks to the running app over a Unix socket.
-        .executable(name: "excalidraw-mcp", targets: ["ExcalidrawMCP"]),
     ],
     targets: [
         .target(name: "BridgeCore"),
         .executableTarget(name: "ExcalidrawApp", dependencies: ["BridgeCore"]),
-        .executableTarget(name: "ExcalidrawMCP", dependencies: ["BridgeCore"]),
         // Note-folder rules and recent notes (swift test; no app, no files touched).
         .testTarget(name: "ExcalidrawAppTests", dependencies: ["ExcalidrawApp", "BridgeCore"]),
     ]

@@ -2,20 +2,20 @@
 import AppKit
 import BridgeCore
 
-/// Listens on the Unix socket for the MCP server (excalidraw-mcp) and passes its requests to
-/// the page of the app's one window. Only canvas operations are allowed: agents can't
-/// open, save or export files.
+/// Listens on the Unix socket for the app's own server (the canvas tools in `server/`) and passes
+/// its requests to the page of the app's one window. Only canvas operations are allowed: the
+/// server can't open, save or export files.
 @MainActor
 final class AppBridge {
     /// Methods that work even when no drawing is open.
     static let anytime: Set<String> = ["ping", "diagnostics", "status", "window_info"]
-    /// Page methods an agent may call.
+    /// Page methods the server may call.
     static let forwarded: Set<String> = [
         "ping", "diagnostics", "status", "get_scene", "add_elements", "add_mermaid", "update_elements",
         "delete_elements", "clear_canvas", "export_image", "zoom_to_fit",
     ]
 
-    /// The window agents work on; nil only before it exists.
+    /// The window the server works on; nil only before it exists.
     private let canvas: () -> CanvasController?
     private var server: LineServer?
 

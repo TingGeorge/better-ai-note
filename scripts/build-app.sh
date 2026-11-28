@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build Invic.app for Apple Silicon (offline when built on Apple Silicon; elsewhere
 # `bun build --compile` downloads the arm64 Bun runtime), with the AI server inside
-# (Contents/MacOS/invic-server) and the MCP server (Contents/MacOS/excalidraw-mcp).
+# (Contents/MacOS/invic-server).
 # Needs Bun, Node (^20.19 or >=22.12, on PATH: `bun run` uses it for Vite) and Xcode (or the Command Line Tools with Swift 5.9+).
 # Usage: scripts/build-app.sh [version]
 set -euo pipefail
@@ -14,7 +14,7 @@ echo "== 1/4 Web page (Excalidraw + fonts)"
 # bun install keeps whatever is already in node_modules (npm ci used to wipe it), so start clean.
 (cd web && rm -rf node_modules && bun install --frozen-lockfile && bun run build)
 
-echo "== 2/4 Swift (app + MCP server)"
+echo "== 2/4 Swift (app)"
 SWIFT_FLAGS=(-c release --arch arm64)
 (cd mac && swift build "${SWIFT_FLAGS[@]}")
 BIN="$(cd mac && swift build "${SWIFT_FLAGS[@]}" --show-bin-path)"
@@ -22,7 +22,7 @@ BIN="$(cd mac && swift build "${SWIFT_FLAGS[@]}" --show-bin-path)"
 echo "== 3/4 Bundle"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/Invic" "$BIN/excalidraw-mcp" "$APP/Contents/MacOS/"
+cp "$BIN/Invic" "$APP/Contents/MacOS/"
 # The Bun server as one executable (Bun itself included); the shell starts it at launch.
 # install keeps node_modules as it is (no wipe needed: --compile bundles only what is imported).
 SERVER_BIN="$PWD/$APP/Contents/MacOS/invic-server"

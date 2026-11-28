@@ -8,7 +8,13 @@ import Glibc
 private let sockStream = Int32(SOCK_STREAM.rawValue)
 #endif
 
-/// Newline-delimited JSON over a Unix domain socket: the app <-> MCP server wire.
+/// An error reported by the app (e.g. "no element with id …"), as opposed to a transport failure.
+public struct BridgeError: Error, CustomStringConvertible {
+    public let description: String
+    public init(_ message: String) { description = message }
+}
+
+/// Newline-delimited JSON over a Unix domain socket: the app <-> server wire.
 public struct SocketError: Error, CustomStringConvertible {
     public let description: String
     public let code: Int32
