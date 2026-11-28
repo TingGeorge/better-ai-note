@@ -7289,3 +7289,56 @@ test("the shell's Ask AI… (⌘J) and Stop AI Request menu items, and the AI bu
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(await inputFocused(), null, "not under Settings");
 });
+
+test("⌘W and File > Close with a panel up close the panel, not the note", async (t) => {
+    const h = await startHarness({ session: { shellState: panelShellState(), theme: "light" } });
+    t.after(() => h.close());
+    const { p, panel, openSettings, openSetup } = panelHelpers(h);
+    /** ⌘W on what has the keyboard; true when the page kept it from the shell's menu. */
+    const commandW = () =>
+        p.evaluate(
+            () =>
+                !(document.activeElement ?? document.body).dispatchEvent(
+                    new KeyboardEvent("keydown", {
+                        key: "w",
+                        code: "KeyW",
+                        metaKey: true,
+                        bubbles: true,
+                        cancelable: true,
+                    }),
+                ),
+        );
+
+    await openSettings();
+    assert.equal(await commandW(), true, "kept from the menu");
+    await waitFor(async () => (await panel()) === null, 3000, "Settings closed");
+    await openSetup();
+    assert.equal(await commandW(), true);
+    await waitFor(async () => (await panel()) === null, 3000, "the Setup check closed");
+    assert.equal(await commandW(), false, "no panel: ⌘W goes on to the menu");
+
+    await openSettings();
+    assert.deepEqual(ok(await h.call("close_panel")), { closed: true });
+    await waitFor(async () => (await panel()) === null, 3000, "closed by File > Close");
+    assert.deepEqual(ok(await h.call("close_panel")), { closed: false });
+
+    const launch = await startHarness({
+        session: { shellState: panelShellState(panelClaudeCode("not_found", NOT_FOUND)) },
+    });
+    t.after(() => launch.close());
+    const required = panelHelpers(launch);
+    await waitFor(async () => (await required.panel()) === "setup", 3000, "Setup at launch");
+    assert.deepEqual(ok(await launch.call("close_panel")), { closed: false });
+    const passedOn = await required.p.evaluate(() =>
+        document.activeElement.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: "w",
+                metaKey: true,
+                bubbles: true,
+                cancelable: true,
+            }),
+        ),
+    );
+    assert.equal(passedOn, true, "the launch Setup check can't close: ⌘W goes on to the menu");
+    assert.equal(await required.panel(), "setup");
+});

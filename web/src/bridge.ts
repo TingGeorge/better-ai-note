@@ -26,6 +26,7 @@ import { clipboardWithoutRequestLock, forgetRequestLock, withoutRequestLock } fr
 import { postNative } from "./native";
 import {
     CANCEL_AI_REQUEST_EVENT,
+    closePanel,
     isPanelOpen,
     openSettings,
     TOGGLE_AI_INPUT_EVENT,
@@ -1548,6 +1549,11 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
         window.dispatchEvent(new Event(CANCEL_AI_REQUEST_EVENT));
         return {};
     },
+    /**
+     * File > Close asks this first: a Settings or Setup check panel up closes, as Escape does, and
+     * the note stays. `closed` false: none was up (or the launch Setup check, which may not close).
+     */
+    close_panel: () => ({ closed: closePanel() }),
     /** Invic > Settings… (⌘,). */
     open_settings: () => {
         openSettings();

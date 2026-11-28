@@ -19,6 +19,17 @@ export function openSetup() {
     openPanel("setup");
 }
 
+/** The shell's File > Close while a panel is up (dialogs.tsx listens). */
+export const CLOSE_PANEL_EVENT = "close-panel";
+
+/**
+ * Closes the panel that is up, as Escape does. Returns whether one closed: false with none up, or
+ * with the Setup check at launch, which may not be closed.
+ */
+export function closePanel(): boolean {
+    return !window.dispatchEvent(new Event(CLOSE_PANEL_EVENT, { cancelable: true }));
+}
+
 /** A panel covers the window: menu commands and gestures must leave the canvas behind it alone. */
 export function isPanelOpen() {
     return document.querySelector(".panel-overlay") !== null;

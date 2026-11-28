@@ -19,7 +19,13 @@ import {
 } from "react";
 import { setThemePreference, themeState } from "./bridge";
 import { postNative, type SettingsMessage } from "./native";
-import { isPanelOpen, OPEN_PANEL_EVENT, openSetup, type PanelName } from "./panels";
+import {
+    CLOSE_PANEL_EVENT,
+    isPanelOpen,
+    OPEN_PANEL_EVENT,
+    openSetup,
+    type PanelName,
+} from "./panels";
 import type { ClaudeCode, Settings, ShellState } from "./shell";
 import "./dialogs.css";
 
@@ -51,8 +57,8 @@ const KEY_MAX_LENGTH = 1024;
 /** How a panel comes in: opened over the page, or swapped for the panel that was up. */
 type PanelEnter = "open" | "swap";
 
-/** Escape for the panel that is up (set by Dialog); none while it may not be closed. */
-let cancelOpenPanel: (() => void) | null = null;
+/** Escape for the panel that is up (set by Dialog). Returns false when it may not be closed. */
+let cancelOpenPanel: (() => boolean) | null = null;
 
 // Registered when this module loads, so ahead of Excalidraw's own listeners on window (added when
 // it mounts): its command palette (⌘/, ⌘⇧P) would open behind a panel and run commands on the
@@ -77,10 +83,27 @@ window.addEventListener(
             e.preventDefault();
             e.stopImmediatePropagation();
             cancelOpenPanel?.();
+            return;
+        }
+
+        // ⌘W closes the panel, not the note: the page sees the key before the shell's menu, which
+        // a prevented key never reaches. A panel that may not close leaves ⌘W to the menu.
+        const isCloseShortcut =
+            e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "w";
+        if (isCloseShortcut && cancelOpenPanel?.()) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
         }
     },
     true,
 );
+
+// File > Close chosen with the pointer never comes by as a key: the shell asks first (closePanel).
+window.addEventListener(CLOSE_PANEL_EVENT, (e) => {
+    if (cancelOpenPanel?.()) {
+        e.preventDefault();
+    }
+});
 
 /**
  * Opens and closes the panels, and keeps the speech-to-text Test's state: a Test outlives the
@@ -873,7 +896,14 @@ function Dialog(props: {
     useLayoutEffect(() => {
         const dialog = overlay.current!;
         dialog.showModal();
-        cancelOpenPanel = () => onCancel.current?.();
+        cancelOpenPanel = () => {
+            const cancel = onCancel.current;
+            if (!cancel) {
+                return false;
+            }
+            cancel();
+            return true;
+        };
         return () => {
             cancelOpenPanel = null;
             dialog.close();
