@@ -19,7 +19,7 @@ import { bytesToBase64 } from "./bridge";
 import { applyDraft, closeDraft, openDraft, type Draft } from "./draft";
 import { lockForRequest, unlockAfterRequest } from "./lock";
 import { postNative, type AiErrorKind, type VoiceError } from "./native";
-import { openSettings, openSetup } from "./panels";
+import { OPEN_PANEL_EVENT, openSettings, openSetup } from "./panels";
 import "./ai.css";
 
 type Api = ExcalidrawImperativeAPI;
@@ -93,6 +93,11 @@ const FLOATING_BUTTON_SIZE = 28;
 const PLACEHOLDER_GAP = 33;
 /** Keeps the input inside the canvas when the selection is near an edge. */
 const WINDOW_MARGIN = 16;
+/** Figma Canvas 4: the centred input sits 12 px above the status bar (ai.css). */
+const CENTRED_INPUT_GAP = 12;
+/** The toast: 36 px high, 16 px above the canvas's bottom edge (ai.css --canvas-bottom-inset). */
+const TOAST_HEIGHT = 36;
+const TOAST_GAP = 16;
 
 /** Claude scales larger images down to this long edge anyway. */
 const SCREENSHOT_MAX_SIZE = 1568;
@@ -125,6 +130,8 @@ const TEXT = {
   actions: { undo: "Undo", retry: "Try Again", setup: "Open Setup" },
   transcribing: "Turning your voice into text…",
   stop: "Stop recording",
+  /** Read out before the dictated text (screen readers only). */
+  dictated: "Added from your voice:",
   voiceActions: { microphoneSettings: "Open System Settings", settings: "Open Settings", retry: "Try Again" },
 };
 
@@ -156,6 +163,8 @@ export function AiPanel({ api }: { api: Api }) {
   const cancelPressed = useRef(false);
   const [voice, setVoice] = useState<Voice>({ name: "off" });
   const [voiceToast, setVoiceToast] = useState<VoiceToast | null>(null);
+  /** For screen readers: the dictated text that just landed in the input. */
+  const [voiceAnnouncement, setVoiceAnnouncement] = useState("");
   /** The current recording: from its voiceStart until its voice_result or the page's voiceCancel. */
   const voiceId = useRef<number | null>(null);
   const view = useCanvasView(api, phase.name === "working" ? phase.ids : []);
@@ -224,10 +233,11 @@ export function AiPanel({ api }: { api: Api }) {
       voiceId.current = null;
       setVoice({ name: "off" });
       if (typeof params.text === "string") {
-        // Added after what was typed, with a space; no speech heard leaves the input as it was.
+        // Added after what was typed; no speech heard leaves the input as it was.
         const spoken = params.text.trim();
         if (spoken) {
-          setDraft((typed) => (typed.trim() ? `${typed.trimEnd()} ${spoken}` : spoken));
+          setDraft((typed) => joinDictation(typed, spoken));
+          setVoiceAnnouncement(`${TEXT.dictated} ${spoken}`);
         }
         return;
       }
@@ -242,6 +252,16 @@ export function AiPanel({ api }: { api: Api }) {
     return () => window.removeEventListener("voice", onVoice);
   }, []);
 
+  /** The page ends the current recording itself; the shell's cancelled answer is not waited for. */
+  const dropRecording = () => {
+    const id = voiceId.current;
+    voiceId.current = null;
+    setVoice({ name: "off" });
+    if (id !== null) {
+      postNative({ type: "voiceCancel", id });
+    }
+  };
+
   // The input closing (Escape, the AI button, another note, the panel going away) ends the
   // recording, also before voice_started: an Allow in the permission dialog would record unseen.
   const isInputOpen = phase.name === "input";
@@ -251,15 +271,18 @@ export function AiPanel({ api }: { api: Api }) {
     }
 
     return () => {
-      const id = voiceId.current;
-      voiceId.current = null;
-      setVoice({ name: "off" });
+      dropRecording();
       setVoiceToast(null);
-      if (id !== null) {
-        postNative({ type: "voiceCancel", id });
-      }
+      setVoiceAnnouncement("");
     };
   }, [isInputOpen]);
+
+  // Settings or the Setup check covering the window: no recording goes on under it. The input
+  // stays open.
+  useEffect(() => {
+    window.addEventListener(OPEN_PANEL_EVENT, dropRecording);
+    return () => window.removeEventListener(OPEN_PANEL_EVENT, dropRecording);
+  }, []);
 
   // Undo stays only until the next change on the canvas, the selection included (Excalidraw makes
   // a selection change its own undo step); after that it would undo the user's step instead.
@@ -343,6 +366,7 @@ export function AiPanel({ api }: { api: Api }) {
     voiceId.current = lastVoiceId;
     setVoice({ name: "starting" });
     setVoiceToast(null);
+    setVoiceAnnouncement("");
     postNative({ type: "voiceStart", id: lastVoiceId });
   };
 
@@ -474,10 +498,9 @@ export function AiPanel({ api }: { api: Api }) {
             )}
           </div>
         )}
-        {/* V2–V4: the input stays open above the toast. With nothing selected the input is where
-            the toast goes, so the toast moves up over it (not in the design). */}
+        {/* V2–V4: the input stays open above the toast. */}
         {phase.name === "input" && voiceToast && (
-          <div className={`ai-toast${view.selection ? "" : " above-input"}`}>
+          <div className="ai-toast" style={voiceToastPosition(view.selection, view.area)}>
             {ErrorIcon}
             <span className="ai-toast-message">{voiceToast.message}</span>
             <div className="ai-divider" />
@@ -486,6 +509,7 @@ export function AiPanel({ api }: { api: Api }) {
             </button>
           </div>
         )}
+        {phase.name === "input" && <span className="ai-visually-hidden">{voiceAnnouncement}</span>}
       </div>
     </>
   );
@@ -506,24 +530,39 @@ function AiInput(props: {
   const { draft, selectedCount, selection, area, voice } = props;
   const container = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const isRecording = voice.name === "recording";
+  const stopButton = useRef<HTMLButtonElement>(null);
   const isTranscribing = voice.name === "transcribing";
 
-  // The text field is gone while recording: the input itself keeps the keyboard, so Escape still
-  // closes it and no key reaches the canvas. After transcribing, the text is ready to edit
-  // (Figma Canvas 6): focus in the field, caret at the end.
-  const wasTranscribing = useRef(false);
+  // Where the keyboard goes: the field when the input opens; the Stop button while recording (the
+  // field is gone; Escape still closes the input, Space stops); the field again after, with the
+  // caret at the end of the dictated text (Figma Canvas 6). Only from inside the input or from
+  // nowhere: a user who moved on (editing text on the canvas) keeps their place.
+  const previousVoice = useRef<Voice["name"] | null>(null);
   useEffect(() => {
-    if (isRecording) {
-      container.current?.focus({ preventScroll: true });
+    const before = previousVoice.current;
+    previousVoice.current = voice.name;
+    const focused = document.activeElement;
+    const isOpening = before === null;
+    const hasNoFocus = !focused || focused === document.body;
+    const mayMoveFocus = isOpening || hasNoFocus || !!container.current?.contains(focused);
+    if (!mayMoveFocus) {
+      return;
     }
-    if (wasTranscribing.current && field.current) {
+
+    if (voice.name === "recording") {
+      stopButton.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (!field.current) {
+      return;
+    }
+
+    field.current.focus({ preventScroll: true });
+    if (before === "transcribing") {
       const end = field.current.value.length;
-      field.current.focus({ preventScroll: true });
       field.current.setSelectionRange(end, end);
     }
-    wasTranscribing.current = isTranscribing;
-  }, [isRecording, isTranscribing]);
+  }, [voice.name]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
@@ -541,33 +580,46 @@ function AiInput(props: {
     }
   };
 
-  // Clicks on the chip, the padding or the buttons leave the keyboard in the text field.
+  // Clicks on the chip, the padding or the buttons leave the keyboard in the text field. While
+  // recording there is no field: the Stop button takes it, also back from the canvas.
   const keepFocusInField = (e: MouseEvent<HTMLDivElement>) => {
     if (e.target instanceof HTMLInputElement) {
       return;
     }
     e.preventDefault();
+    stopButton.current?.focus({ preventScroll: true });
   };
 
+  // The Stop button gets the keyboard from a script, so browsers ring it even after a click on the
+  // microphone; the ring is kept for people using the keyboard (Canvas 5 has none).
+  const [usesKeyboard, setUsesKeyboard] = useState(false);
+
   // Near the selection, or centred at the bottom when nothing is selected (Figma Canvas 3 and 4).
-  // ponytail: clamped into the canvas; a selection that is off screen pulls the input to the edge.
   const maxLeft = area.right - INPUT_WIDTH - WINDOW_MARGIN;
-  const maxTop = area.bottom - INPUT_HEIGHT - WINDOW_MARGIN;
   const position = selection
     ? {
         left: clamp(selection.left - SELECTION_PADDING, area.left + WINDOW_MARGIN, maxLeft),
-        top: clamp(selection.bottom + SELECTION_PADDING + INPUT_GAP, area.top + WINDOW_MARGIN, maxTop),
+        top: inputTop(selection, area),
       }
     : undefined;
+  const inputClasses = [
+    "ai-input",
+    selection ? "" : "centred",
+    isTranscribing ? "transcribing" : "",
+    usesKeyboard ? "" : "by-pointer",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div
       ref={container}
-      tabIndex={-1}
-      className={`ai-input${selection ? "" : " centred"}${isTranscribing ? " transcribing" : ""}`}
+      className={inputClasses}
       style={position}
       onKeyDown={closeOnEscape}
+      onKeyDownCapture={() => setUsesKeyboard(true)}
       onMouseDown={keepFocusInField}
+      onMouseDownCapture={() => setUsesKeyboard(false)}
     >
       {selectedCount > 0 && <span className="ai-chip">{selectedCount} selected</span>}
       {voice.name === "recording" ? (
@@ -576,7 +628,7 @@ function AiInput(props: {
           <span className="ai-recording-dot" />
           <Waveform levels={voice.levels} />
           <span className="ai-timer">{formatTimer(voice.seconds)}</span>
-          <button className="ai-icon-button ai-stop" aria-label={TEXT.stop} onClick={props.onStop}>
+          <button ref={stopButton} className="ai-icon-button ai-stop" aria-label={TEXT.stop} onClick={props.onStop}>
             <span className="ai-stop-square" />
           </button>
         </>
@@ -585,7 +637,6 @@ function AiInput(props: {
         <>
           <input
             ref={field}
-            autoFocus
             aria-label={TEXT.input}
             readOnly={isTranscribing}
             value={isTranscribing ? "" : draft}
@@ -673,6 +724,48 @@ function withLevel(voice: Voice, params: Record<string, unknown>): Voice {
   const level = Number.isFinite(params.level) ? clamp(params.level as number, 0, 1) : 0;
   const seconds = Number.isFinite(params.seconds) ? (params.seconds as number) : voice.seconds;
   return { name: "recording", levels: [...voice.levels, level].slice(-MAX_LEVELS), seconds };
+}
+
+/**
+ * Chinese and Japanese text has no spaces between words: dictation joins it directly. Korean
+ * (Hangul) does use spaces, so it is not in the list.
+ */
+const NO_SPACE_CHARACTERS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u3000-\\u303f\\uff00-\\uffef";
+const ENDS_WITHOUT_SPACE = new RegExp(`[${NO_SPACE_CHARACTERS}]$`, "u");
+const STARTS_WITHOUT_SPACE = new RegExp(`^[${NO_SPACE_CHARACTERS}]`, "u");
+
+/** Dictated text after what was typed: one space between, none next to CJK text or punctuation. */
+function joinDictation(typed: string, spoken: string) {
+  const before = typed.trimEnd();
+  if (!before) {
+    return spoken;
+  }
+
+  const isCjkJoin = ENDS_WITHOUT_SPACE.test(before) || STARTS_WITHOUT_SPACE.test(spoken);
+  return isCjkJoin ? `${before}${spoken}` : `${before} ${spoken}`;
+}
+
+/** The input's top: 12 px under the selection, kept inside the canvas; or centred at the bottom. */
+function inputTop(selection: Box | null, area: Box) {
+  if (!selection) {
+    return area.bottom - CENTRED_INPUT_GAP - INPUT_HEIGHT;
+  }
+
+  const maxTop = area.bottom - INPUT_HEIGHT - WINDOW_MARGIN;
+  return clamp(selection.bottom + SELECTION_PADDING + INPUT_GAP, area.top + WINDOW_MARGIN, maxTop);
+}
+
+/**
+ * A voice toast stays where the toasts go unless the input reaches down into that place (nothing
+ * selected, or a selection low on screen): then it sits 12 px above the input. Not in the design.
+ */
+function voiceToastPosition(selection: Box | null, area: Box) {
+  const top = inputTop(selection, area);
+  const toastTop = area.bottom - TOAST_GAP - TOAST_HEIGHT;
+  if (top + INPUT_HEIGHT <= toastTop) {
+    return undefined;
+  }
+  return { bottom: window.innerHeight - top + INPUT_GAP };
 }
 
 /** voice_result's error kind; an unknown one is shown as stt_failed. */

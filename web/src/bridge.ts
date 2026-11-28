@@ -837,6 +837,9 @@ async function editCommand(_api: Api, p: Params) {
   if (isEditingText()) return { native: true };
   // A Settings or Setup check panel covers the canvas: the menu must not change the drawing behind it.
   if (isPanelOpen()) return { native: true };
+  // The AI input has the keyboard outside its text field (the Stop button while recording): the
+  // menu does nothing, so it neither reaches the canvas nor pulls the focus out of the input.
+  if (document.activeElement?.closest(".ai-input")) return {};
   // Excalidraw only takes clipboard events while it has the focus…
   const container = document.querySelector<HTMLElement>(".excalidraw-container");
   if (container && !container.contains(document.activeElement)) container.focus({ preventScroll: true });

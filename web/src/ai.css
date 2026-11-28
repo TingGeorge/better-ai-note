@@ -131,10 +131,7 @@
   pointer-events: none;
 }
 
-/* Voice input. Recording (Figma Canvas 5): the input itself has the keyboard. */
-.ai-input:focus {
-  outline: none;
-}
+/* Voice input. Recording: Figma Canvas 5. */
 .ai-recording-dot {
   width: 8px;
   height: 8px;
@@ -172,11 +169,23 @@
 .ai-stop {
   background: #ff3b30;
 }
+.ai-input.by-pointer .ai-stop:focus-visible {
+  outline: none;
+}
 .ai-stop-square {
   width: 10px;
   height: 10px;
   border-radius: 2px;
   background: #ffffff;
+}
+/* The dictated text, announced through the live region. */
+.ai-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 /* Transcribing (agent-drawn V1): the field shows the wait in the placeholder's colour, no caret. */
 .ai-input.transcribing input {
@@ -203,10 +212,6 @@
 }
 .ai-toast.no-action {
   padding-right: 12px;
-}
-/* A voice toast while the input is centred at the bottom: 12 px above the input (not in the design). */
-.ai-toast.above-input {
-  bottom: calc(var(--canvas-bottom-inset) - 4px + 44px + 12px);
 }
 .ai-pill svg,
 .ai-toast svg {
