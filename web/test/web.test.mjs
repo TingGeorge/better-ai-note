@@ -7256,18 +7256,18 @@ test("a status toast goes by itself 4.5 s after it lands, not while hovered or i
     const h = await startHarness();
     t.after(() => h.close());
     const { p, toast, inputOpen, pass, ask, closeInput, gone, pointAtToast } = await toastClock(h);
-    const BUSY = "The AI is still working on another request.";
+    const busyMessage = "The AI is still working on another request.";
 
     await ask("Draw a cat", { error: "busy", message: "another request is running" });
     await closeInput();
-    assert.equal(await toast(), BUSY);
+    assert.equal(await toast(), busyMessage);
     assert.equal(
         await p.evaluate(() => !!document.querySelector(".ai-toast").closest('[role="status"]')),
         true,
         "read out as it lands",
     );
     await pass(4499);
-    assert.equal(await toast(), BUSY, "still there just before 4.5 s");
+    assert.equal(await toast(), busyMessage, "still there just before 4.5 s");
     await pass(1);
     await gone();
 
@@ -7275,10 +7275,10 @@ test("a status toast goes by itself 4.5 s after it lands, not while hovered or i
     await closeInput();
     await pointAtToast();
     await pass(10_000);
-    assert.equal(await toast(), BUSY, "kept while the pointer is on it");
+    assert.equal(await toast(), busyMessage, "kept while the pointer is on it");
     await p.mouse.move(640, 300);
     await pass(4499);
-    assert.equal(await toast(), BUSY, "the time starts again when the pointer leaves");
+    assert.equal(await toast(), busyMessage, "the time starts again when the pointer leaves");
     await pass(1);
     await gone();
 
@@ -7301,7 +7301,7 @@ test("a status toast goes by itself 4.5 s after it lands, not while hovered or i
         document.dispatchEvent(new Event("visibilitychange"));
     });
     await pass(10_000);
-    assert.equal(await toast(), BUSY, "the window hidden: no time passes");
+    assert.equal(await toast(), busyMessage, "the window hidden: no time passes");
     await p.evaluate(() => {
         delete document.hidden;
         document.dispatchEvent(new Event("visibilitychange"));
@@ -7423,7 +7423,7 @@ test("a status toast waits while Settings or the Setup check covers it", async (
     const { p, sends, toast, pass, ask, closeInput, gone } = await toastClock(h);
     const panel = () =>
         p.evaluate(() => document.querySelector(".panel-overlay")?.dataset.panel ?? null);
-    const BUSY = "The AI is still working on another request.";
+    const busyMessage = "The AI is still working on another request.";
 
     await ask("Draw a cat", { error: "busy" });
     await closeInput();
@@ -7431,18 +7431,18 @@ test("a status toast waits while Settings or the Setup check covers it", async (
     ok(await h.call("open_settings"));
     await waitFor(async () => (await panel()) === "settings", 3000, "Settings");
     await pass(10_000);
-    assert.equal(await toast(), BUSY, "Settings opened over it: no time passes");
+    assert.equal(await toast(), busyMessage, "Settings opened over it: no time passes");
     // Settings' Open Setup swaps one panel for the other: still covered
     await p.evaluate(() =>
         window.dispatchEvent(new CustomEvent("open-panel", { detail: "setup" })),
     );
     await waitFor(async () => (await panel()) === "setup", 3000, "the Setup check");
     await pass(10_000);
-    assert.equal(await toast(), BUSY, "swapped for the Setup check: no time passes");
+    assert.equal(await toast(), busyMessage, "swapped for the Setup check: no time passes");
     ok(await h.call("close_panel"));
     await waitFor(async () => (await panel()) === null, 3000, "closed");
     await pass(4499);
-    assert.equal(await toast(), BUSY, "uncovered: the full time again");
+    assert.equal(await toast(), busyMessage, "uncovered: the full time again");
     await pass(1);
     await gone();
 
