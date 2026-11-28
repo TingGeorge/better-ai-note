@@ -375,6 +375,16 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = .textBackgroundColor
+        // The look the page will report ("appearance"), from the start: no flip a moment after
+        // launch when the chosen theme is not the system's
+        switch store.themePreference {
+        case "dark":
+            window.appearance = NSAppearance(named: .darkAqua)
+        case "light":
+            window.appearance = NSAppearance(named: .aqua)
+        default:
+            break
+        }
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
