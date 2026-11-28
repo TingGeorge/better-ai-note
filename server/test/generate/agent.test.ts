@@ -386,14 +386,14 @@ const REJECTED_EVENT = {
 };
 
 test.each(["usage_limit_reached", "model_requires_usage_credits"])(
-    "reports_usage_limit_when_claude_code_says_%s_in_api_error",
+    "reports_usage_limit_when_the_result_says_%s_in_api_error",
     async (apiError) => {
         const text = "You've hit your limit \u00b7 resets 5pm";
         const fake = fakeClaudeCode({
             messages: [
                 initMessage(SIX_TOOLS),
                 REJECTED_EVENT,
-                assistantErrorMessage("rate_limit", text, { api_error: apiError }),
+                assistantErrorMessage("rate_limit", text),
                 resultMessage({
                     is_error: true,
                     api_error_status: 429,
@@ -409,6 +409,40 @@ test.each(["usage_limit_reached", "model_requires_usage_credits"])(
         expect(result.outcome).toBe("usage_limit");
     },
 );
+
+test.each(["usage_limit_reached", "model_requires_usage_credits"])(
+    "reports_usage_limit_when_a_frame_says_%s_in_api_error_and_no_result_comes",
+    async (apiError) => {
+        const text = "You've hit your limit \u00b7 resets 5pm";
+        const fake = fakeClaudeCode({
+            messages: [
+                initMessage(SIX_TOOLS),
+                REJECTED_EVENT,
+                assistantErrorMessage("rate_limit", text, { api_error: apiError }),
+            ],
+            thenThrow: "Claude Code process exited with code 1",
+        });
+
+        const result = await runAgent(agentInput(), fake.runQuery);
+
+        expect(result.outcome).toBe("usage_limit");
+    },
+);
+
+test("reports_usage_limit_for_a_billing_error", async () => {
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            assistantErrorMessage("billing_error", "Credit balance is too low"),
+            resultMessage({ is_error: true, result: "Credit balance is too low" }),
+        ],
+        thenThrow: "Claude Code returned an error result: billing",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result.outcome).toBe("usage_limit");
+});
 
 // Claude Code's own rule reads only the result, so an earlier frame's tag does not stick
 test("a_usage_limit_frame_followed_by_a_500_result_is_a_server_error", async () => {
