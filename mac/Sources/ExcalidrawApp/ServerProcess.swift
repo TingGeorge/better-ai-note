@@ -124,15 +124,26 @@ final class ServerProcess {
     /// Returns once no restart is pending: at once when none is. A settings message still being
     /// applied (its key going to the Keychain) may ask for one: it is waited for first.
     func restartFinished() async {
-        _ = await settingsBeingApplied?.value
+        await settingsApplied()
         guard restartPending else { return }
 
         await withCheckedContinuation { waitingForRestart.append($0) }
     }
 
+    /// Returns once the settings messages sent so far are applied (their key written to the
+    /// Keychain): at once when none is pending.
+    func settingsApplied() async {
+        _ = await settingsBeingApplied?.value
+    }
+
+    /// A settings message is still being applied (isApplyingSettings): voice input waits for it.
+    var isApplyingSettings: Bool { settingsPending > 0 }
+
     /// The last settings message, applied or being applied; the next one waits for it, so they
     /// apply in the order the page sent them (each reads what the one before saved).
     private var settingsBeingApplied: Task<BridgeError?, Never>?
+    /// Settings messages sent and not applied yet.
+    private var settingsPending = 0
 
     /// The page's "settings" message (see the contract in CanvasController.swift): saves what it
     /// changes, and restarts the server for a changed speech-to-text setting. The key is written
@@ -140,9 +151,12 @@ final class ServerProcess {
     /// wrong with the key, if anything. Queued at once, so messages apply in the order of the calls.
     func applySettings(_ message: [String: Any]) -> Task<BridgeError?, Never> {
         let previous = settingsBeingApplied
+        settingsPending += 1
         let this = Task {
             _ = await previous?.value
-            return await applySettingsInOrder(message)
+            let problem = await applySettingsInOrder(message)
+            settingsPending -= 1
+            return problem
         }
         settingsBeingApplied = this
         return this

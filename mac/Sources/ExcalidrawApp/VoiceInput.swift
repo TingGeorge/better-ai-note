@@ -44,6 +44,8 @@ private let microphoneSettingsURL = URL(
 final class VoiceInput {
     private enum Phase {
         case idle
+        /// A key Settings sent is still being written to the Keychain: its outcome decides
+        case waitingForKey
         case askingPermission
         case recording(AVAudioRecorder, Timer)
         case transcribing(Task<Void, Never>)
@@ -71,6 +73,24 @@ final class VoiceInput {
         generation += 1
         let thisRecording = generation
 
+        // The page sends a typed key when its field loses focus, so a click on the microphone can
+        // come while it is still being written: it counts, as the upload waits for the restart
+        guard !server.isApplyingSettings else {
+            phase = .waitingForKey
+            Task {
+                await server.settingsApplied()
+                guard generation == thisRecording else { return }
+
+                startIfKeySet(thisRecording)
+            }
+            return
+        }
+
+        startIfKeySet(thisRecording)
+    }
+
+    /// With a key: asks for the microphone (the first time), then records. Answers at once without.
+    private func startIfKeySet(_ thisRecording: Int) {
         // Nobody should dictate for a minute only to hear that the key is missing (proposal V3)
         switch server.sttKey {
         case .set:
@@ -111,7 +131,7 @@ final class VoiceInput {
         guard id == recordingID else { return }
 
         switch phase {
-        case .askingPermission:
+        case .waitingForKey, .askingPermission:
             cancel()
         case .recording:
             transcribe()
@@ -147,7 +167,7 @@ final class VoiceInput {
             recorder.stop()
         case .transcribing(let task):
             task.cancel()
-        case .idle, .askingPermission:
+        case .idle, .waitingForKey, .askingPermission:
             break
         }
         phase = .idle
