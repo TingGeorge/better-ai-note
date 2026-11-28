@@ -110,12 +110,13 @@ export function roundsToKeep(memory: SplitMemory): number {
 
 /**
  * The request Claude Code refused for needing usage credits got no answer, so it is no round: it is
- * the last round when its last entry is Claude Code's API error message. Returns the memory
- * without it, or as it is when the last round does not end so.
+ * the last round when its last assistant entry is Claude Code's API error message (Claude Code can
+ * write system entries after it, e.g. turn_duration). Returns the memory without it, or as it is
+ * when the last round does not end so.
  */
 export function withoutRefusedRequest(memory: SplitMemory): SplitMemory {
-    const lastEntry = memory.rounds.at(-1)?.findLast((entry) => entry.uuid !== undefined);
-    if (lastEntry?.isApiErrorMessage !== true) {
+    const lastReply = memory.rounds.at(-1)?.findLast((entry) => entry.type === "assistant");
+    if (lastReply?.isApiErrorMessage !== true) {
         return memory;
     }
 

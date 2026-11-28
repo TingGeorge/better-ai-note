@@ -343,7 +343,8 @@ function round(n: number, context = n * 1_000): SessionStoreEntry[] {
     return [prompt, { type: "last-prompt", sessionId: SESSION }, reply];
 }
 
-// Request n as Claude Code writes one it refused: the prompt and its API error message, no usage
+// Request n as Claude Code writes one it refused: the prompt, its API error message (no usage) and
+// a system entry after it, as Claude Code writes one after some errors (seen in a CLI transcript)
 function refusedRound(n: number): SessionStoreEntry[] {
     const prompt = { ...entry("user", `u${n}`, `a${n - 1}`), promptId: `p${n}` };
     const apiError = {
@@ -352,7 +353,13 @@ function refusedRound(n: number): SessionStoreEntry[] {
         error: "rate_limit",
         apiError: "long_context_credits_required",
     };
-    return [prompt, apiError];
+    const turnDuration = {
+        type: "system",
+        subtype: "turn_duration",
+        uuid: `t${n}`,
+        sessionId: SESSION,
+    };
+    return [prompt, apiError, turnDuration];
 }
 
 function rounds(from: number, to: number): SessionStoreEntry[] {
