@@ -19,8 +19,9 @@
 //     type ShellState = {
 //       note: Note | null;          // the open note, non-null only once its scene is loaded in
 //                                   // the page; null: no note open, show Home
-//       opening: Note | null;       // the note Invic was launched with (Finder, `open`), or the
-//                                   // one reopened after the page's process ended, while it is
+//       opening: Note | null;       // the note Invic was launched with (Finder, `open`, or the
+//                                   // note shown at the last quit when the Mac keeps windows),
+//                                   // or the one reopened after the page's process ended, while it is
 //                                   // opened: the page shows its canvas (title, location), not
 //                                   // Home. null once it opened or failed (then Home, with the
 //                                   // error); it is a likely folder, before it is checked
@@ -96,7 +97,8 @@
 //
 //   set_document_info  { fullscreen: boolean; trafficLightsEnd: number; name?: string; folder?: string }
 //     (Kept from before.) name = note.name and folder = note.location, both absent at Home;
-//     Excalidraw names exported images after `name`. fullscreen: no traffic lights then.
+//     Excalidraw names exported images after `name`. fullscreen: no traffic lights then; it is
+//     the state the window is going to as soon as its full screen animation starts.
 //     trafficLightsEnd: page x where the traffic lights end (they start at x 14 and are centred
 //     20 from the top; the page leaves that room in its title bar). Sent on every ready, when a
 //     note opens or closes, on full screen changes and when the traffic lights move.
@@ -104,6 +106,23 @@
 //   open_settings  {}
 //     Invic > Settings… (⌘,): open the Settings panel. The title bar's gear opens it without
 //     the shell.
+//
+//   toggle_ai_input  {}
+//     Edit > Ask AI… (⌘J), only while a note is open: open the AI input as the AI button does, or
+//     close it when it is open.
+//   cancel_ai_request  {}
+//     Edit > Stop AI Request (⌘.), only while an aiSend has no ai_result yet: the AI input's own
+//     Cancel (the page sends aiCancel). If the page answers with an error (it lacks the method),
+//     the shell cancels the request itself, which still ends in ai_result cancelled.
+//   close_panel  {} -> boolean | { closed: boolean }
+//     ⌘W or the close button with the window's Close menu item reaching the window first: close
+//     the Settings or Setup check panel if one is up and may be closed; true when one was closed.
+//     Only false (or no answer within 1 s, or an error) lets the shell close the note or quit.
+//
+//   view  { action: "toggleSidebar" }  (with the other view actions)
+//     View > Show / Hide Sidebar (⌃⌘S), only while a note is open: the title bar's toggle.
+//   set_theme_preference  { preference: "system" | "light" | "dark" }
+//     View > Theme. The page does not answer with themePreference; the shell saved it already.
 //
 //   stt_test_result  { ok: true } | { ok: false; message: string }
 //     The answer to "testSpeechToText", exactly one for each that was not ignored. message is the
@@ -202,8 +221,13 @@
 //                                     of recentNotes[].path, anything else is ignored. A folder that
 //                                     is gone: the shell says so and drops it from the list.
 //   Opening a note replaces the one shown. There is no "close note" message: ⌘W and the close
-//   button close the note (Home shows), and at Home they quit. While a note is being opened or
-//   closed, or a sheet (panel, alert) is up, "menu" and "openRecentNote" are ignored.
+//   button close the note (Home shows), and at Home they quit; an open Settings or Setup check
+//   panel closes first (close_panel). While a note is being opened or closed, or a sheet (panel,
+//   alert) is up, "menu" and "openRecentNote" are ignored; except while the next note's drawing is
+//   still being read from disk: a new open then wins over that one.
+//
+//   Menu shortcuts: the page sees key equivalents first, except ⌃⌘F, ⌃⌘S, ⌘N, ⌘O, ⌘, and ⌘J,
+//   which go to the menu bar first (menuFirstShortcuts), also while a text field has the keyboard.
 //
 //   { type: "titlebarHoles"; rects: [x, y, width, height][] }
 //                                     (Kept.) The page's buttons in the title bar row, page px from
@@ -218,6 +242,9 @@
 //                                     saved without asking: before another note opens, ⌘W, quitting,
 //                                     when Invic stops being the active app and before the Mac sleeps.
 //                                     Opening a note without changing it writes nothing.
+//   { type: "sidebar"; open: boolean }
+//                                     The sidebar was shown or hidden, and once at start: the View
+//                                     menu's item reads Show or Hide Sidebar from it.
 //   ready, library, appearance, themePreference, editState, aiSend, aiCancel: as in
 //   web/src/native.ts. "menu" "saveAs" is gone (a note is a folder); it is ignored.
 //
@@ -303,11 +330,14 @@
 //     get_scene_json ({ json, key }), mark_saved ({ key }: what was saved; later edits keep the
 //     note edited), edit, view, open_export_dialog, ai_result (and
 //     the canvas tools for the AI). Home must keep Excalidraw mounted (hidden is fine):
-//     load_scene_json and the rest need its bridge. set_theme_preference is no longer called
-//     (it was for the old AppKit Settings window).
+//     load_scene_json and the rest need its bridge. set_theme_preference is called again, for
+//     View > Theme.
 //
-// Not the shell's: the sidebar toggle (page state); opening and closing the Settings and Setup
-// check panels, and when the Setup check shows (the page decides from claudeCode.state).
+// Not the shell's: the sidebar's state (page state; the shell only asks for the toggle and is told
+// the result); opening the Settings and Setup check panels (closing only through close_panel),
+// and when the Setup check shows (the page decides from claudeCode.state). The shell checks
+// Claude Code again, without "checking", when Invic becomes active while the check shows a
+// problem.
 
 #if os(macOS)
 import AppKit
