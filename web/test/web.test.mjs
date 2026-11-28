@@ -3135,10 +3135,14 @@ test("AI requests", async (t) => {
         message: await text(".ai-toast-message"),
         action: await text(".ai-toast-action"),
     });
-    /** Opens the input, or puts the keyboard back in the one the last result left open. */
+    /**
+     * Opens the input, or puts the keyboard back in the one the last result left open, with what
+     * is in it selected (a failed or cancelled request stays there): typing replaces it.
+     */
     const openInput = async () => {
         if (await exists(".ai-input")) {
             await p.click(".ai-input input");
+            await p.keyboard.press("ControlOrMeta+a");
         } else {
             await p.click(".ai-button");
         }
@@ -7099,4 +7103,46 @@ test("the Setup check at launch", async (t) => {
             }
         },
     );
+});
+
+test("a failed or cancelled request goes back into the input, selected; done clears it", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const p = h.page;
+    const sends = () => h.messages.filter((m) => m.type === "aiSend");
+    const field = () =>
+        p.evaluate(() => {
+            const input = document.querySelector(".ai-input input");
+            return input
+                ? {
+                      value: input.value,
+                      selected: [input.selectionStart, input.selectionEnd],
+                      focused: document.activeElement === input,
+                  }
+                : null;
+        });
+    const answer = async (result) => {
+        ok(await h.call("ai_result", result));
+        await waitFor(async () => (await field()) !== null, 3000, "input open again");
+    };
+
+    await p.click(".ai-button");
+    await p.keyboard.type("Draw a cat");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().length === 1, 5000, "aiSend");
+    await answer({ error: "agent_failed", message: "boom" });
+    assert.deepEqual(await field(), { value: "Draw a cat", selected: [0, 10], focused: true });
+
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().length === 2, 5000, "sent again with Enter");
+    assert.equal(sends()[1].request, "Draw a cat");
+    await answer({ error: "cancelled" });
+    assert.deepEqual(await field(), { value: "Draw a cat", selected: [0, 10], focused: true });
+
+    await p.keyboard.type("Draw a dog");
+    assert.equal((await field()).value, "Draw a dog", "typing replaces it");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().length === 3, 5000, "aiSend");
+    await answer({ status: "done", message: "Drew a dog." });
+    assert.equal((await field()).value, "", "done: the field is empty for the next question");
 });

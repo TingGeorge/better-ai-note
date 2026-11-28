@@ -202,6 +202,8 @@ const FAILURES: Record<AiErrorKind, Toast> = {
 export function AiPanel({ api }: { api: Api }) {
     const [phase, setPhase] = useState<Phase>({ name: "idle" });
     const [draft, setDraft] = useState("");
+    /** The draft is a request that failed or was cancelled: the input opens with it selected. */
+    const [draftRestored, setDraftRestored] = useState(false);
     const [lastRequest, setLastRequest] = useState<AiRequest | null>(null);
     /** Cancel was pressed during the current request (it can be before the aiSend went out). */
     const cancelPressed = useRef(false);
@@ -234,6 +236,15 @@ export function AiPanel({ api }: { api: Api }) {
         }
     });
 
+    /**
+     * A request that failed or was cancelled goes back into the field, selected: Enter sends it
+     * again, typing replaces it. Text the user typed meanwhile (after a Try Again) is kept instead.
+     */
+    const restoreDraft = (text: string) => {
+        setDraft((current) => (current.trim() ? current : text));
+        setDraftRestored(true);
+    };
+
     // The shell's answer (see the AI messages in native.ts). Only a running request takes it.
     useEffect(() => {
         if (!isWorking) {
@@ -241,11 +252,19 @@ export function AiPanel({ api }: { api: Api }) {
         }
 
         const handedOverIds = phase.name === "working" ? phase.ids : [];
+        // Set in the same render as the working phase (send).
+        const sentText = lastRequest?.text ?? "";
         const onResult = (e: Event) => {
             // Exactly one result ends a request, even while its apply waits for a gesture.
             window.removeEventListener("ai-result", onResult);
             const toast = toastFor((e as CustomEvent<unknown>).detail);
             const done = toast.action === "undo";
+            if (done) {
+                // Text edited after a Try Again is a new question: it stays.
+                setDraft((current) => (current.trim() === sentText ? "" : current));
+            } else {
+                restoreDraft(sentText);
+            }
             // Closed now, so no tool call reaches the draft while the apply waits for a gesture.
             const draft = closeDraft();
             const landedMidGesture = isGestureRunning(api);
@@ -350,6 +369,7 @@ export function AiPanel({ api }: { api: Api }) {
                 const spoken = params.text.trim();
                 if (spoken) {
                     setDraft((typed) => joinDictation(typed, spoken));
+                    setDraftRestored(false);
                     setVoiceAnnouncement(`${TEXT.dictated} ${spoken}`);
                 }
                 return;
@@ -448,6 +468,7 @@ export function AiPanel({ api }: { api: Api }) {
             screenshot = await takeScreenshot(api, request.ids);
         } catch (e) {
             console.error("AI request: the screenshot failed", e);
+            restoreDraft(request.text);
             endRequest(api, closeDraft(), request.ids, false);
             setPhase(
                 phaseAfterRequest(
@@ -460,6 +481,7 @@ export function AiPanel({ api }: { api: Api }) {
 
         // The app has nothing to cancel yet, so the page answers the Cancel itself.
         if (cancelPressed.current) {
+            restoreDraft(request.text);
             endRequest(api, closeDraft(), request.ids, false);
             setPhase(
                 phaseAfterRequest(
@@ -563,7 +585,8 @@ export function AiPanel({ api }: { api: Api }) {
         if (!text || voice.name !== "off") {
             return;
         }
-        setDraft("");
+        // The text stays in the draft until the request is done (restoreDraft).
+        setDraftRestored(false);
         send({ text, ids: view.selectedIds });
     };
 
@@ -682,7 +705,11 @@ export function AiPanel({ api }: { api: Api }) {
                     area={view.area}
                     voice={voice}
                     describedBy={showsToastUnderInput ? TOAST_MESSAGE_ID : undefined}
-                    onDraft={setDraft}
+                    selectAllOnOpen={draftRestored}
+                    onDraft={(text) => {
+                        setDraft(text);
+                        setDraftRestored(false);
+                    }}
                     onSend={sendDraft}
                     onClose={closeInput}
                     onMicrophone={startVoice}
@@ -788,6 +815,8 @@ function AiInput(props: {
     voice: Voice;
     /** The toast under the input, read with the field: it lands as the field takes the keyboard. */
     describedBy: string | undefined;
+    /** The draft is a failed or cancelled request: selected when the input opens. */
+    selectAllOnOpen: boolean;
     onDraft: (text: string) => void;
     onSend: () => void;
     onClose: () => void;
@@ -825,6 +854,9 @@ function AiInput(props: {
         }
 
         field.current.focus({ preventScroll: true });
+        if (isOpening && props.selectAllOnOpen) {
+            field.current.select();
+        }
         if (before === "transcribing") {
             const end = field.current.value.length;
             field.current.setSelectionRange(end, end);
