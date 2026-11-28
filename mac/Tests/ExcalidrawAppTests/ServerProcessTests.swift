@@ -146,4 +146,28 @@ extension StoreTests {
         #expect(server.claudePath == fast.path)
         #expect(server.claudeCheck == ClaudeCodeCheck(state: .found, version: "2.1.500", signedIn: true))
     }
+
+    @Test func aQuietRecheckKeepsTheProblemShownUntilTheNewResult() async throws {
+        let signedOut = try fakeClaude(version: "2.1.500 (Claude Code)", authStatus: #"{"loggedIn":false}"#)
+        let signedIn = try fakeClaude(
+            versionCommand: "sleep 0.5; echo '2.1.500 (Claude Code)'", authStatus: #"{"loggedIn":true}"#)
+        defer {
+            removeFolder(of: signedOut)
+            removeFolder(of: signedIn)
+        }
+        let store = Store()
+        let server = ServerProcess(
+            store: store, keyStore: FakeKeyStore(key: nil).store, serverExecutable: nil, findClaude: { nil })
+        store.setSettings(Settings(claudeCodePath: signedOut.path))
+        server.lookForClaude()
+        #expect(await eventually { server.claudeCheck?.state == .notSignedIn })
+
+        // The user signed in meanwhile (here: another claude)
+        store.setSettings(Settings(claudeCodePath: signedIn.path))
+        server.recheckClaudeQuietly()
+        let shownWhileChecking = server.claudeCheck?.state
+        #expect(await eventually { server.claudeCheck?.state == .found })
+
+        #expect(shownWhileChecking == .notSignedIn)
+    }
 }

@@ -309,6 +309,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             })
     }
 
+    /// Back from installing or signing in to Claude Code in Terminal: the Setup check sees it
+    /// without Check Again.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        server.recheckClaudeQuietly()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     /// Clicking the Dock icon with the window hidden.

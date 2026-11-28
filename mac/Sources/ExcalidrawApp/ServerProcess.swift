@@ -169,7 +169,23 @@ final class ServerProcess {
     func lookForClaude() {
         claudeCheck = nil
         onStateChange?()
+        findAndCheckClaude()
+    }
 
+    /// Invic became the active app again while the check shows a problem: the user may have
+    /// fixed it meanwhile (installed claude, signed in). Looks again without the "checking" state,
+    /// so the Setup check keeps its last result on screen until the new one is in.
+    func recheckClaudeQuietly() {
+        guard let claudeCheck, claudeCheck.state != .found, !isLookingForClaude else { return }
+
+        findAndCheckClaude()
+    }
+
+    /// A look started by lookForClaude or recheckClaudeQuietly has not ended yet.
+    private var isLookingForClaude = false
+
+    private func findAndCheckClaude() {
+        isLookingForClaude = true
         looksStarted += 1
         let thisLook = looksStarted
         let chosen = store.settings.claudeCodePath
@@ -190,6 +206,7 @@ final class ServerProcess {
             let check = await checkClaudeCode(at: path)
             guard thisLook == looksStarted else { return }
 
+            isLookingForClaude = false
             claudeCheck = check
             onStateChange?()
         }
