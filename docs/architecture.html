@@ -350,7 +350,7 @@
   <p>使用者只開一個 App。AI 透過畫布的 MCP 工具直接動畫布。</p>
 
   <div class="diagram">
-    <svg class="wide" viewBox="10 60 780 495" role="img" aria-label="App overview diagram">
+    <svg class="wide" viewBox="10 60 780 585" role="img" aria-label="App overview diagram">
       <defs>
         <marker id="arr1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
           <path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/>
@@ -358,10 +358,10 @@
       </defs>
 
       <!-- Frames -->
-      <rect x="30" y="75" width="510" height="465" rx="14" fill="#d0ebff" fill-opacity="0.3" stroke="#4a9eed" stroke-width="2"/>
+      <rect x="30" y="75" width="510" height="555" rx="14" fill="#d0ebff" fill-opacity="0.3" stroke="#4a9eed" stroke-width="2"/>
       <text x="48" y="102" font-size="18" font-weight="700" style="fill:#1971c2">Mac app (from excalidraw-mac)</text>
       <a href="#note-server">
-        <rect x="45" y="365" width="480" height="160" rx="12" fill="#d0bfff" fill-opacity="0.3" stroke="#8b5cf6" stroke-width="2"/>
+        <rect x="45" y="365" width="480" height="250" rx="12" fill="#d0bfff" fill-opacity="0.3" stroke="#8b5cf6" stroke-width="2"/>
         <text x="60" y="392" font-size="18" font-weight="700" style="fill:#6741d9">Bun server</text>
       </a>
 
@@ -371,7 +371,9 @@
       <line x1="220" y1="410" x2="220" y2="327" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr1)"/>
       <line x1="310" y1="445" x2="262" y2="445" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr1)"/>
       <line x1="511.4" y1="418.7" x2="608.6" y2="326.4" stroke="#1e1e1e" stroke-width="2" marker-start="url(#arr1)" marker-end="url(#arr1)"/>
-      <line x1="525" y1="500" x2="598" y2="500" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr1)"/>
+      <line x1="410" y1="480" x2="410" y2="518" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr1)"/>
+      <line x1="511" y1="530" x2="650" y2="327" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr1)"/>
+      <line x1="525" y1="580" x2="598" y2="580" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr1)"/>
       <line x1="690" y1="255" x2="690" y2="197" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr1)"/>
 
       <!-- Inside the app -->
@@ -395,6 +397,11 @@
         <text x="160" y="440" font-size="18" font-weight="700" text-anchor="middle">Canvas MCP</text>
         <text x="160" y="464" font-size="15" text-anchor="middle">read, add, change</text>
       </a>
+      <a href="#note-memory">
+        <rect x="310" y="520" width="200" height="70" rx="10" fill="#d0bfff" stroke="#8b5cf6" stroke-width="2"/>
+        <text x="410" y="550" font-size="18" font-weight="700" text-anchor="middle">memory</text>
+        <text x="410" y="574" font-size="15" text-anchor="middle">keeps and compacts</text>
+      </a>
 
       <!-- Outside the app -->
       <a href="#note-models">
@@ -408,8 +415,8 @@
         <text x="690" y="309" font-size="15" text-anchor="middle">via Agent SDK</text>
       </a>
       <a href="#note-stt">
-        <rect x="600" y="465" width="180" height="70" rx="10" fill="#ffd8a8" stroke="#d9822b" stroke-width="2"/>
-        <text x="690" y="506" font-size="18" font-weight="700" text-anchor="middle">STT API</text>
+        <rect x="600" y="545" width="180" height="70" rx="10" fill="#ffd8a8" stroke="#d9822b" stroke-width="2"/>
+        <text x="690" y="586" font-size="18" font-weight="700" text-anchor="middle">STT API</text>
       </a>
     </svg>
   </div>
@@ -425,11 +432,15 @@
     </div>
     <div class="note" id="note-server" style="--c:#8b5cf6">
       <h3>Bun server</h3>
-      <p>包在 App 裡的後端，編成一個獨立程式。<code>generate</code> 收到使用者的話，組上規則，啟動 Agent，把同一個程式裡的畫布 MCP 工具接給它。另外負責語音轉文字。</p>
+      <p>包在 App 裡的後端，編成一個獨立程式。<code>generate</code> 收到使用者的話，組上規則，啟動 Agent，把同一個程式裡的畫布 MCP 工具接給它；每份筆記的記憶交給 <code>memory</code> 管（已定、還沒做）。另外負責語音轉文字。</p>
     </div>
     <div class="note" id="note-mcp" style="--c:#8b5cf6">
       <h3>Canvas MCP</h3>
 <p>伺服器裡的模組 <code>server/src/canvas/</code>（TypeScript）。它和 App 保持一條 socket 連線，讓 AI 讀畫布、放新東西、改和刪東西。以前的 Swift <code>excalidraw-mcp</code> 已拿掉：App 外面的 agent 不能操作畫布。</p>
+    </div>
+    <div class="note" id="note-memory" style="--c:#8b5cf6">
+      <h3>memory</h3>
+      <p>伺服器裡自己一個模組 <code>server/src/memory/</code>，和 <code>generate/</code> 並排。<code>generate</code> 叫它打開一份筆記的記憶，做完一輪就告訴它。它管筆記資料夾裡的 <code>memory.jsonl</code>（一段摘要加最新幾輪），太長就自己透過 Claude Code 叫 Haiku 寫新摘要（2026-11-28 決定，還沒做；現在在 <code>generate/memory.ts</code>）。</p>
     </div>
     <div class="note" id="note-cc" style="--c:#d9822b">
       <h3>Claude Code</h3>
