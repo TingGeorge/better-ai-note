@@ -14,7 +14,8 @@ private let generateTimeout: TimeInterval = 30 * 60
 
 /// Sends one AI request to the bundled server (POST /generate) and returns what the page gets
 /// with ai_result, as JSON text. Every failure becomes such an answer; cancelling the calling
-/// Task aborts the HTTP request and answers {"error":"cancelled"}.
+/// Task aborts the HTTP request and answers {"error":"cancelled"}. Failures seen here are
+/// agent_failed with a reason the page turns into text: unreachable, timeout or server_error.
 @MainActor
 func postGenerate(_ body: JSON, server: ServerProcess) async -> String {
     // A settings change restarts the server only once this is answered
@@ -39,10 +40,19 @@ func postGenerate(_ body: JSON, server: ServerProcess) async -> String {
     } catch URLError.cancelled {
         return (["error": "cancelled"] as JSON).text
     } catch let error as BridgeError {
-        return agentFailed(error.description)
+        // The only one generateRequest throws: the server is not running
+        return agentFailed(reason: "unreachable", error.description)
     } catch {
-        return agentFailed("The request to the AI server failed: \(error.localizedDescription)")
+        return requestFailed(error)
     }
+}
+
+/// The request got no HTTP answer: it timed out, or the server could not be reached.
+func requestFailed(_ error: Error) -> String {
+    // By the code: localizedDescription is in the Mac's language
+    let isTimeout = (error as? URLError)?.code == .timedOut
+    let reason = isTimeout ? "timeout" : "unreachable"
+    return agentFailed(reason: reason, "The request to the AI server failed: \(error.localizedDescription)")
 }
 
 /// Read anew for every request: the port changes when the server is restarted after a crash.
@@ -61,9 +71,10 @@ private func generateRequest(_ body: JSON, server: ServerProcess) throws -> URLR
     return request
 }
 
-/// The server's body as is when it is one the page understands (done, or a known failure kind);
-/// anything else (401, 404, a body that is not JSON) is agent_failed.
-private func answerForPage(_ data: Data, status: Int) -> String {
+/// The server's body as is when it is one the page understands (done, or a known failure kind,
+/// with the server's own reason untouched); anything else (401, 404, a body that is not JSON) is
+/// agent_failed with the reason server_error.
+func answerForPage(_ data: Data, status: Int) -> String {
     let text = String(decoding: data, as: UTF8.self)
     let answer = try? JSON.parse(text)
     let isDone = answer?["status"]?.string == "done"
@@ -72,12 +83,13 @@ private func answerForPage(_ data: Data, status: Int) -> String {
         return text
     }
 
-    return agentFailed("The AI server answered HTTP \(status): \(text.prefix(200))")
+    return agentFailed(reason: "server_error", "The AI server answered HTTP \(status): \(text.prefix(200))")
 }
 
-private func agentFailed(_ message: String) -> String {
+/// The message is only for the log; the page shows its own text for the reason.
+private func agentFailed(reason: String, _ message: String) -> String {
     // The message can hold server text: never let it be the format string
-    NSLog("Invic: AI request failed: %@", message)
-    return (["error": "agent_failed", "message": .string(message)] as JSON).text
+    NSLog("Invic: AI request failed (%@): %@", reason, message)
+    return (["error": "agent_failed", "reason": .string(reason), "message": .string(message)] as JSON).text
 }
 #endif
