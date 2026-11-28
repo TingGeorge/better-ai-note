@@ -7720,6 +7720,7 @@ test("Setup check: Copy beside a command to paste; it reads Copied for a moment"
                     .map((label) => label.textContent)
                     .join(""),
                 width: copy.offsetWidth,
+                accessibleName: copy.getAttribute("aria-label"),
                 announced: copy.parentElement.querySelector('[role="status"]').textContent,
             };
         });
@@ -7744,6 +7745,16 @@ test("Setup check: Copy beside a command to paste; it reads Copied for a moment"
         document.addEventListener("copy", (e) =>
             window.__copied.push([document.getSelection().toString(), e.defaultPrevented]),
         );
+        // What lands in the live region, as a screen reader is told of it
+        window.__announced = [];
+        new MutationObserver((records) => {
+            for (const added of records.flatMap((r) => [...r.addedNodes])) {
+                window.__announced.push(added.textContent);
+            }
+        }).observe(document.querySelector('.setup-command-row [role="status"]'), {
+            childList: true,
+            subtree: true,
+        });
     });
     const before = await button();
     assert.deepEqual([before.name, before.announced], ["Copy", ""]);
@@ -7754,7 +7765,14 @@ test("Setup check: Copy beside a command to paste; it reads Copied for a moment"
     ]);
     const after = await button();
     assert.deepEqual([after.name, after.announced], ["Copied", "Copied"]);
+    assert.equal(after.accessibleName, "Copy", "said once, by the status: the name stays");
     assert.equal(after.width, before.width, "the button keeps its width");
+    await p.click(".setup-copy");
+    assert.deepEqual(
+        await p.evaluate(() => window.__announced),
+        ["Copied", "Copied"],
+        "a second click is read out again",
+    );
     await waitFor(async () => (await button()).name === "Copy", 3000, "Copy again");
 
     await setState(panelShellState(panelClaudeCode("not_signed_in", { signedIn: false })));

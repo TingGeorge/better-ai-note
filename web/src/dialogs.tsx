@@ -924,6 +924,8 @@ function SetupCommand(props: { command: string; copyable: boolean }) {
     };
 
     // Both labels share one cell, so the button keeps the wider one's width (dialogs.css).
+    // "Copied" is said once, by the status: the button's name stays Copy. Each copy adds a new
+    // node there, so a second click is read out again.
     return (
         <div className="setup-command-row">
             <code ref={code} className="setup-command">
@@ -931,12 +933,12 @@ function SetupCommand(props: { command: string; copyable: boolean }) {
             </code>
             {props.copyable && (
                 <>
-                    <button className="button setup-copy" onClick={copy}>
+                    <button className="button setup-copy" aria-label="Copy" onClick={copy}>
                         <span className={copied ? "setup-copy-hidden" : undefined}>Copy</span>
                         <span className={copied ? undefined : "setup-copy-hidden"}>Copied</span>
                     </button>
                     <span className="panel-visually-hidden" role="status">
-                        {copied ? "Copied" : ""}
+                        {copied && <span key={copiedAt}>Copied</span>}
                     </span>
                 </>
             )}
