@@ -953,12 +953,19 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         """
 
     /// A note is being opened or closed (from saving the one shown to the loaded scene): nothing
-    /// else may open, close or save meanwhile.
+    /// else may close or save meanwhile, and only another open may start (isReadingDrawing).
     private(set) var isSwitching = false
+    /// The switch is reading the next note's drawing, off the main thread (a slow disk, an iCloud
+    /// file): the note shown stays usable, and another open started now wins over this one.
+    private var isReadingDrawing = false
+    /// Counts the opens started; one whose number is no longer the last was overtaken by a newer.
+    private var opensStarted = 0
 
-    /// Open, New, Close, Save and Quit wait while a note switches or a sheet is up.
+    /// Open, New, Close, Save and Quit wait while a note switches (except while its drawing is
+    /// read) or a sheet is up.
     var isBusy: Bool {
-        isSwitching || window.attachedSheet != nil
+        let isSwitchingPastTheRead = isSwitching && !isReadingDrawing
+        return isSwitchingPastTheRead || window.attachedSheet != nil
     }
 
     /// Shows the note whose drawing is `url` (inside its note folder) in place of the one shown,
@@ -966,23 +973,31 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// `blankScene`: the drawing does not exist yet and is written with this, only once that save
     /// is done. If the app lost changes in this drawing that it could not save (killed, or the
     /// page's process ended), they come back and are saved after the pause. `completion` gets nil
-    /// when opened, cancelled or ignored (another switch is running), the error otherwise (the
-    /// open note then stays).
+    /// when opened, cancelled, ignored (another switch is running) or overtaken by a newer open,
+    /// the error otherwise (the open note then stays).
     func open(_ url: URL, writingFirst blankScene: String? = nil, completion: @escaping (BridgeError?) -> Void) {
-        guard !isSwitching else { return completion(nil) }
+        guard !isSwitching || isReadingDrawing else { return completion(nil) }
 
-        if let file, file.standardizedFileURL == url.standardizedFileURL {
-            show()
-            return completion(nil)
-        }
-
-        isSwitching = true
+        // An earlier open still reading its drawing is dropped (replaceNote)
+        opensStarted += 1
+        let thisOpen = opensStarted
+        isReadingDrawing = false
         let finish = { (error: BridgeError?) in
+            // Overtaken: the newer open ends the switch
+            guard thisOpen == self.opensStarted else { return completion(nil) }
+
             self.isSwitching = false
             // Opened (its scene is in) or not: the page stops showing `opening`
             self.endOpening()
             completion(error)
         }
+
+        if let file, file.standardizedFileURL == url.standardizedFileURL {
+            show()
+            return finish(nil)
+        }
+
+        isSwitching = true
         saveBeforeClosing { ok in
             guard ok else { return finish(nil) }
 
@@ -999,27 +1014,49 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
     }
 
+    /// Reads the drawing off the main thread, then loads it in place of the note shown. An open
+    /// started during the read wins: this one's completion then gets nil and nothing changes.
     private func replaceNote(with url: URL, completion: @escaping (BridgeError?) -> Void) {
+        let thisOpen = opensStarted
+        // Rare (only after a failed save), and small next to the drawing: read here
         let recovered = store.recoveredScene(for: url)
-        let text: String
-        if let recovered {
-            text = recovered
-        } else {
-            do {
-                text = try String(contentsOf: url, encoding: .utf8)
-            } catch {
-                return completion(
-                    BridgeError(
-                        "Could not read \(url.path): \(error.localizedDescription)"))
+        isReadingDrawing = true
+        Task {
+            let read: Result<String, Error>
+            if let recovered {
+                read = .success(recovered)
+            } else {
+                read = await runInBackground { Result { try String(contentsOf: url, encoding: .utf8) } }
+            }
+            guard thisOpen == opensStarted else { return completion(nil) }
+
+            isReadingDrawing = false
+            let text: String
+            switch read {
+            case .success(let scene):
+                text = scene
+            case .failure(let error):
+                return completion(BridgeError("Could not read \(url.path): \(error.localizedDescription)"))
+            }
+
+            // The note shown could be edited during the read: those edits are saved first
+            saveBeforeClosing { ok in
+                guard ok else { return completion(nil) }
+
+                self.loadNote(url, scene: text, restored: recovered != nil, completion: completion)
             }
         }
+    }
 
+    /// Puts the drawing in the page; `restored`: it is the recovery copy, with changes its file
+    /// does not have.
+    private func loadNote(_ url: URL, scene text: String, restored: Bool, completion: @escaping (BridgeError?) -> Void) {
         // Its canvas tools must not act on the next note
         // ponytail: cancelling does not wait for tool calls the server already started; one of
         // them could still land on the new note
         aiRequest?.cancel()
 
-        call("load_scene_json", ["json": .string(text), "dirty": .bool(recovered != nil)]) { result in
+        call("load_scene_json", ["json": .string(text), "dirty": .bool(restored)]) { result in
             switch result {
             case .success:
                 // Again: an aiSend between the first cancel and now would run with the old folder
@@ -1029,10 +1066,10 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 // Saved just now (saveBeforeClosing); after Don't Save its recovery copy stays
                 if let old = self.file { self.store.documentClosed(old) }
                 self.file = url
-                self.dirty = recovered != nil
+                self.dirty = restored
                 self.saveFailureShown = false
                 self.lastSavedAt = nil
-                self.store.documentOpened(url, dirty: recovered != nil)
+                self.store.documentOpened(url, dirty: restored)
                 self.store.noteOpened(url.deletingLastPathComponent())
                 self.updateTitle()
                 // A note is in: `opening` ends with this push (endOpening then has nothing to send)
@@ -1040,7 +1077,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 self.pushShellState()
                 NSDocumentController.shared.noteNewRecentDocumentURL(url)
                 self.show()
-                if recovered != nil {
+                if restored {
                     let alert = NSAlert()
                     alert.messageText = "Unsaved changes restored"
                     alert.informativeText =
@@ -1531,10 +1568,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         noteToReopen = nil
         guard !isSwitching else { return }
 
-        isSwitching = true
-        replaceNote(with: note) { error in
-            self.isSwitching = false
-            self.endOpening()
+        // No note is shown (the process ended with it), so nothing is saved first
+        open(note) { error in
             if let error { self.showError(error) }
         }
     }
