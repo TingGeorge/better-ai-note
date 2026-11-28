@@ -159,6 +159,14 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
         }
     }, [claudeCodeState]);
 
+    // ⌘W and the window's close button close a panel that may be closed, else the note: the shell
+    // decides from this message (CanvasController.windowCloseTarget) and never waits for the page.
+    const staysUp = open === "setup" && required.current && claudeCodeState !== "found";
+    const closablePanelUp = open !== null && !staysUp;
+    useEffect(() => {
+        postNative({ type: "panel", open: closablePanelUp });
+    }, [closablePanelUp]);
+
     // After the panel is gone (and the page behind is no longer inert). The opener may be gone too
     // (the AI toast's button): then the canvas.
     const wasOpen = useRef(false);
@@ -260,6 +268,12 @@ function SettingsPanel(props: {
     const { api } = props;
     const voice = useVoiceInputDrafts(props.shell.settings, props.onSettingsSent);
     const [, rerender] = useReducer((n: number) => n + 1, 0);
+
+    // View > Theme sets a preference even when the canvas keeps its look (System on a light Mac).
+    useEffect(() => {
+        window.addEventListener("theme-preference", rerender);
+        return () => window.removeEventListener("theme-preference", rerender);
+    }, []);
 
     // The theme can also change from the View menu while the panel is up.
     useEffect(() => {

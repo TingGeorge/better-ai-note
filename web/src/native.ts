@@ -24,6 +24,8 @@ export type NativeMessage =
     | { type: "titlebarHoles"; rects: number[][] }
     /** The sidebar was shown or hidden (also sent once at start), for View > Show / Hide Sidebar. */
     | { type: "sidebar"; open: boolean }
+    /** A Settings or Setup check panel that may be closed is up, or not (also once at start), for ⌘W. */
+    | { type: "panel"; open: boolean }
     /** The user picked a theme in Excalidraw's menu / the View menu. */
     | { type: "themePreference"; value: string }
     /** What the Edit menu can do right now (see watchEditState in bridge.ts). */
