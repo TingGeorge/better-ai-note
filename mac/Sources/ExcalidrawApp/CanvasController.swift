@@ -7,7 +7,9 @@
 //
 //   set_shell_state  ShellState
 //     The whole state; each one replaces the last. Sent right after every "ready" (also after
-//     the page reloads), after a note opens, closes or is saved, when the recent notes change,
+//     the page reloads), after a note opens or closes, after the first save since a note opened
+//     and after a save in a new minute (the open note's editedAt; it is already first), when the
+//     recent notes change,
 //     when a look for Claude Code starts and when its check ends, when the speech-to-text key has
 //     been read at launch, and after every "settings" message. The same object is in the session
 //     (GET __native__/session) as `shellState`, so the first render is already right.
@@ -935,7 +937,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                     let alert = NSAlert()
                     alert.messageText = "Unsaved changes restored"
                     alert.informativeText =
-                        "“\(self.displayName)” had changes that could not be saved. They are back and are saved now."
+                        "“\(self.displayName)” had changes that could not be saved. They are back and will be saved in a moment."
                     alert.beginSheetModal(for: self.window)
                 }
                 completion(nil)
@@ -995,6 +997,11 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         writeDrawing { failure in
             guard let failure, !self.saveFailureShown else { return }
 
+            // The page reloading (its process ended) has its own way back; the next save tries again
+            if case .noDrawing = failure {
+                return
+            }
+
             self.report(failure) { _ in }
         }
     }
@@ -1020,6 +1027,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     enum SaveFailure {
         /// The note folder was renamed, moved or deleted (in Finder).
         case folderGone(URL)
+        /// The page gave no drawing (it reloaded, or did not answer): nothing was written anywhere.
+        case noDrawing(BridgeError)
         case error(BridgeError)
     }
 
@@ -1040,7 +1049,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 "It was renamed, moved or deleted. Invic can make the folder again there and save the drawing in it. "
                 + "The AI’s memory of the note stays with the old folder."
             alert.addButton(withTitle: "Make Folder and Save")
-        case .error(let error):
+        case .noDrawing(let error), .error(let error):
             guard offeringDontSave else {
                 showError(error)
                 return completion(false)
@@ -1093,19 +1102,19 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             let reply: JSON
             switch result {
             case .failure(let error):
-                return finish(.error(error))
+                return finish(.noDrawing(error))
             case .success(let value):
                 reply = value
             }
 
             // The page reloaded meanwhile (its process ended): what it gave is not this note
             guard self.file == url else {
-                return finish(.error(BridgeError("The drawing was reloaded; \(url.path) was not changed.")))
+                return finish(.noDrawing(BridgeError("The drawing was reloaded; \(url.path) was not changed.")))
             }
 
             // Never an empty file in place of the drawing
             guard let json = reply["json"]?.string, !json.isEmpty else {
-                return finish(.error(BridgeError("The page gave no drawing to save; \(url.path) was not changed.")))
+                return finish(.noDrawing(BridgeError("The page gave no drawing to save; \(url.path) was not changed.")))
             }
 
             let folder = url.deletingLastPathComponent()
