@@ -77,10 +77,11 @@ type ToastSnapshot = {
   style: CSSProperties | undefined;
 };
 
-/** The handed-over elements' box as it was on screen, and the view it was measured in. */
+/** The handed-over elements' box as it was on screen, the view it was measured in, and their ids. */
 type BoxSnapshot = {
   box: Box;
   view: string;
+  ids: string[];
 };
 
 /** The current recording, as the AI input shows it. "starting": voiceStart sent, no voice_started yet. */
@@ -238,6 +239,11 @@ export function AiPanel({ api }: { api: Api }) {
       const draft = closeDraft();
       const landedMidGesture = isGestureRunning(api);
       afterGesture(api, () => {
+        // Another drawing replaced the canvas (draft.ts discardDrafts, null once it ran mid-request):
+        // the veil and placeholder belong to the old one, so they go without their dissolve.
+        if (!draft || draft.discarded) {
+          dropLeavingBox();
+        }
         const changed = endRequest(api, draft, handedOverIds, done);
         if (done && !changed) {
           delete toast.action;
@@ -570,20 +576,35 @@ export function AiPanel({ api }: { api: Api }) {
     TOAST_EXIT_MS,
   );
   const [leavingBox, dropLeavingBox] = useExitCopy<BoxSnapshot>(
-    isWorking && view.handedOver ? { box: view.handedOver, view: viewKey(api) } : null,
+    phase.name === "working" && view.handedOver ? { box: view.handedOver, view: viewKey(api), ids: phase.ids } : null,
     DISSOLVE_MS,
   );
   // The copies don't follow the canvas: any scroll or zoom ends them. The result landing off
-  // screen scrolls to it before the copy is made, hence the view check where it is drawn.
+  // screen scrolls to it before the copy is made, hence the view check where it is drawn. Another
+  // drawing loaded under them (a note switch after the result) ends them too: their elements are gone.
   useEffect(() => {
     if (!leavingBox) {
       return;
     }
-    return api.onScrollChange(dropLeavingBox);
+
+    const dropIfGone = () => {
+      const existing = new Set(api.getSceneElements().map((e) => e.id));
+      if (!leavingBox.ids.some((id) => existing.has(id))) {
+        dropLeavingBox();
+      }
+    };
+    const stopChange = api.onChange(dropIfGone);
+    const stopScroll = api.onScrollChange(dropLeavingBox);
+    return () => {
+      stopChange();
+      stopScroll();
+    };
   }, [api, leavingBox, dropLeavingBox]);
-  // A new request ends them at once; a new pill or toast takes the toast's place at once.
+  // A new request ends them at once; a new pill or toast takes the toast's place at once, and so
+  // does the input opening where the bottom toast was (toastStyle: a toast there would cover it).
   const showsLeavingBox = !!leavingBox && !isWorking && leavingBox.view === viewKey(api);
-  const showsLeavingToast = !!leavingToast && !isWorking && !(isInputOpen && voiceToast);
+  const inputTakesToastPlace = !!toastStyle && !leavingToast?.style;
+  const showsLeavingToast = !!leavingToast && !isWorking && !(isInputOpen && voiceToast) && !inputTakesToastPlace;
 
   return (
     <>
@@ -997,7 +1018,11 @@ function useExitCopy<T>(value: T | null, exitMs: number): [T | null, () => void]
     return () => clearTimeout(timer);
   }, [copy, exitMs]);
 
-  const drop = useCallback(() => setCopy(null), []);
+  // Also forgets the last value: dropped before the real one goes, no copy is made of it.
+  const drop = useCallback(() => {
+    last.current = null;
+    setCopy(null);
+  }, []);
   return [copy, drop];
 }
 

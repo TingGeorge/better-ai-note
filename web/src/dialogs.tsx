@@ -47,11 +47,11 @@ const INSTALL_COMMAND = "curl -fsSL https://claude.ai/install.sh | bash";
 /** The shell keeps a key of printable ASCII without spaces, at most this long, and drops others. */
 const KEY_MAX_LENGTH = 1024;
 
+/** How a panel comes in: opened over the page, or swapped for the panel that was up. */
+type PanelEnter = "open" | "swap";
+
 /** Escape for the panel that is up (set by Dialog); none while it may not be closed. */
 let cancelOpenPanel: (() => void) | null = null;
-
-/** The next panel replaces one that is up (Settings' Open Setup): it only fades in (dialogs.css). */
-let panelSwaps = false;
 
 // Registered when this module loads, so ahead of Excalidraw's own listeners on window (added when
 // it mounts): its command palette (⌘/, ⌘⇧P) would open behind a panel and run commands on the
@@ -88,6 +88,8 @@ window.addEventListener(
  */
 export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: ShellState }) {
   const [open, setOpen] = useState<PanelName | null>(null);
+  /** "swap": the panel replaces one that was up (Settings' Open Setup), so it only fades in (dialogs.css). */
+  const [enter, setEnter] = useState<PanelEnter>("open");
   const openRef = useRef<PanelName | null>(null);
   const opener = useRef<Element | null>(null);
   const api = useRef(props.api);
@@ -117,7 +119,7 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
     if (api.current?.getAppState().openDialog) {
       api.current.updateScene({ appState: { openDialog: null } });
     }
-    panelSwaps = openRef.current !== null;
+    setEnter(openRef.current ? "swap" : "open");
     openRef.current = name;
     setOpen(name);
   };
@@ -208,12 +210,13 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
         onTest={startTest}
         onSettingsSent={settingsSent}
         onClose={close}
+        enter={enter}
       />
     );
   }
   if (open === "setup") {
     const mustStay = required.current && claudeCodeState !== "found";
-    return <SetupPanel claudeCode={props.shell.claudeCode} onClose={mustStay ? undefined : close} />;
+    return <SetupPanel claudeCode={props.shell.claudeCode} onClose={mustStay ? undefined : close} enter={enter} />;
   }
   return null;
 }
@@ -237,6 +240,7 @@ function SettingsPanel(props: {
   onTest: () => void;
   onSettingsSent: () => void;
   onClose: () => void;
+  enter: PanelEnter;
 }) {
   const { api } = props;
   const voice = useVoiceInputDrafts(props.shell.settings, props.onSettingsSent);
@@ -276,7 +280,14 @@ function SettingsPanel(props: {
   };
 
   return (
-    <Dialog name="settings" title="Settings" showCloseButton onClose={closeKeepingEdits} onCancel={props.onClose}>
+    <Dialog
+      name="settings"
+      title="Settings"
+      showCloseButton
+      onClose={closeKeepingEdits}
+      onCancel={props.onClose}
+      enter={props.enter}
+    >
       <SettingsGroup label="Appearance">
         <SettingsRow label="Theme">
           <Segmented
@@ -727,7 +738,7 @@ function TestResultNote(props: { result: TestResult | null }) {
  * Setup check 1–5 by Claude Code's state; the states without a frame are marked. No onClose:
  * the launch check, which only Continue closes once Claude Code is found.
  */
-function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void }) {
+function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter: PanelEnter }) {
   const screen = setupScreen(props.claudeCode.state);
   const rows = setupRows(props.claudeCode);
   const twoButtons = screen.buttons.length > 1;
@@ -739,6 +750,7 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void }) {
       showCloseButton={false}
       onClose={props.onClose}
       onCancel={props.onClose}
+      enter={props.enter}
     >
       {/* Announced when Check Again or Choose Location… brings a new state. */}
       <p className="setup-explanation" role="status">
@@ -805,6 +817,7 @@ function Dialog(props: {
   /** Escape; absent: it does nothing. */
   onCancel?: () => void;
   showCloseButton: boolean;
+  enter: PanelEnter;
   children: ReactNode;
 }) {
   const overlay = useRef<HTMLDialogElement>(null);
@@ -813,7 +826,7 @@ function Dialog(props: {
   onCancel.current = props.onCancel;
   const titleId = `panel-title-${props.name}`;
   // Fixed when it opens: changing it later would restart the enter.
-  const [enter] = useState(() => (panelSwaps ? "swap" : "open"));
+  const [enter] = useState(props.enter);
 
   useLayoutEffect(() => {
     const dialog = overlay.current!;

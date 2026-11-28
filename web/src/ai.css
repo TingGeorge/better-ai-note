@@ -277,7 +277,8 @@
 }
 /* The pill rises in after Send (the input goes at once). The toast takes the pill's place, which
    goes at once (two shadows must not overlap): it settles in, the blur hiding the change of width.
-   Beside the open input it comes out of the input instead, just after it. */
+   Beside the open input it comes out of the input instead, just after it. Filled backwards only
+   (hidden through the delay): a transform or filter kept after the end leaves WebKit's text blurry. */
 .ai-pill {
   --enter-y: 4px;
   animation: ai-rise var(--dur-base) var(--ease-out);
@@ -288,7 +289,7 @@
   --enter-blur: 2px;
   --exit-y: 4px;
   transform-origin: bottom center;
-  animation: ai-toast-in var(--dur-base) var(--ease-out) both;
+  animation: ai-toast-in var(--dur-base) var(--ease-out) backwards;
 }
 .ai-toast.above-input,
 .ai-toast.below-input {

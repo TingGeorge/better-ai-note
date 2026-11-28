@@ -64,6 +64,36 @@
 
 **其他還沒做完的**（用真的點擊走流程時看到的，沒查）：按 ⌃⌘F 沒有進全螢幕卻打開了 Excalidraw 的搜尋側欄；畫完方塊後直接進入打字狀態；新筆記的存檔視窗只看到跳出來，沒建出筆記；Cancel 沒按到（Haiku 太快）。
 
+## 介面的動態（2026-11-28，motion 分支）
+
+網頁的島、面板和按鈕加了安靜的進出場動態。Figma 沒有動態，值是我們訂的（研究和規格在 scratchpad 的 `invic-motion-spec.md`，沒放進 repo）。目標只有 macOS 26 以後（Safari 26 那一代的 WebKit），不為更舊的 WebKit 寫備案。
+
+**設計變數**（`web/src/shell.css` 最上面）
+- `--dur-fast` 120ms：小的出現、所有離場、按鈕放開。`--dur-base` 180ms：輸入框、pill、提示、placeholder 和鎖住的淡化消失。`--dur-panel` 220ms：第一次打開的面板。
+- `--ease-out` `cubic-bezier(0.23, 1, 0.32, 1)`：所有進出場。`--ease-panel` `cubic-bezier(0.32, 0.72, 0, 1)`：面板縮放。`--ease-ambient` `ease-in-out`：placeholder 的光帶。沒有 spring、沒有彈跳。
+
+**會動的**（只動 opacity、transform、filter）
+- AI 輸入框：從選取那邊下來 4px，置中時從下面上來 4px。pill 上來 4px。提示：底部的從 .96 縮放加 2px 模糊進來；在輸入框旁邊的從輸入框出來（晚 40ms）。
+- 請求結束：鎖住的淡化和 placeholder 用「離場副本」淡掉（placeholder 加一點模糊），結果在底下已經畫好。placeholder 做事時有一條很淡的光帶由上往下（Figma README 說要有，值是我們的）。
+- Settings／Setup 從頁面打開：遮罩淡入、面板從 .98 放大；從 Settings 換到 Setup 只淡入（`Panels` 傳 `enter` 給 `Dialog`）。
+- 按下的回饋：背景按下就變、放開 120ms 回去（標題列按鈕、側邊欄列和工具列的 AI 按鈕放開也是瞬間）；獨立的按鈕（首頁卡片、送出、浮動 AI 按鈕、面板按鈕）另外縮到 .97。
+- 點筆記列（側邊欄、首頁）馬上標起來，直到那份筆記打開、那列不在清單裡、或 1.5 秒；別的 shell state（存檔、Claude Code 狀態）不會清掉它。
+- 麥克風按下到 `voice_started` 之間保持按下的樣子，不再變灰。
+
+**故意不動的**：輸入框和面板的關閉（鍵盤關的、或副本會讓頁面一直 inert）、首頁和筆記之間、hover、側邊欄、畫布上的元素和結果本身（會改場景版本、弄髒筆記、拆開 undo）、跟著平移縮放的東西、清單的 stagger。下一個東西佔同一個位置時離場就是瞬間的：pill 換成提示；底部的提示在置中的輸入框打開時直接消失。
+
+**Reduce Motion**：只留淡入淡出；位移、縮放、模糊和光帶都拿掉，按下的背景留著。
+
+**離場副本**（`ai.tsx` 的 `useExitCopy`）：東西消失時留一份凍結的副本播離場，`data-leaving`、`aria-hidden`、`inert`、不吃滑鼠，`animationend`（最晚時間加 50ms）就拿掉。同一個東西回來、新的請求、畫布捲動或縮放、換了別的圖（草稿被丟掉，或交出去的元素都不在了）都會馬上拿掉。一次只有一份。進場的提示只往回填（`backwards`），結束後不留 transform／filter，以免 WebKit 的字變糊。
+
+**首頁最近筆記列**：按下和等待中的底色比文字左右各多 8px（文字位置不變，有測試）。這是新的 UI，之後要在 Figma 補一個畫面。
+
+**沒驗證的**（測試都在 Chrome 跑）
+- 在真的 WKWebView 裡看過任何一個動態、和 Figma 對照：都沒有。
+- mousedown 呼叫 `preventDefault()` 的按鈕（輸入框裡的、提示上的）在 WebKit 裡 `:active` 還會不會出現；不會的話要改成 pointer 事件設 `data-pressed`。
+- 動畫結束後的字在 WKWebView 裡是不是清楚。
+- 感覺：淡化消失和光帶要用 Web Inspector 放慢 3 倍看，隔天再看一次；1.5 秒對很慢打開的筆記夠不夠。
+
 ## 現在做到哪
 
 **第 1–8 部分都寫好、commit 了**（`main`，比 `origin/main` 多 20 個左右的 commit，沒 push（用 `git log origin/main..main` 看）；使用者說 push 才 push）。

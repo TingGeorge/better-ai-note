@@ -197,7 +197,7 @@ export function StatusBar(props: { location: string | null; claudeCode: ShellSta
 /** The recent notes, the open one marked. Only shown while a note is open. */
 export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) {
   const now = new Date();
-  const [pendingPath, setPendingPath] = usePendingPath(props.recentNotes);
+  const [pendingPath, setPendingPath] = usePendingPath(props.recentNotes, props.openPath);
   // The mark moves to the clicked row at once; aria-current stays on the note really open.
   const markedPath = pendingPath ?? props.openPath;
 
@@ -247,7 +247,8 @@ export function Home(props: { recentNotes: RecentNote[] }) {
   const total = props.recentNotes.length;
   const rows = showAll ? props.recentNotes : props.recentNotes.slice(0, HOME_RECENT_ROWS);
   const hasMore = rows.length < total;
-  const [pendingPath, setPendingPath] = usePendingPath(props.recentNotes);
+  // Home has no open note: opening one replaces Home.
+  const [pendingPath, setPendingPath] = usePendingPath(props.recentNotes, null);
 
   return (
     <main className="home" tabIndex={-1}>
@@ -308,12 +309,16 @@ export function Home(props: { recentNotes: RecentNote[] }) {
 
 /**
  * The row just clicked to open its note, so it answers at once (owner's call, not in Figma). It
- * lasts until the next shell state, which brings a new list, or PENDING_MS: the shell says nothing
- * when it ignores the click (a note still opening, a sheet up, the folder gone).
+ * lasts until another note opens, the clicked one leaves the list, or PENDING_MS: the shell says
+ * nothing when it ignores the click (a note still opening, a sheet up, the folder gone). Other
+ * shell state (a save, Claude Code's state) leaves it.
  * ponytail: a note that takes longer than PENDING_MS to open loses the mark before it shows.
  */
-function usePendingPath(recentNotes: RecentNote[]): [string | null, (path: string) => void] {
-  const [pending, setPending] = useState<{ path: string; list: RecentNote[] } | null>(null);
+function usePendingPath(
+  recentNotes: RecentNote[],
+  openPath: string | null,
+): [string | null, (path: string) => void] {
+  const [pending, setPending] = useState<{ path: string; openPath: string | null } | null>(null);
 
   useEffect(() => {
     if (!pending) {
@@ -323,10 +328,17 @@ function usePendingPath(recentNotes: RecentNote[]): [string | null, (path: strin
     return () => clearTimeout(timer);
   }, [pending]);
 
-  // Derived, not cleared in an effect: the new list must never show the old mark, even for a frame.
-  const isCurrent = pending !== null && pending.list === recentNotes;
-  const markPending = (path: string) => setPending({ path, list: recentNotes });
-  return [isCurrent ? pending.path : null, markPending];
+  const markPending = (path: string) => setPending({ path, openPath });
+
+  // Cleared while rendering, not in an effect: the new state must never show the old mark, even
+  // for a frame. Cleared, not just hidden: the note coming back to the list is not clicked again.
+  const isListed = recentNotes.some((note) => note.path === pending?.path);
+  const isStale = pending !== null && (pending.openPath !== openPath || !isListed);
+  if (isStale) {
+    setPending(null);
+    return [null, markPending];
+  }
+  return [pending?.path ?? null, markPending];
 }
 
 function openRecentNote(path: string) {

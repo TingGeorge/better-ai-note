@@ -479,6 +479,11 @@ test("the screens around the canvas", async (t) => {
     assert.deepEqual(await texts(".home-recent-name"), recent.slice(0, 5).map((n) => n.name));
     assert.deepEqual(await texts(".home-recent-path"), recent.slice(0, 5).map((n) => n.location));
     assert.deepEqual(await texts(".home-view-all"), ["View all (6)"]);
+    // the row's pressed background reaches 8 px past the column; its text stays on the column's edges
+    const [row, name, path, header] = await Promise.all(
+      [".home-recent-row", ".home-recent-name", ".home-recent-path", ".home-recent-header"].map(rect));
+    assert.deepEqual([row.x, row.right], [header.x - 8, header.right + 8]);
+    assert.deepEqual([name.x, path.right], [header.x, header.right]);
     const label = await p.evaluate(() => document.querySelector(".home-recent-row").getAttribute("aria-label"));
     assert.equal(label, "ai-note-test, ~/Desktop", "read as name, then location");
     await p.click(".home-view-all");
@@ -611,6 +616,23 @@ test("the screens around the canvas", async (t) => {
     // no answer (the shell ignored the click): the mark goes back after 1.5 s
     await waitFor(async () => (await texts(".shell-sidebar-row.selected .shell-sidebar-name")).join() === "ai-note-test",
       2500, "the mark back on the open note");
+    // a state push about something else (the same note open) keeps the mark on the clicked row
+    const marked = () => texts(".shell-sidebar-row.selected .shell-sidebar-name");
+    await p.click(".shell-sidebar-row:nth-of-type(2)");
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: { ...found, version: "2.1.333" } });
+    assert.deepEqual(await marked(), ["Trip plan"], "an unrelated push keeps the mark");
+    // the clicked note left the list: the mark goes back to the open note
+    await setState({ note: recent[0], recentNotes: recent.filter((n) => n !== recent[1]), claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "the clicked note left the list");
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "back in the list, not marked again");
+    // the clicked note opens: the mark and the current page are on it
+    await p.click(".shell-sidebar-row:nth-of-type(2)");
+    await setState({ note: recent[1], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["Trip plan"]);
+    assert.deepEqual(await texts('.shell-sidebar-row[aria-current="page"] .shell-sidebar-name'), ["Trip plan"]);
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "the next note's own mark");
     const opens = sent("menu").filter((m) => m.action === "open").length;
     await p.click(".shell-sidebar-open-other");
     assert.equal(sent("menu").filter((m) => m.action === "open").length, opens + 1);
@@ -1319,6 +1341,42 @@ test("AI requests", async (t) => {
     }
   });
 
+  await t.test("the centred input opening where the toast is takes its place at once: no copy over it", async () => {
+    await ask("Say hi");
+    await answer({ status: "done", message: "Hi." });
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast at the bottom");
+    await settled(p, ".ai-toast");
+    const opened = await p.evaluate(async () => {
+      let copies = 0;
+      const observer = new MutationObserver(() => {
+        copies += document.querySelectorAll(".ai-toast[data-leaving]").length;
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      document.querySelector(".ai-button").click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      observer.disconnect();
+      return { centred: !!document.querySelector(".ai-input.centred"), copies };
+    });
+    assert.deepEqual(opened, { centred: true, copies: 0 });
+  });
+
+  await t.test("a toast that has come in keeps no transform or filter (blurry text in WebKit), and moving "
+    + "to the bottom does not play its enter again", async () => {
+    await ask("Say hi");
+    await answer({ status: "done", message: "Hi." });
+    await settled(p, ".ai-toast");
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast at the bottom");
+    const toast = await p.evaluate(() => {
+      const el = document.querySelector(".ai-toast");
+      const { transform, filter } = getComputedStyle(el);
+      return { animations: el.getAnimations().map((a) => a.animationName), transform, filter };
+    });
+    assert.deepEqual(toast, { animations: [], transform: "none", filter: "none" });
+    await p.click(".ai-button");
+  });
+
   await t.test("after a result the input stays open and focused under the toast: ask again without the AI button",
     async () => {
     await ask("Add a square");
@@ -1503,7 +1561,7 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-toast"), true, "the toast stays");
     await p.click(".ai-button");
     assert.equal(await exists(".ai-toast:not([data-leaving])"), false, "opening the input again clears the toast");
-    // its copy leaves (ai.css, 120 ms)
+    // its copy, if any, is gone (none when the centred input takes the toast's place)
     await waitFor(async () => !(await exists(".ai-toast")), 1000, "the toast's copy gone");
     await p.keyboard.press("Escape");
   });
@@ -1576,8 +1634,9 @@ test("AI requests", async (t) => {
     await p.click(".ai-button");
     await p.click(".ai-button");
     await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the cleared toast's copy gone");
     ok(await h.call("ai_result", { status: "done", message: "late" }));
-    await wait(200);
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.equal(await exists(".ai-toast"), false);
   });
 
@@ -2562,6 +2621,29 @@ test("AI draft and lock", async (t) => {
       "the first result ends the request; the second is ignored");
   });
 
+  await t.test("a note switch during a request: the veil and placeholder don't dissolve over the new drawing",
+    async () => {
+    // The same drawing loaded again: same ids, same view, so only the switch itself can tell.
+    const one = JSON.stringify({ type: "excalidraw", version: 2, source: "test", appState: {}, files: {},
+      elements: [{ ...box("same", 0, 0), angle: 0, strokeColor: "#1e1e1e", strokeWidth: 2, strokeStyle: "solid",
+        roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1,
+        versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false }] });
+    ok(await h.call("load_scene_json", { json: one }));
+    await select(640, 367);
+    await ask("switched during the request");
+    assert.equal(await exists(".ai-placeholder"), true);
+    ok(await h.call("load_scene_json", { json: one }));
+    await p.evaluate(() => {
+      window.leavingCopies = 0;
+      new MutationObserver(() => {
+        window.leavingCopies += document.querySelectorAll(".ai-placeholder[data-leaving], .ai-locked[data-leaving]").length;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await answer({ error: "cancelled" });
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal(await p.evaluate(() => window.leavingCopies), 0);
+  });
+
   await t.test("offline and no page errors", () => {
     assert.deepEqual(h.external, []);
     assert.deepEqual(h.errors, []);
@@ -2937,8 +3019,11 @@ test("Settings and Setup check panels", async (t) => {
     await openSettings();
     assert.deepEqual(await texts(".settings-label > :first-child"), ["Theme", "Status", "API base URL", "API key", "Model"]);
     assert.deepEqual(await texts(".settings-hint"), ["AI features are off until Claude Code is installed and signed in."]);
+    const entered = () => p.evaluate(() => document.querySelector(".panel-overlay").dataset.enter);
+    assert.equal(await entered(), "open", "Settings opened over the page: the scrim fades in, the panel settles");
     await p.click('.panel button:text-is("Open Setup")');
     await waitFor(async () => (await panel()) === "setup", 3000, "Setup");
+    assert.equal(await entered(), "swap", "swapped for Settings: the panel only fades in");
     await close();
     assert.equal(await p.evaluate(() => document.activeElement.classList.contains("titlebar-settings")), true,
       "focus goes back to what opened the first panel");
