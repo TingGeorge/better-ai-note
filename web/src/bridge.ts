@@ -1783,6 +1783,10 @@ function viewCommand(api: Api, p: Params) {
         case "toggleLibrary":
             if (!isPanelOpen()) api.toggleSidebar({ name: "default", tab: "library" });
             break;
+        // View > Show / Hide Sidebar (⌃⌘S): the title bar's own toggle (shell.tsx)
+        case "toggleSidebar":
+            document.querySelector<HTMLButtonElement>(".titlebar-sidebar-toggle")?.click();
+            break;
         default:
             throw new Error(`unknown view action "${p.action}"`);
     }

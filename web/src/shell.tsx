@@ -115,6 +115,11 @@ function readShellState(raw: unknown): ShellState {
 export function useSidebarOpen(): [boolean, () => void] {
     const [open, setOpen] = useState(readSidebarOpen);
 
+    // The View menu's Show / Hide Sidebar follows it
+    useEffect(() => {
+        postNative({ type: "sidebar", open });
+    }, [open]);
+
     const toggle = () => {
         const next = !open;
         setOpen(next);
