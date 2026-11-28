@@ -59,6 +59,12 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 
+    /// The user script that hands the page its session before it runs (CanvasController.loadPage):
+    /// JSON is a JavaScript expression, so the session body goes in as it is.
+    static func startupScript(session: Data) -> String {
+        "window.__invicSession = \(String(decoding: session, as: UTF8.self));"
+    }
+
     static func mimeType(for ext: String) -> String {
         switch ext.lowercased() {
         case "html": return "text/html; charset=utf-8"

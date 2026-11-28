@@ -113,7 +113,9 @@ export function App({ session }: { session: Session }) {
   // Home covers the canvas. When a note opens, the canvas takes the keyboard (shortcuts work
   // without a click first); when it closes, Home does (Tab then reaches its actions; no focus ring
   // on a card, which Figma's Home does not show).
-  const atHome = !shell.note;
+  // Launched by opening a note, its canvas (title, folder) shows while it loads, never Home first.
+  const shownNote = shell.note ?? shell.opening;
+  const atHome = !shownNote;
   // The sidebar lists the notes beside an open note; at Home the recent notes are on Home itself,
   // and the toggle looks closed as in Figma Home 1–2 (it still changes the remembered choice).
   const showSidebar = sidebarOpen && !atHome;
@@ -206,13 +208,13 @@ export function App({ session }: { session: Session }) {
   return (
     <div className={`shell${sidebarOpen ? " with-sidebar" : ""}`}>
       <TitleBar
-        title={shell.note?.name ?? "Invic"}
+        title={shownNote?.name ?? "Invic"}
         edited={!atHome && dirty}
         sidebarActive={showSidebar}
         onToggleSidebar={toggleSidebar}
       />
       <div className="shell-main">
-        {shell.note && showSidebar && <Sidebar recentNotes={shell.recentNotes} openPath={shell.note.path} />}
+        {shownNote && showSidebar && <Sidebar recentNotes={shell.recentNotes} openPath={shownNote.path} />}
         {/* Under Home the canvas keeps the width it will have beside the sidebar (see shell.css). */}
         {atHome && sidebarOpen && <div className="shell-sidebar-room" />}
         <div className="shell-content">
@@ -286,7 +288,7 @@ export function App({ session }: { session: Session }) {
         </div>
         {atHome && <Home recentNotes={shell.recentNotes} />}
       </div>
-      <StatusBar location={shell.note?.location ?? null} claudeCode={shell.claudeCode} />
+      <StatusBar location={shownNote?.location ?? null} claudeCode={shell.claudeCode} />
       <Panels api={api} shell={shell} />
     </div>
   );

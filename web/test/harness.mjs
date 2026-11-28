@@ -22,11 +22,18 @@ export const NOTE_OPEN = {
   claudeCode: { state: "found", path: "/Users/me/.local/bin/claude" },
 };
 
-/** `locale`: the browser's locale (Chromium's default when absent), e.g. for 12- or 24-hour times. */
-export async function startHarness({ session = null, init, locale } = {}) {
+/**
+ * `locale`: the browser's locale (Chromium's default when absent), e.g. for 12- or 24-hour times.
+ * `inject`: the session is set as window.__invicSession before the page runs, as the app does
+ * (otherwise the page fetches it). `shellOnly`: the page's script is never loaded, so only
+ * index.html's startup shell shows (no "ready" to wait for). `requests`: the paths the page asked for.
+ */
+export async function startHarness({ session = null, init, locale, inject = false, shellOnly = false } = {}) {
   const served = { shellState: NOTE_OPEN, ...session };
+  const requests = [];
   const server = createServer(async (req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    requests.push(path);
     if (path === "/__native__/session") {
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify(served));
@@ -51,6 +58,7 @@ export async function startHarness({ session = null, init, locale } = {}) {
   const external = [];
   await page.route("**/*", (route) => {
     const url = route.request().url();
+    if (shellOnly && url.endsWith(".js")) return route.abort();
     if (url.startsWith(origin) || url.startsWith("data:") || url.startsWith("blob:")) return route.continue();
     external.push(url);
     return route.abort();
@@ -62,9 +70,10 @@ export async function startHarness({ session = null, init, locale } = {}) {
   await page.addInitScript(() => {
     window.webkit = { messageHandlers: { native: { postMessage: (m) => window.__recordNative(m) } } };
   });
+  if (inject) await page.addInitScript((s) => (window.__invicSession = s), served);
   if (init) await page.addInitScript(init);
   await page.goto(`${origin}/index.html`);
-  await waitFor(() => messages.some((m) => m.type === "ready"), 20000, "page never posted ready");
+  if (!shellOnly) await waitFor(() => messages.some((m) => m.type === "ready"), 20000, "page never posted ready");
 
   async function call(method, params = {}) {
     const raw = await page.evaluate(
@@ -77,7 +86,7 @@ export async function startHarness({ session = null, init, locale } = {}) {
     await browser.close();
     server.close();
   }
-  return { page, call, messages, external, errors, origin, close };
+  return { page, call, messages, external, errors, origin, requests, close };
 }
 
 export async function waitFor(fn, ms = 5000, what = "condition") {

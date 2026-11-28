@@ -159,4 +159,24 @@ func noteJSON(_ folder: URL) -> [String: JSON] {
         "location": .string(location),
     ]
 }
+
+/// The note folder that opening `url` (Finder, `open`) opens as it is, by the rules above; nil
+/// when it asks a question first or fails. `names`: the files in the folder, or next to the
+/// drawing. Only for what the page shows while the note opens (`opening` in
+/// CanvasController.swift); the real open still checks everything again.
+func noteFolderOpened(by url: URL, isFolder: Bool, names: [String]) -> URL? {
+    if isFolder {
+        switch noteCanvas(in: url, fileNames: names) {
+        case .existing, .missing:
+            return url
+        case .notDownloaded, .notANote:
+            return nil
+        }
+    }
+
+    guard url.pathExtension.lowercased() == "excalidraw" else { return nil }
+    guard case .note(let folder) = noteFor(drawing: url, siblingNames: names) else { return nil }
+
+    return folder
+}
 #endif

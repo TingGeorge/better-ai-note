@@ -22,7 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let canvas = CanvasController(store: store, server: server)
+        // Launched by opening a note (Finder, `open`): the page starts on that note's canvas, so
+        // Home never shows first. A later launch into the last open note would pass it here too.
+        let canvas = CanvasController(store: store, server: server, opening: pendingURL.flatMap(noteFolderToOpen))
         canvas.onNewNote = { [weak self] in self?.createNote() }
         canvas.onOpenNote = { [weak self] in self?.chooseNote() }
         canvas.onOpenRecentNote = { [weak self] folder in
@@ -47,10 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         server.onStateChange = { [weak self] in self?.canvas?.pushShellState() }
         server.start()
 
-        // Home first; launched by opening a note (Finder, `open`), that note replaces it
         canvas.show()
         if let pendingURL { openNote(pendingURL) }
         pendingURL = nil
+        // No note is being opened after all (not a note, gone, or a question to answer first): Home
+        if !canvas.isSwitching { canvas.endOpening() }
 
         // `kill` / `killall Invic`: keep unsaved changes as a recovery copy and exit without
         // questions. They come back the next time the note is opened.
@@ -59,6 +62,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         source.setEventHandler { [weak self] in self?.terminateForSignal() }
         source.resume()
         sigterm = source
+    }
+
+    /// The note folder opening `url` will open without a question (noteFolderOpened), nil otherwise.
+    private func noteFolderToOpen(_ url: URL) -> URL? {
+        let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        let folder = isFolder ? url : url.deletingLastPathComponent()
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
+
+        return noteFolderOpened(by: url, isFolder: isFolder, names: names)
     }
 
     private func terminateForSignal() {

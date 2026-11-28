@@ -2,7 +2,10 @@
 //
 // Page -> Swift: window.webkit.messageHandlers.native.postMessage(msg)
 // Swift -> page: webView.callAsyncJavaScript("window.excalidrawBridge.handle(m, p)")
-// Startup data:  GET __native__/session (served by the app's URL scheme handler)
+// Startup data:  window.__invicSession, set by the app before the page runs (a WKUserScript at
+//                document start: no round trip, and index.html's startup shell can read it before
+//                the first paint); without it, GET __native__/session (the same body, served by the
+//                app's URL scheme handler).
 
 export type NativeMessage =
   | { type: "ready" }
@@ -109,6 +112,8 @@ declare global {
       handle: (method: string, params: string) => Promise<string>;
     };
     EXCALIDRAW_ASSET_PATH?: string | string[];
+    /** The session, set by the app at document start (see the top of this file). */
+    __invicSession?: unknown;
   }
 }
 
@@ -118,6 +123,11 @@ export function postNative(msg: NativeMessage) {
 
 export async function loadSession(): Promise<Session> {
   const empty: Session = { scene: null, theme: null, dirty: false, library: null };
+  const injected = window.__invicSession;
+  if (typeof injected === "object" && injected !== null) {
+    return { ...empty, ...injected };
+  }
+
   try {
     const res = await fetch(new URL("__native__/session", location.href), {
       cache: "no-store",

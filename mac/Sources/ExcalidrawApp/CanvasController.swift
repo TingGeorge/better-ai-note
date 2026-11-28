@@ -10,11 +10,18 @@
 //     the page reloads), after a note opens, closes or is saved, when the recent notes change,
 //     when a look for Claude Code starts and when its check ends, when the speech-to-text key has
 //     been read at launch, and after every "settings" message. The same object is in the session
-//     (GET __native__/session) as `shellState`, so the first render is already right.
+//     as `shellState`, so the first render is already right. The session is set as
+//     window.__invicSession before the page runs (loadPage), and still served at
+//     GET __native__/session.
 //
 //     type ShellState = {
 //       note: Note | null;          // the open note, non-null only once its scene is loaded in
 //                                   // the page; null: no note open, show Home
+//       opening: Note | null;       // the note Invic was launched with (Finder, `open`), or the
+//                                   // one reopened after the page's process ended, while it is
+//                                   // opened: the page shows its canvas (title, location), not
+//                                   // Home. null once it opened or failed (then Home, with the
+//                                   // error); it is a likely folder, before it is checked
 //       recentNotes: RecentNote[];  // last edited first (opening a note that has a
 //                                   // drawing does not move it; a folder without one falls
 //                                   // back to its opened time); the open note is missing if its folder was deleted meanwhile
@@ -324,7 +331,10 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// The page's title bar (Figma "App / Title bar"), centred on the traffic lights.
     static let titlebarHeight: CGFloat = 40
 
-    init(store: Store, server: ServerProcess) {
+    /// `opening`: the note folder Invic was launched with (Finder, `open`), so the page's first
+    /// screen is that note's canvas, not Home (`opening` in ShellState); nil for Home.
+    init(store: Store, server: ServerProcess, opening: URL? = nil) {
+        openingNote = opening
         self.store = store
         self.server = server
         voiceInput = VoiceInput(server: server)
@@ -376,7 +386,37 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         window.isRestorable = false
         positionTrafficLights()
         updateTitle()
+        loadPage()
+    }
+
+    /// The note the page shows instead of Home while it is opened (`opening` in ShellState).
+    private var openingNote: URL?
+
+    /// Loads the page with its session already in it (window.__invicSession, set before any of
+    /// the page runs), so the startup shell in index.html and the first render need no fetch.
+    private func loadPage() {
+        let scripts = webView.configuration.userContentController
+        // Each load gets the session as it is now (user scripts stay for every later load)
+        scripts.removeAllUserScripts()
+        // ponytail: the library goes in too and is parsed before the first paint; a library of many
+        // MB would delay it. Upgrade: inject the session without it and let the page load it apart
+        let session = store.sessionJSON(shellState: shellState())
+        // Main frame only: the session holds the user's folder paths, and websites embedded in a
+        // drawing run in frames of the page
+        let script = WKUserScript(
+            source: SchemeHandler.startupScript(session: session), injectionTime: .atDocumentStart,
+            forMainFrameOnly: true)
+        scripts.addUserScript(script)
         webView.load(URLRequest(url: SchemeHandler.startURL))
+    }
+
+    /// The note being opened has opened or failed: the page shows the real state (Home after a
+    /// failure). Nothing to do when none was being opened.
+    func endOpening() {
+        guard openingNote != nil else { return }
+
+        openingNote = nil
+        pushShellState()
     }
 
     func show() {
@@ -563,6 +603,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         case "ready":
             // A page that loads anew knows of no recording
             voiceInput.discard()
+            // The session handed to this load is used up: a reload the shell did not start (the
+            // page's own reload) fetches a fresh one instead of reading this one again
+            webView.configuration.userContentController.removeAllUserScripts()
             ready = true
             // The state as it is first, then the queued calls (a drawing being opened): the page
             // never hears of a note before its scene is loaded
@@ -756,6 +799,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
         return [
             "note": noteFolder.map { .object(noteJSON($0)) } ?? .null,
+            "opening": openingNote.map { .object(noteJSON($0)) } ?? .null,
             "recentNotes": .array(recent),
             "claudeCode": claudeCode,
             "settings": [
@@ -853,6 +897,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         isSwitching = true
         let finish = { (error: BridgeError?) in
             self.isSwitching = false
+            // Opened (its scene is in) or not: the page stops showing `opening`
+            self.endOpening()
             completion(error)
         }
         confirmClosing { ok in
@@ -1252,12 +1298,14 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         if let file {
             if dirty { store.keepForRecovery(file) }
             noteToReopen = file
+            // The reloaded page shows this note's canvas until it is back, not Home
+            openingNote = file.deletingLastPathComponent()
             self.file = nil
             dirty = false
             updateTitle()
         }
 
-        webView.load(URLRequest(url: SchemeHandler.startURL))
+        loadPage()
     }
 
     /// The note that was open when the page's process ended.
@@ -1266,13 +1314,15 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     private func reopenAfterReload() {
         guard let note = noteToReopen else { return }
 
-        // Another note being opened by now wins; this one's recovery copy waits for its next open
+        // Another note being opened by now wins (its end ends `opening`); this one's recovery copy
+        // waits for its next open
         noteToReopen = nil
         guard !isSwitching else { return }
 
         isSwitching = true
         replaceNote(with: note) { error in
             self.isSwitching = false
+            self.endOpening()
             if let error { self.showError(error) }
         }
     }
