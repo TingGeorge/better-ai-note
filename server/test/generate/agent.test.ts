@@ -8,7 +8,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { CANVAS_TOOL_NAMES } from "../../src/canvas/index.ts";
-import { lastReportedClaudeCodeVersion } from "../../src/claude-code.ts";
+import { lastReportedClaudeCodeVersion, noteClaudeCodeVersion } from "../../src/claude-code.ts";
 import { type AgentInput, runAgent } from "../../src/generate/agent.ts";
 
 // What the fake Claude Code does, in order, once the user message has arrived
@@ -652,6 +652,15 @@ test("notes_the_claude_code_version_from_the_initialize_answer_without_an_init_m
     await runAgent(agentInput(), fake.runQuery);
 
     expect(lastReportedClaudeCodeVersion()).toBe("9.0.1-initialize");
+});
+
+test("a_run_that_reports_no_claude_code_version_keeps_the_previous_one", async () => {
+    noteClaudeCodeVersion("9.0.2-earlier-run");
+    const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
+
+    await runAgent(agentInput(), fake.runQuery);
+
+    expect(lastReportedClaudeCodeVersion()).toBe("9.0.2-earlier-run");
 });
 
 test("reports_claude_code_unavailable_when_claude_code_does_not_start", async () => {

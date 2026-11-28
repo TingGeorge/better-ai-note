@@ -3,6 +3,7 @@ import { appendFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
+import { noteClaudeCodeVersion } from "../../src/claude-code.ts";
 import { compactAfterRound, openMemory } from "../../src/memory/index.ts";
 
 const SESSION = "2962d32b-1e70-4c87-aa63-9ce9196e65cf";
@@ -95,6 +96,24 @@ test("leaves_the_file_byte_identical_and_logs_when_the_summarizer_fails", async 
             outcome: "compaction_failed",
             roundsBefore: 15,
             message: "Haiku is down",
+        }),
+    ]);
+});
+
+test("the_compaction_log_line_names_the_version_the_summarizer_reported", async () => {
+    noteClaudeCodeVersion("9.3.0-earlier-run");
+    const folder = await noteWith(rounds(1, 15));
+    async function reportingSummarizer(): Promise<string> {
+        noteClaudeCodeVersion("9.3.1-summarizer");
+        return SUMMARY;
+    }
+
+    await compactAfterRound(await open(folder), reportingSummarizer);
+
+    expect(await readLog()).toEqual([
+        expect.objectContaining({
+            outcome: "compacted",
+            claudeCodeVersion: "9.3.1-summarizer",
         }),
     ]);
 });

@@ -287,6 +287,34 @@ test("the_log_line_names_the_claude_code_version_the_run_reported", async () => 
     expect(line?.claudeCodeVersion).toBe("9.1.0-generate");
 });
 
+test("a_bad_request_line_names_the_last_reported_claude_code_version", async () => {
+    noteClaudeCodeVersion("9.4.0-before-bad-request");
+    const fake = fakeAgent(agentResult());
+
+    await generate(postGenerate(body({ model: undefined })), fake.run);
+
+    const [line] = await readLogLines();
+    expect(line).toMatchObject({
+        outcome: "bad_request",
+        claudeCodeVersion: "9.4.0-before-bad-request",
+    });
+});
+
+test("a_busy_line_names_the_last_reported_claude_code_version", async () => {
+    noteClaudeCodeVersion("9.4.1-before-busy");
+    const firstMayEnd = Promise.withResolvers<void>();
+    const slow = fakeAgent(agentResult(), firstMayEnd.promise);
+
+    const first = generate(postGenerate(validBody()), slow.run);
+    await slow.started;
+    await generate(postGenerate(validBody()), fakeAgent(agentResult()).run);
+    firstMayEnd.resolve();
+    await first;
+
+    const busyLine = (await readLogLines()).find((line) => line.outcome === "busy");
+    expect(busyLine?.claudeCodeVersion).toBe("9.4.1-before-busy");
+});
+
 test("still_answers_when_the_log_line_cannot_be_written", async () => {
     delete Bun.env.LOG_DIR;
     const stderr = spyOn(console, "error").mockImplementation(() => {});

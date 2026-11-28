@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { noteClaudeCodeVersion } from "../../src/claude-code.ts";
 import { transcribe } from "../../src/transcribe/index.ts";
 
 type ReceivedUpload = {
@@ -119,6 +120,16 @@ test("logs_one_line_with_the_words_but_never_the_audio_or_the_key", async () => 
     const logText = JSON.stringify(line);
     expect(logText).not.toContain(AUDIO_BYTES);
     expect(logText).not.toContain(API_KEY);
+});
+
+// A recording runs no Claude Code, so its line names the last version a run reported
+test("the_log_line_names_the_last_reported_claude_code_version", async () => {
+    noteClaudeCodeVersion("9.5.0-before-recording");
+
+    await transcribe(postAudio(audioForm()));
+
+    const [line] = await readLogLines();
+    expect(line).toMatchObject({ claudeCodeVersion: "9.5.0-before-recording" });
 });
 
 test.each(["STT_BASE_URL", "STT_API_KEY", "STT_MODEL"] as const)(
