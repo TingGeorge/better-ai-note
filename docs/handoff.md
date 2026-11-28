@@ -1,6 +1,6 @@
 # 交接筆記
 
-更新：2026-11-29（AI 失敗的原因代碼）。給接手的人（或壓縮後的 Claude）看：現在做到哪、還沒驗證什麼、要使用者決定什麼、設計文件裡沒有的東西。
+更新：2026-11-28（第 1–8 部分寫完之後）；2026-11-29 加了 AI 失敗的原因代碼。給接手的人（或壓縮後的 Claude）看：現在做到哪、還沒驗證什麼、要使用者決定什麼、設計文件裡沒有的東西。
 
 設計在這幾份，這份筆記不重複細節：
 
@@ -46,10 +46,10 @@
 
 截圖失敗是網頁自己的（Couldn’t take a picture of the canvas.），不經過伺服器。Try Again 出現的地方和以前一樣（只有步數上限、用量上限、unexpected_tools、bad_request 沒有）。
 
-- **Claude Code 實際回報什麼**（讀 SDK 0.3.332 附的 `claude` 執行檔 2.1.332，沒有真的打到 API）：重試完的 assistant 訊息 `error`，529 是 `server_error`（文字「Repeated 529 Overloaded errors…」），5xx、斷線、逾時也都是 `server_error`；結果是 `subtype: "success"`、`is_error: true`，`api_error_status` 是 HTTP 碼（529、5xx；沒有 HTTP 回應時是 `null`）。`"overloaded"` 只出現在重試時的 `system/api_retry` 訊息。所以伺服器看 `api_error_status`，也接受 assistant 的 `overloaded`（以防之後的版本改）。都是結構化的欄位，沒有比對文字。
+- **Claude Code 實際回報什麼**（讀 SDK 0.3.332 附的 `claude` 執行檔 2.1.332，沒有真的打到 API）：重試完的 assistant 訊息 `error`，529 是 `server_error`（文字「Repeated 529 Overloaded errors…」），5xx、斷線、逾時也都是 `server_error`；結果是 `subtype: "success"`、`is_error: true`，`api_error_status` 是 HTTP 碼（529、5xx；沒有 HTTP 回應時是 `null`）。529 那個：重試完丟出的錯誤包著原本的 529 回應（`cause`），轉成訊息時拿它的 status，所以也是 529（讀程式確認的）。`"overloaded"` 只出現在重試時的 `system/api_retry` 訊息。所以伺服器看 `api_error_status`，也接受 assistant 的 `overloaded`（以防之後的版本改）。都是結構化的欄位，沒有比對文字。
 - **行為改了（要使用者確認）**：每個 429 的 assistant `error` 都是 `rate_limit`，包括「Server is temporarily limiting requests (not your usage limit)」這種一下子就好的。以前 `rate_limit` 一律算 `usage_limit`（沒有 Try Again），現在要有 `rate_limit_event` 的 `rejected`（或 `billing_error`）才算用量上限；只有 `rate_limit` 的算 `agent_failed` + `overloaded`。**沒驗證**：真的用完額度時如果沒有 `rejected` 事件，會顯示「busy, try again」。只在這一個 commit（`94e2c55`），要退回就 revert 它。這也和 `backend-architecture.html` 錯誤種類表的 `usage_limit` 那一列不同。
 - 程式：`server/src/generate/types.ts`（`FailureReason`、`Ending`：型別上 agent_failed 一定要有 reason）、`agent.ts`（`apiFailureReason`、`errorKind`）、`index.ts`、`respond.ts`、`log.ts`；`mac/Sources/ExcalidrawApp/AIRequest.swift`（`requestFailed`、`answerForPage`；伺服器的 body 照原樣轉，reason 不動）；`web/src/ai.tsx` 的 `AGENT_FAILED_REASONS`、`toastFor`，`web/src/native.ts` 的說明和 `AiResult`。
-- 測試（拿掉對應的改動都會失敗，有跑過）：`server/test/generate/agent.test.ts`（每個 reason，529 照真的形狀：`api_retry` → assistant `server_error` → 結果帶 `api_error_status`；429 有沒有 `rejected` 的兩種）、`index.test.ts`（回應和 log 都有 reason）、`log.test.ts`（欄位順序）、`mac/Tests/ExcalidrawAppTests/AIRequestTests.swift`（`URLError` → timeout／unreachable、看不懂的回應 → server_error；「伺服器的 reason 照原樣轉」那個測的是本來就有的行為）、`web.test.mjs` 的「agent_failed shows the text for its reason」（每個 reason 的字和有沒有 Try Again）。
+- 測試（拿掉對應的改動都會失敗，有跑過）：`server/test/generate/agent.test.ts`（每個 reason，529 照真的形狀：`api_retry` → assistant `server_error` → 結果帶 `api_error_status`；429 有沒有 `rejected` 的兩種）、`index.test.ts`（回應和 log 都有 reason）、`log.test.ts`（欄位順序）、`mac/Tests/ExcalidrawAppTests/AIRequestTests.swift`（`URLError` → timeout／unreachable、看不懂的回應 → server_error；「伺服器的 reason 照原樣轉」那個測的是本來就有的行為）、`web.test.mjs` 的「agent_failed shows the text for its reason」（每個 reason 的字和有沒有 Try Again）。截圖失敗的字沒有測試（以前也沒有）。
 
 ## 自動存檔：做好了（2026-11-28，使用者決定拿掉「要不要儲存」）
 
