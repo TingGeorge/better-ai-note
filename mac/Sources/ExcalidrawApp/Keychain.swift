@@ -65,7 +65,7 @@ private func saveSTTAPIKey(_ key: String?) -> BridgeError? {
             return nil
         }
 
-        if status == errSecUserCanceled {
+        if userRefused(status) {
             return BridgeError(
                 "Invic was not allowed to delete the old key from the Keychain, so it stays, and so does the old "
                     + "base URL.")
@@ -97,9 +97,7 @@ private func saveSTTAPIKey(_ key: String?) -> BridgeError? {
 }
 
 private func keyNotSaved(_ status: OSStatus) -> BridgeError {
-    // Deny (or closing the dialog) when the Keychain asked whether Invic may change its item: the
-    // user's own choice, nothing broke
-    if status == errSecUserCanceled {
+    if userRefused(status) {
         return BridgeError(
             "Invic was not allowed to change the key in the Keychain, so the saved one stays as it was. To "
                 + "change it, type the key again and choose Allow.")
@@ -107,6 +105,14 @@ private func keyNotSaved(_ status: OSStatus) -> BridgeError {
     return BridgeError(
         "The Keychain would not save the new key (\(keychainMessage(status))); the saved one stays as it was. Type "
             + "the key again to try once more.")
+}
+
+/// Deny (or closing the dialog) when the Keychain asked whether Invic may use its item: the user's
+/// own choice, nothing broke. Deny on that question is reported as errSecAuthFailed.
+// ponytail: errSecAuthFailed also means a wrong Keychain password typed in that dialog; both read
+// as "not allowed", which is true either way
+private func userRefused(_ status: OSStatus) -> Bool {
+    status == errSecUserCanceled || status == errSecAuthFailed
 }
 
 /// The Keychain's own words for `status` ("The specified item could not be found in the
