@@ -867,6 +867,7 @@ Authorization: Bearer &lt;token&gt;
       <tr><td>內建工具 <code>tools</code></td><td><code>[]</code>（全部關掉）</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>使用者的設定 <code>settingSources</code></td><td><code>[]</code>（不載入）</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td><code>settings.autoMemoryEnabled</code></td><td><code>false</code>。為什麼：只靠 <code>settingSources: []</code>，使用者自己的 auto-memory 還是會被讀進提示（2026-11-28 用真的模型看到的，<code>cwd</code> 在 repo 裡時）</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>settings.autoCompactWindow</code></td><td><code>300000</code>（常數 <code>AUTO_COMPACT_WINDOW</code>）。為什麼：使用者決定約 30 萬就壓縮，不等到 100 萬；這也是兩次壓縮之間 <code>memory.jsonl</code> 和每次請求重送內容的上限。實際在 267,000 開始壓縮（固定留 33,000，<a href="#sec-memory">第 4 節</a>）</td><td><span class="tag t-ok">已定</span> 三個模型都量過門檻；在 267,000 真的壓縮 <span class="tag t-unv">未驗證</span></td></tr>
       <tr><td>MCP</td><td>只有畫布那一個，在伺服器裡面（<code>createSdkMcpServer</code>，<code>type: "sdk"</code>），每次請求新建一個；<code>mcpServersDelivery: "initialize"</code>（不加會有 deprecation 警告）</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td><code>strictMcpConfig</code></td><td><code>true</code>。為什麼：不加的話 Claude Code 會連上使用者的 claude.ai 連接器（使用者的 Mac 上 131 個工具），<code>settingSources: []</code> 擋不住</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>允許的工具</td><td><code>allowedTools</code> 是六個 <code>mcp__canvas__*</code>：<code>get_scene</code>、<code>render_image</code>、<code>add_elements</code>、<code>update_elements</code>、<code>delete_elements</code>、<code>add_mermaid</code>；<code>permissionMode: "dontAsk"</code>，其他一律拒絕</td><td><span class="tag t-ok">已定</span></td></tr>
@@ -945,7 +946,8 @@ Authorization: Bearer &lt;token&gt;
   </div>
 
   <div class="rows">
-    <div class="row"><b>壓縮</b><span>太長時 SDK 會自動把舊的部分整理成摘要，我們不寫壓縮。<span class="tag t-ok">已定</span> <span class="tag t-unv">未驗證</span> 實驗裡自動壓縮一次都沒觸發過（調低門檻也沒有），只用 <code>/compact</code> 手動壓縮試過。</span></div>
+    <div class="row"><b>壓縮</b><span>太長時 SDK 會自動把舊的部分整理成摘要，我們不寫壓縮。<span class="tag t-ok">已定</span> 使用者 2026-11-28 決定：大約 30 萬 token 時壓縮（<code>settings.autoCompactWindow</code> = 300000）。Haiku、Sonnet、Opus 都回報 100 萬的上下文；不設的話要到 967,000 才壓縮。Claude Code 在上限底下固定留 33,000 的空間，所以設 300000 實際是到 <b>267,000</b> 開始壓縮（三個模型都一樣）。小於 100000 的值會被忽略，回到 100 萬。</span></div>
+    <div class="row"><b>自動壓縮試過了</b><span><span class="tag t-ok">已定</span> 實驗（<a href="experiments/auto-compaction.ts"><code>experiments/auto-compaction.ts</code></a>，Haiku，視窗設最小的 100000、門檻 67,000，走真的 <code>runAgent</code> 和 <code>memory.ts</code>）：對話到 67,679 token 時 SDK 自己壓縮，請求照樣成功。壓縮點的格式和手動的一樣，只差一點：壓縮點和摘要中間多了兩筆附件（帳號資訊、日期），舊版 <code>memory.ts</code> 因此沒裁；已改成只看「摘要在壓縮點後面」。之後打開記憶，檔案從 191,834 裁到 38,474 bytes；裁過和沒裁的送出一樣的 8,667 token。裁完接續兩次，都記得一開始放的三件事，快取命中 7,775／8,667 和 8,640／8,750。</span></div>
     <div class="row" id="row-onefile"><b>只用一個檔</b><span><span class="tag t-ok">已定</span> 一個 <code>memory.jsonl</code> 就夠：要接續的對話編號直接從檔案裡最後一筆有 <code>sessionId</code> 的讀出來，不用第二個檔。</span></div>
     <div class="row" id="row-newnote"><b>新筆記</b><span><span class="tag t-ok">已定</span> 按 New note 時先用系統的存檔視窗選名字和位置、建好資料夾。否則第一次叫 AI 時記憶沒地方放。</span></div>
     <div class="row"><b>記憶和 ⌘S</b><span><span class="tag t-ok">已定</span> 記憶在請求當下就寫，不等 ⌘S。結果是：使用者沒存檔就關掉，記憶裡會有畫布檔裡沒有的事。先接受。</span></div>
@@ -956,7 +958,7 @@ Authorization: Bearer &lt;token&gt;
     <div class="row"><b>檔案大小</b><span>記憶檔只放 AI 下次會讀到的內容，不是流水紀錄；不另外設保留期限。實驗：兩次請求、每次一張 94 KB 的 PNG，檔案 275 KB，其中 252 KB 是兩張截圖（各存一次）。之前量到的 490 KB 大部分是 claude.ai 連接器的工具定義，不是圖片。現在 <code>strictMcpConfig</code> 不讓連接器連上，照理不會再有（沒有重新量）。</span></div>
     <div class="row"><b>帳號資訊</b><span>Claude Code 會把帳號 email 和一些 id 寫進紀錄，所以 <code>memory.jsonl</code> 裡有。筆記資料夾分享給別人時要知道。（要使用者決定，見 handoff。）</span></div>
     <div class="row"><b>另一份副本</b><span>每次請求也會在 <code>~/.claude/projects/</code> 底下留一份副本，接受。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>壓縮之後</b><span>短對話手動壓縮後還記得實驗放進去的事實。很長的真實對話壓縮後記得多少：<span class="tag t-unv">未驗證</span></span></div>
+    <div class="row"><b>壓縮之後</b><span>手動和自動壓縮後都還記得實驗放進去的事實（自動那次是 6 萬多 token 的對話）。真的在 267,000 壓縮、很長的真實對話壓縮後記得多少：<span class="tag t-unv">未驗證</span></span></div>
   </div>
 
   <!-- 5. Voice -->
@@ -1244,6 +1246,7 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
     <li>伺服器裡的畫布工具在真的 Invic 上畫圖、讀回、回傳圖片（<code>mcp-in-server.ts</code>）。</li>
     <li>用真的模型跑 <code>/generate</code>，找出並修好三個問題：閒置逾時、連接器和 auto-memory、token 被繼承。</li>
     <li>記憶：一個檔、在壓縮點裁掉後還能接續、快取還在（<code>memory-compaction.ts</code>，Haiku，手動 <code>/compact</code>）。</li>
+    <li>自動壓縮：視窗設 100000 時在 67,679 token 自己壓縮，裁檔、接續兩次、記得事實、快取命中（<code>auto-compaction.ts</code>，Haiku）。三個模型的視窗和門檻用 <code>getContextUsage()</code> 量過。</li>
     <li>草稿：做法照 <code>draft-apply.mjs</code> 的實驗定的（headless Chromium 裡的真網頁，沒有模型；實驗印出的結果沒有記在文件裡）。</li>
   </ul>
 
@@ -1260,7 +1263,8 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
   <ul class="assume">
     <li>真的模型上，取消後 Agent 和畫布工具真的停下。</li>
     <li>訂閱額度用完實際回什麼；真的沒登入時回什麼。</li>
-    <li>自動壓縮（實驗裡沒觸發過）；很長的對話壓縮後 AI 還記得多少。</li>
+    <li>在真的設定（300000，門檻 267,000）下壓縮；Sonnet、Opus 上的自動壓縮；有畫布工具和截圖的請求中壓縮；已裁過的檔再自動壓縮一次；很長的真實對話壓縮後 AI 還記得多少；SDK 的背景預先摘要（<code>precomputeCompactionEnabled</code>）有沒有影響。</li>
+    <li>請求被安全分類器擋掉後（被擋的那一輪會寫進 <code>memory.jsonl</code>），這份筆記還能不能繼續用。</li>
     <li>真的麥克風、權限視窗、真的 STT 服務、真的鑰匙圈。</li>
     <li>第 6、7、8 部分之後 App 沒有重新 build，整條路（網頁 → 外殼 → 伺服器 → 草稿 → 畫布）沒在真的 App 裡跑過；真的在畫布上選取後再叫 AI 也還沒。</li>
     <li>包進 App 的那一份編好的伺服器真的叫模型；App 被 <code>kill -9</code> 時伺服器跟著結束。</li>

@@ -74,7 +74,7 @@ test("passes_only_the_canvas_tools_and_every_option_explicitly", async () => {
     pathToClaudeCodeExecutable: "/fake/claude",
     cwd: process.cwd(),
     settingSources: [],
-    settings: { autoMemoryEnabled: false },
+    settings: { autoMemoryEnabled: false, autoCompactWindow: 300_000 },
     systemPrompt: "the rules",
     model: "sonnet",
     maxTurns: 12,

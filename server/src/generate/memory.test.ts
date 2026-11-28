@@ -87,6 +87,43 @@ test("drops_everything_before_the_last_summary_except_kept_messages", async () =
   expect(await readMemory(folder)).toEqual(expected);
 });
 
+// Shaped like what Claude Code 2.1.332 wrote when it compacted by itself
+// (docs/experiments/auto-compaction.ts): the kept messages are the last reply and the new request,
+// and two attachments sit between the boundary and the summary
+test("drops_everything_before_an_automatic_summary_that_follows_attachments", async () => {
+  const folder = await newNoteFolder();
+  const old = message("u1", "user");
+  const keptReply = { ...message("a1", "assistant"), parentUuid: "u1" };
+  const keptRequest = { ...message("u2", "user"), parentUuid: "a1" };
+  const keptAttachment = { type: "attachment", uuid: "t2", parentUuid: "u2", sessionId: SESSION };
+  const kept = [keptReply, keptRequest, keptAttachment];
+  const boundary = {
+    type: "system",
+    subtype: "compact_boundary",
+    uuid: "b1",
+    parentUuid: null,
+    logicalParentUuid: "t2",
+    sessionId: SESSION,
+    compactMetadata: {
+      trigger: "auto",
+      preTokens: 67679,
+      postTokens: 2699,
+      cumulativeDroppedTokens: 64980,
+      preservedSegment: { headUuid: "a1", anchorUuid: "s1", tailUuid: "t2" },
+      preservedMessages: { anchorUuid: "s1", uuids: ["a1", "u2", "t2"], allUuids: ["a1", "u2", "t2"] },
+    },
+  };
+  const context = { type: "attachment", uuid: "c1", parentUuid: "b1", sessionId: SESSION };
+  const date = { type: "attachment", uuid: "d1", parentUuid: "c1", sessionId: SESSION };
+  const summary = compactSummary("s1", "d1");
+  const reply = { ...message("a2", "assistant"), parentUuid: "s1" };
+  await writeMemory(folder, [old, ...kept, boundary, context, date, summary, reply]);
+
+  await openMemory(folder);
+
+  expect(await readMemory(folder)).toEqual([...kept, boundary, context, date, summary, reply]);
+});
+
 test("keeps_the_file_when_the_summary_has_not_arrived", async () => {
   const folder = await newNoteFolder();
   const entries = [message("u1", "user"), compactBoundary("b1", [])];

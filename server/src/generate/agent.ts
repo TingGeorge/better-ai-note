@@ -55,6 +55,13 @@ const CANVAS_WAIT_MS = 10_000;
 const CANVAS_POLL_MS = 100;
 const INTERRUPT_WAIT_MS = 1_000;
 
+// The owner's choice (2026-11-28): compact a note's conversation at about 300K tokens instead of
+// near the models' 1M window. It bounds how much memory.jsonl holds between two compactions and
+// how much each request resends. Claude Code keeps a fixed 33K reserve below the window, so the
+// compaction starts at 267K. Values under 100000 are ignored (the window goes back to 1M). Measured
+// with getContextUsage() on haiku, sonnet and opus: docs/experiments/auto-compaction.ts
+const AUTO_COMPACT_WINDOW = 300_000;
+
 /**
  * Runs Claude Code once on this request with only the six canvas tools, continuing the note's
  * conversation from its memory file, and waits until it ends.
@@ -112,7 +119,10 @@ export async function runAgent(input: AgentInput, runQuery = query): Promise<Age
     settingSources: [],
     // settingSources: [] does not stop Claude Code from reading the user's own auto-memory for
     // the working directory into the prompt (seen 2026-11-28 with cwd inside a repo)
-    settings: { autoMemoryEnabled: false },
+    settings: {
+      autoMemoryEnabled: false,
+      autoCompactWindow: AUTO_COMPACT_WINDOW,
+    },
     systemPrompt: input.rules,
     model: input.model,
     maxTurns: MAX_TURNS,

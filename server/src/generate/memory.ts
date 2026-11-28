@@ -122,11 +122,11 @@ function parseEntries(text: string, path: string): SessionStoreEntry[] {
 }
 
 // What the SDK reads back on resume, so the file holds only that.
-// After a compaction the SDK starts at the last compact boundary: the summary right after it, the
+// After a compaction the SDK starts at the last compact boundary: the summary after it, the
 // later turns, and the older messages the boundary lists as kept. Nothing else before the boundary
 // is sent to the model again, so it leaves the file and the file stays bounded.
-// Measured in docs/experiments/memory-compaction.ts with Claude Code 2.1.332; any other shape is
-// kept whole.
+// Measured in docs/experiments/memory-compaction.ts (/compact) and auto-compaction.ts (automatic)
+// with Claude Code 2.1.332; any other shape is kept whole.
 function keptForResume(entries: SessionStoreEntry[], path: string): SessionStoreEntry[] {
   const hasConversation = entries.some((entry) => entry.uuid !== undefined);
   if (!hasConversation) {
@@ -140,15 +140,16 @@ function keptForResume(entries: SessionStoreEntry[], path: string): SessionStore
     return entries;
   }
 
-  const boundary = entries[boundaryIndex]!;
-  const hasSummary = entries.some(
-    (entry) => entry.isCompactSummary === true && entry.parentUuid === boundary.uuid,
-  );
+  // After /compact the summary's parent is the boundary; after an auto-compaction two attachments
+  // (session context, date) sit between them, so only the order is checked
+  const hasSummary = entries
+    .slice(boundaryIndex + 1)
+    .some((entry) => entry.isCompactSummary === true);
   if (!hasSummary) {
     return entries;
   }
 
-  const keptUuids = preservedUuids(boundary.compactMetadata);
+  const keptUuids = preservedUuids(entries[boundaryIndex]!.compactMetadata);
   if (keptUuids === undefined) {
     return entries;
   }
