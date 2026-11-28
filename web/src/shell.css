@@ -35,6 +35,13 @@
     --color-status-ok: #30d158;
 }
 
+/* While the theme switches (setPageTheme in bridge.ts), nothing fades from the old colours. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+    transition: none !important;
+}
+
 /* Every enter and exit animates only opacity, transform and filter, from @keyframes on mount.
    Reduce Motion keeps the fades: the !important transform and filter outrank the keyframes' own
    (an animation beats normal declarations, not important ones). Spinners keep turning (they are

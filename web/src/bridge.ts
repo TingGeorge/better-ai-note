@@ -1877,7 +1877,21 @@ export function noteThemeChange(theme: string) {
     it first, before React). */
 export function setPageTheme(theme: string) {
     themeState.applied = theme;
-    document.documentElement.dataset.theme = theme;
+    const root = document.documentElement;
+    if (root.dataset.theme === theme) {
+        return;
+    }
+
+    // All at once: a card fading its background would flash the old theme on the new page.
+    // Off until the frame after the switch (one requestAnimationFrame runs before that frame's
+    // styles are worked out, so the fades would still start).
+    root.dataset.themeSwitching = "";
+    root.dataset.theme = theme;
+    requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+            delete root.dataset.themeSwitching;
+        }),
+    );
 }
 
 export function watchSystemAppearance(api: Api) {

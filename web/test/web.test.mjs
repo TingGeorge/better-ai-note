@@ -2240,6 +2240,25 @@ test("dark mode", async (t) => {
         );
     });
 
+    await t.test("a theme switch at Home: no card fades from the old theme", async () => {
+        const h = await home("light");
+        t.after(() => h.close());
+
+        const card = await h.page.evaluate(async () => {
+            await window.excalidrawBridge.handle(
+                "set_theme_preference",
+                JSON.stringify({ preference: "dark" }),
+            );
+            const e = document.querySelector(".home-card");
+            return {
+                background: getComputedStyle(e).backgroundColor,
+                fades: e.getAnimations().length,
+            };
+        });
+
+        assert.deepEqual(card, { background: rgb("#2a2a2d"), fades: 0 });
+    });
+
     await t.test("Excalidraw's own Dark mode item turns the whole page dark", async () => {
         const h = await startHarness({ session: { theme: "light" } });
         t.after(() => h.close());
