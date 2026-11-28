@@ -6,6 +6,7 @@ import { type AgentResult, runAgent } from "./agent.ts";
 import { buildPrompt } from "./prompt.ts";
 import { parseGenerateBody } from "./request-body.ts";
 import { logAndAnswer } from "./respond.ts";
+import type { Ending } from "./types.ts";
 
 const ENDPOINT = "/generate";
 
@@ -16,8 +17,9 @@ let isRunning = false;
 /**
  * POST /generate: checks the body, opens the note's memory, runs the agent on the note (a client
  * that disconnects cancels it), writes one log line for every request and answers
- * `{ status: "done", message }` or `{ error, message }`. Then the memory module compacts the
- * memory in the background when it is due. `run` is runAgent; tests pass a fake.
+ * `{ status: "done", message }` or `{ error, message }` (agent_failed also has `reason`). Then the
+ * memory module compacts the memory in the background when it is due. `run` is runAgent; tests
+ * pass a fake.
  */
 export async function generate(request: Request, run = runAgent): Promise<Response> {
     const startedAt = Date.now();
@@ -81,23 +83,28 @@ export async function generate(request: Request, run = runAgent): Promise<Respon
             signal: request.signal,
         });
     } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
+        const cause = error instanceof Error ? error.message : String(error);
 
         // runAgent reports failures as outcomes, so a throw from it is a bug (e.g. query() throwing at
         // once); the shell still gets the usual JSON and the log still gets its line
-        let outcome: AgentResult["outcome"] = "agent_failed";
-        let message = `The agent crashed: ${reason}`;
+        let ending: Ending = {
+            outcome: "agent_failed",
+            reason: "crashed",
+            message: `The agent crashed: ${cause}`,
+        };
         const isCancelledWhileOpening = memory === undefined && request.signal.aborted;
         if (isCancelledWhileOpening) {
-            outcome = "cancelled";
-            message = reason;
+            ending = { outcome: "cancelled", message: cause };
         } else if (memory === undefined) {
-            message = `The memory of this note could not be opened: ${reason}`;
+            ending = {
+                outcome: "agent_failed",
+                reason: "memory_open",
+                message: `The memory of this note could not be opened: ${cause}`,
+            };
         }
 
         result = {
-            outcome,
-            message,
+            ...ending,
             toolsUsed: [],
             turns: null,
             cacheReadInputTokens: null,
@@ -114,14 +121,10 @@ export async function generate(request: Request, run = runAgent): Promise<Respon
         void compactAfterRound(memory);
     }
 
+    // The result's fields as they are: outcome, message, reason (agent_failed only) and the counts
     return logAndAnswer({
         ...asked,
-        toolsUsed: result.toolsUsed,
-        turns: result.turns,
+        ...result,
         durationMs: Date.now() - startedAt,
-        model: result.model,
-        cacheReadInputTokens: result.cacheReadInputTokens,
-        outcome: result.outcome,
-        message: result.message,
     });
 }

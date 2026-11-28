@@ -68,7 +68,7 @@ test("answers_agent_failed_without_running_the_agent_when_the_memory_file_is_bro
     expect(response.status).toBe(500);
     expect(await response.json()).toMatchObject({
         error: "agent_failed",
-        // web/src/ai.tsx (AGENT_FAILED_REASONS) picks its plain reason by this start
+        reason: "memory_open",
         message: expect.stringMatching(/^The memory of this note could not be opened/),
     });
     expect(fake.inputs).toEqual([]);
@@ -197,7 +197,7 @@ test("answers_agent_failed_in_json_and_logs_it_when_the_run_throws", async () =>
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
         error: "agent_failed",
-        // The start is what web/src/ai.tsx (AGENT_FAILED_REASONS) maps to a plain reason
+        reason: "crashed",
         message: "The agent crashed: query() threw at once",
     });
     expect(afterCrash.status).toBe(200);
@@ -205,11 +205,31 @@ test("answers_agent_failed_in_json_and_logs_it_when_the_run_throws", async () =>
     expect(lines.map((line) => line.outcome).sort()).toEqual(["agent_failed", "done"]);
 });
 
+test("passes_the_agents_failure_reason_to_the_answer_and_logs_it_with_the_message", async () => {
+    const fake = fakeAgent(
+        agentResult({ outcome: "agent_failed", reason: "overloaded", message: "API Error: 529" }),
+    );
+
+    const response = await generate(postGenerate(validBody()), fake.run);
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+        error: "agent_failed",
+        reason: "overloaded",
+        message: "API Error: 529",
+    });
+    const [line] = await readLogLines();
+    expect(line).toMatchObject({
+        outcome: "agent_failed",
+        reason: "overloaded",
+        message: "API Error: 529",
+    });
+});
+
 test.each([
     ["claude_code_unavailable", 503],
     ["unexpected_tools", 500],
     ["usage_limit", 429],
-    ["agent_failed", 500],
     ["cancelled", 499],
 ] as const)("answers_%s_with_http_%d", async (outcome, status) => {
     const fake = fakeAgent(agentResult({ outcome, message: "what went wrong" }));
@@ -320,6 +340,7 @@ function fakeAgentThatWaitsForCancel() {
     return { run, started: started.promise, ended: ended.promise };
 }
 
+// An agent_failed result needs its reason in `fields`
 function agentResult(fields: Partial<AgentResult>): AgentResult {
     return {
         outcome: "done",
@@ -329,7 +350,7 @@ function agentResult(fields: Partial<AgentResult>): AgentResult {
         cacheReadInputTokens: 0,
         model: "claude-haiku-5-5",
         ...fields,
-    };
+    } as AgentResult;
 }
 
 function validBody(): string {

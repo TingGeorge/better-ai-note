@@ -14,6 +14,8 @@ export type LogEntry = {
     cacheReadInputTokens: number | null;
     // "done" or an error kind
     outcome: string;
+    // Why an agent_failed request failed (generate/types.ts FailureReason); only on those lines
+    reason?: string;
     // The AI's final words, or what went wrong
     message: string;
 };
@@ -64,6 +66,7 @@ export async function logResponse(entry: LogEntry): Promise<void> {
         model: entry.model,
         cacheReadInputTokens: entry.cacheReadInputTokens,
         outcome: entry.outcome,
+        reason: entry.reason,
         message: entry.message,
     });
 

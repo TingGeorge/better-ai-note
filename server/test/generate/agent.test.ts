@@ -25,13 +25,9 @@ type Script = {
 
 const SIX_TOOLS = [...CANVAS_TOOL_NAMES];
 
-// web/src/ai.tsx (AGENT_FAILED_REASONS) shows agent_failed as a plain reason picked by how the
-// message starts; a reworded start falls back to the page's generic text
-const PAGE_REASON_STARTS = {
-    endedWithoutResult: "The agent ended without a result",
-    stepCap: "The agent stopped after",
-    memoryNotSaved: "Part of this request could not be saved to the note's memory",
-};
+// What Claude Code 2.1.332 writes when the API stays at 529 through its retries (read in its binary)
+const OVERLOADED_TEXT =
+    "API Error: Repeated 529 Overloaded errors. The API is at capacity \u2014 this is usually temporary. Try again in a moment.";
 
 // Stands in for the note's memory (memory/index.ts); these tests never write to it
 const FAKE_STORE: SessionStore = {
@@ -146,8 +142,7 @@ test("reports_agent_failed_when_the_memory_rejects_an_append_even_after_the_resu
 
     const result = await runAgent(agentInput(), fake.runQuery);
 
-    expect(result.outcome).toBe("agent_failed");
-    expect(result.message).toStartWith(PAGE_REASON_STARTS.memoryNotSaved);
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "memory_save" });
     expect(result.message).toContain("disk full");
 });
 
@@ -229,8 +224,7 @@ test("reports_agent_failed_after_max_turns", async () => {
 
     const result = await runAgent(agentInput(), fake.runQuery);
 
-    expect(result.outcome).toBe("agent_failed");
-    expect(result.message).toStartWith(PAGE_REASON_STARTS.stepCap);
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "max_turns" });
     expect(result.message).toBe("The agent stopped after 12 steps.");
     expect(result.turns).toBe(12);
 });
@@ -243,8 +237,8 @@ test("reports_agent_failed_when_claude_code_ends_without_a_result", async () => 
 
     const result = await runAgent(agentInput(), fake.runQuery);
 
-    expect(result.outcome).toBe("agent_failed");
-    expect(result.message).toStartWith(PAGE_REASON_STARTS.endedWithoutResult);
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "crashed" });
+    expect(result.message).toStartWith("The agent ended without a result");
 });
 
 test("treats_a_success_subtype_with_is_error_as_a_failure", async () => {
@@ -259,7 +253,7 @@ test("treats_a_success_subtype_with_is_error_as_a_failure", async () => {
 
     const result = await runAgent(agentInput(), fake.runQuery);
 
-    expect(result.outcome).toBe("agent_failed");
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "unknown" });
     expect(result.message).toBe("There's an issue with the selected model");
 });
 
@@ -279,9 +273,55 @@ test("judges_by_the_result_read_before_the_thrown_error", async () => {
 
     const result = await runAgent(agentInput(), fake.runQuery);
 
-    expect(result.outcome).toBe("agent_failed");
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "unknown" });
     expect(result.message).toBe("tool crashed");
     expect(result.turns).toBe(2);
+});
+
+test("reports_overloaded_when_the_api_stays_at_529_through_claude_codes_retries", async () => {
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            apiRetryMessage("overloaded", 529),
+            apiRetryMessage("overloaded", 529),
+            assistantErrorMessage("server_error", OVERLOADED_TEXT),
+            resultMessage({ is_error: true, api_error_status: 529, result: OVERLOADED_TEXT }),
+        ],
+        thenThrow: "Claude Code returned an error result: overloaded",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result).toMatchObject({
+        outcome: "agent_failed",
+        reason: "overloaded",
+        message: OVERLOADED_TEXT,
+    });
+});
+
+test("reports_server_error_for_an_api_5xx_and_unreachable_when_no_http_answer_came", async () => {
+    const serverError = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            assistantErrorMessage("server_error", "API Error: 500 Internal server error."),
+            resultMessage({ is_error: true, api_error_status: 500, result: "API Error: 500" }),
+        ],
+        thenThrow: "Claude Code returned an error result: 500",
+    });
+    const connectionLost = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            assistantErrorMessage("server_error", "API Error: Connection error."),
+            resultMessage({ is_error: true, api_error_status: null, result: "Connection error." }),
+        ],
+        thenThrow: "Claude Code returned an error result: connection",
+    });
+
+    const fromServerError = await runAgent(agentInput(), serverError.runQuery);
+    const fromConnectionLost = await runAgent(agentInput(), connectionLost.runQuery);
+
+    expect(fromServerError).toMatchObject({ outcome: "agent_failed", reason: "server_error" });
+    expect(fromConnectionLost).toMatchObject({ outcome: "agent_failed", reason: "unreachable" });
 });
 
 test("reports_usage_limit_after_a_rejected_rate_limit_event", async () => {
@@ -445,12 +485,25 @@ function toolUseMessage(name: string): object {
     };
 }
 
-function assistantErrorMessage(error: string): object {
+function assistantErrorMessage(error: string, text = "API error"): object {
     return {
         type: "assistant",
         parent_tool_use_id: null,
         error,
-        message: { content: [{ type: "text", text: "API error" }] },
+        message: { content: [{ type: "text", text }] },
+    };
+}
+
+// Claude Code's notice that an API call failed and will be retried
+function apiRetryMessage(error: string, status: number | null): object {
+    return {
+        type: "system",
+        subtype: "api_retry",
+        attempt: 1,
+        max_retries: 10,
+        retry_delay_ms: 500,
+        error_status: status,
+        error,
     };
 }
 

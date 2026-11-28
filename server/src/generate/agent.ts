@@ -11,7 +11,7 @@ import {
 
 import { CANVAS_SERVER_NAME, CANVAS_TOOL_NAMES, createCanvasMcpServer } from "../canvas/index.ts";
 import { claudeCodeProcess } from "../claude-code.ts";
-import type { AgentErrorKind, Model } from "./types.ts";
+import type { AgentErrorKind, Ending, FailureReason, Model } from "./types.ts";
 
 export type AgentInput = {
     rules: string;
@@ -23,10 +23,8 @@ export type AgentInput = {
     signal: AbortSignal;
 };
 
-export type AgentResult = {
-    outcome: "done" | AgentErrorKind;
-    // The AI's final words when done; what went wrong otherwise
-    message: string;
+// The message is the AI's final words when done; what went wrong otherwise
+export type AgentResult = Ending & {
     // Full names in call order, e.g. "mcp__canvas__get_scene"
     toolsUsed: string[];
     // null when Claude Code ended without a result message
@@ -222,7 +220,11 @@ export async function runAgent(input: AgentInput, runQuery = query): Promise<Age
     return judgeRun(facts, input.model);
 }
 
-function failedBeforeStart(outcome: AgentErrorKind, message: string, model: Model): AgentResult {
+function failedBeforeStart(
+    outcome: "claude_code_unavailable" | "cancelled",
+    message: string,
+    model: Model,
+): AgentResult {
     return {
         outcome,
         message,
@@ -329,7 +331,7 @@ function judgeRun(facts: RunFacts, requestedModel: Model): AgentResult {
 
     if (result === undefined) {
         const message = `The agent ended without a result: ${facts.thrownError ?? "no error was reported"}`;
-        return { ...counts, outcome: errorKind(facts), message };
+        return { ...counts, ...failure(facts, message, "crashed") };
     }
 
     // Judge by is_error: a wrong model name ends as subtype "success" with is_error true
@@ -339,7 +341,7 @@ function judgeRun(facts: RunFacts, requestedModel: Model): AgentResult {
     // failure says more about what went wrong, so it keeps its own kind.
     if (isSuccess && facts.mirrorError !== undefined) {
         const message = `Part of this request could not be saved to the note's memory: ${facts.mirrorError}`;
-        return { ...counts, outcome: "agent_failed", message };
+        return { ...counts, outcome: "agent_failed", reason: "memory_save", message };
     }
 
     if (isSuccess) {
@@ -348,11 +350,21 @@ function judgeRun(facts: RunFacts, requestedModel: Model): AgentResult {
 
     if (result.subtype === "error_max_turns") {
         const message = `The agent stopped after ${MAX_TURNS} steps.`;
-        return { ...counts, outcome: "agent_failed", message };
+        return { ...counts, outcome: "agent_failed", reason: "max_turns", message };
     }
 
     const errorMessage = result.subtype === "success" ? result.result : result.errors.join("; ");
-    return { ...counts, outcome: errorKind(facts), message: errorMessage };
+    return { ...counts, ...failure(facts, errorMessage, apiFailureReason(result, facts)) };
+}
+
+// The kind comes from what Claude Code reported; `reason` only counts when that is agent_failed
+function failure(facts: RunFacts, message: string, reason: FailureReason): Ending {
+    const kind = errorKind(facts);
+    if (kind === "agent_failed") {
+        return { outcome: kind, reason, message };
+    }
+
+    return { outcome: kind, message };
 }
 
 // ponytail: which of these a used-up subscription really reports is not verified (cannot be tested
@@ -379,6 +391,27 @@ function errorKind(facts: RunFacts): AgentErrorKind {
     }
 
     return "agent_failed";
+}
+
+// What Claude Code 2.1.332 (the binary of SDK 0.3.332) reports once the API call failed after its
+// own retries, read in that binary: the assistant message's error is "server_error" for a 5xx, for
+// a lost connection or timeout, and also for repeated 529s ("Repeated 529 Overloaded errors"); the
+// result's api_error_status tells them apart (529, 5xx, or null when no HTTP answer came).
+// "overloaded" itself only appears on the api_retry messages, and is taken here too in case a
+// later Claude Code puts it on the assistant message.
+function apiFailureReason(result: SDKResultMessage, facts: RunFacts): FailureReason {
+    const status = result.subtype === "success" ? result.api_error_status : undefined;
+    const isOverloaded = status === 529 || facts.assistantError === "overloaded";
+    if (isOverloaded) {
+        return "overloaded";
+    }
+
+    if (facts.assistantError !== "server_error") {
+        return "unknown";
+    }
+
+    const hadNoHttpAnswer = status === null || status === undefined;
+    return hadNoHttpAnswer ? "unreachable" : "server_error";
 }
 
 function errorText(error: unknown): string {

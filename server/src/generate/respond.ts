@@ -1,7 +1,15 @@
 import { type LogEntry, logResponse } from "../log.ts";
-import type { AgentErrorKind } from "./types.ts";
+import type { AgentErrorKind, Ending } from "./types.ts";
 
 type Outcome = "done" | "bad_request" | "busy" | AgentErrorKind;
+
+// bad_request and busy come from the generate module itself; neither needs a reason
+type RequestEnding =
+    | Ending
+    | {
+          outcome: "bad_request" | "busy";
+          message: string;
+      };
 
 // The design's error table
 const HTTP_STATUS: Record<Exclude<Outcome, "done">, number> = {
@@ -17,9 +25,10 @@ const HTTP_STATUS: Record<Exclude<Outcome, "done">, number> = {
 
 /**
  * Writes the request's one log line, then answers `{ status: "done", message }` or
- * `{ error, message }` with the HTTP status of the error table.
+ * `{ error, message }` with the HTTP status of the error table; agent_failed also carries its
+ * `reason`, which the page turns into text (the message only goes to the log).
  */
-export async function logAndAnswer(entry: LogEntry & { outcome: Outcome }): Promise<Response> {
+export async function logAndAnswer(entry: LogEntry & RequestEnding): Promise<Response> {
     // A lost log line must not cost the user the AI's work
     try {
         await logResponse(entry);
@@ -34,5 +43,9 @@ export async function logAndAnswer(entry: LogEntry & { outcome: Outcome }): Prom
     }
 
     const status = HTTP_STATUS[entry.outcome];
-    return Response.json({ error: entry.outcome, message: entry.message }, { status });
+    // JSON leaves out a reason that is undefined, so only agent_failed has one
+    return Response.json(
+        { error: entry.outcome, reason: entry.reason, message: entry.message },
+        { status },
+    );
 }

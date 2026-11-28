@@ -10,3 +10,28 @@ export type AgentErrorKind =
     | "usage_limit"
     | "agent_failed"
     | "cancelled";
+
+// Why an agent_failed request failed. The page shows its own text for each (web/src/ai.tsx);
+// the message is only for the log. The shell adds timeout, and unreachable and server_error for
+// failures it sees itself (mac/Sources/ExcalidrawApp/AIRequest.swift).
+export type FailureReason =
+    | "unreachable"
+    | "server_error"
+    | "overloaded"
+    | "crashed"
+    | "max_turns"
+    | "memory_open"
+    | "memory_save"
+    | "unknown";
+
+// How a request ended: an agent_failed always says why
+export type Ending =
+    | {
+          outcome: "agent_failed";
+          reason: FailureReason;
+          message: string;
+      }
+    | {
+          outcome: "done" | Exclude<AgentErrorKind, "agent_failed">;
+          message: string;
+      };

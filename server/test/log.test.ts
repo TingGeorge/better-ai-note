@@ -47,6 +47,23 @@ test("appends_one_line_per_request_to_todays_file_with_the_fields_in_order", asy
     expect(JSON.parse(lines[1] ?? "").request).toBe("second");
 });
 
+test("writes_an_agent_failed_lines_reason_between_its_outcome_and_message", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const failed = {
+        ...entry("failed"),
+        outcome: "agent_failed",
+        reason: "overloaded",
+        message: "API Error: 529",
+    };
+
+    await logResponse(failed);
+
+    const lines = (await Bun.file(join(logDir, `${today}.jsonl`)).text()).trimEnd().split("\n");
+    const last = JSON.parse(lines.at(-1) ?? "");
+    expect(Object.keys(last).slice(-3)).toEqual(["outcome", "reason", "message"]);
+    expect(last.reason).toBe("overloaded");
+});
+
 test("never_writes_fields_the_entry_type_does_not_have", async () => {
     const today = new Date().toISOString().slice(0, 10);
     const withScreenshot = { ...entry("with screenshot"), screenshot: "iVBORw0KGgo=" };
