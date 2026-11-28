@@ -101,6 +101,61 @@
 //     at api.openai.com answered HTTP 401: …", or a sentence about Invic's AI server not
 //     answering. Success has no design yet.
 //
+//   Voice input (the AI input's microphone; Canvas 5 and 6, proposals V1–V4). Dictation: the
+//   shell records the whole utterance, uploads it once, and the text goes into the AI input for
+//   the user to read; only Send sends it. For one "voiceStart" that is not ignored the page gets
+//   voice_started (unless it fails or is cancelled first), voice_level while recording,
+//   voice_transcribing, and always exactly one voice_result last.
+//
+//   The recording id: the page picks a new whole number for every "voiceStart" (a counter), and
+//   all four messages below carry it as `id`. The page's current recording is the id of its last
+//   voiceStart, until that recording's voice_result comes or the page sends its voiceCancel.
+//     - A message whose id is not the current recording's belongs to an older one: ignore it.
+//       But voice_started or voice_level with such an id means a microphone is live with nothing
+//       on screen: answer { type: "voiceCancel"; id: <that id> }.
+//     - When the AI input closes during a recording (Esc, click away, or anything else), send
+//       voiceCancel for it, also before voice_started has come: the permission dialog may still
+//       be up, and an Allow afterwards would record unseen.
+//     - After voiceCancel the recording is over for the page at once; it need not wait for the
+//       cancelled answer. A new voiceStart right after works: the shell handles messages in
+//       order, so the cancel is done first.
+//     - The microphone button is disabled while a recording is current.
+//
+//   voice_started  { id: number; maxSeconds: number }
+//     The microphone is live now (after the permission dialog, if macOS showed one): show the
+//     recording state (Canvas 5) from here, not on the click. maxSeconds: 300; at that length the
+//     shell stops by itself and goes on to voice_transcribing.
+//   voice_level  { id: number; level: number; seconds: number }
+//     About 10 times a second while recording. level: 0 (quiet) to 1 (loud), the input's
+//     average power, for the waveform bars. seconds: recorded so far, fractional (7.43): floor
+//     it for the timer ("0:07").
+//   voice_transcribing  { id: number }
+//     Recording has stopped (Stop, or maxSeconds reached) and the audio is being turned into
+//     text: proposal V1 ("Turning your voice into text…"). Usually seconds; the upload itself
+//     gives up after 2 min. But it first waits for a server restart that Settings asked for, and
+//     that restart waits for a running AI request to end, so this can last as long as that AI
+//     request (voiceCancel always ends it at once).
+//   voice_result  { id: number; text: string } | { id: number; error: VoiceError; message: string }
+//     text: put it into the AI input (Canvas 6); the user edits or sends it. It can be "" when
+//     no speech was heard (no design: leave the input as it was).
+//     type VoiceError =
+//       | "microphone_denied"   // Invic may not use the microphone: refused in the dialog, turned
+//                               // off in System Settings, or restricted (Screen Time, a profile).
+//                               // Proposal V2; its "Open System Settings" sends
+//                               // openMicrophoneSettings
+//       | "recording_failed"    // no microphone connected, or it would not start or stopped
+//                               // during the recording. No design: V4-like, "Try Again"
+//       | "stt_not_configured"  // no usable speech-to-text key: none set, or one is saved but the
+//                               // Keychain would not give it (settings.sttApiKey "unreadable").
+//                               // Proposal V3, "Open Settings" opens the page's own Settings
+//                               // panel. Answered at once, before recording
+//       | "stt_failed"          // the service or Invic's AI server failed: proposal V4. "Try Again"
+//                               // means record again: the audio is gone
+//       | "cancelled";          // after voiceCancel, or the note was closed or replaced: just
+//                               // leave the recording state
+//     message: English detail for the log or a tooltip, not the toast text (the page words each
+//     kind itself). For stt_failed it is the server's own message, the key already taken out.
+//
 // PAGE -> SHELL: window.webkit.messageHandlers.native.postMessage(message). No reply; the page
 // learns the outcome from the next set_shell_state.
 //
@@ -170,6 +225,31 @@
 //                                     so send the fields' "settings" first. One at a time: a second
 //                                     one while the first runs is ignored (no second answer). Up to
 //                                     about 35 s.
+//
+//   Voice input. One recording at a time; the id rules are under "The recording id" above. A
+//   message without a whole-number id is ignored. Voice and AI requests are independent in the
+//   shell: either can run while the other does (what the input allows is the page's call),
+//   except that the upload may wait for a running AI request when Settings asked for a server
+//   restart (voice_transcribing).
+//   { type: "voiceStart"; id: number }
+//                                     The microphone button, with a new id. Asks for microphone
+//                                     access the first time (macOS's own dialog), then records.
+//                                     Ignored (no answer at all) while another recording is being
+//                                     asked for, recorded or transcribed, which the id rules
+//                                     prevent.
+//   { type: "voiceStop"; id: number } The red Stop button: stop and transcribe. Before
+//                                     voice_started it is a voiceCancel. Ignored for another id or
+//                                     when that recording is no longer recording.
+//   { type: "voiceCancel"; id: number }
+//                                     Drops that recording: the permission question's outcome, the
+//                                     recording, or the upload in flight (V1's state); answers
+//                                     voice_result cancelled at once. Ignored for another id or
+//                                     when that recording is over (its voice_result is then already
+//                                     on its way, and the page ignores it).
+//   { type: "openMicrophoneSettings" }
+//                                     V2's "Open System Settings": opens System Settings ▸ Privacy &
+//                                     Security ▸ Microphone. Invic shows up there only after it
+//                                     asked once.
 
 // ORDER the page can rely on
 //   - Opening a note: load_scene_json (the drawing) comes first, then set_document_info, then the
@@ -183,6 +263,11 @@
 //   - An AI request still running when the note is replaced or closed is cancelled; its
 //     ai_result { error: "cancelled" } can arrive after the next scene has loaded, so drop any AI
 //     draft and locks whenever load_scene_json or new_scene replaces the scene.
+//   - A recording (or its upload) when the note is replaced or closed: voice_result cancelled,
+//     close to load_scene_json / new_scene (before or after it). When the page reloads (its
+//     process ended, or any new "ready") and when Invic quits, the recording is dropped without
+//     an answer. The audio file is deleted then, and right after it is read for the upload; it is
+//     never kept.
 //   - The shell keeps calling these existing page methods: load_scene_json, new_scene,
 //     get_scene_json, mark_saved, get_autosave, edit, view, open_export_dialog, ai_result (and
 //     the canvas tools for the AI). Home must keep Excalidraw mounted (hidden is fine):
@@ -213,6 +298,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// The bundled AI server, for the page's AI requests and the Settings panel.
     let server: ServerProcess
     let window: NSWindow
+    /// The AI input's microphone (VoiceInput.swift).
+    let voiceInput: VoiceInput
     /// The open note's drawing, inside its note folder; nil at Home.
     private(set) var file: URL?
     /// Unsaved changes.
@@ -227,6 +314,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     init(store: Store, server: ServerProcess) {
         self.store = store
         self.server = server
+        voiceInput = VoiceInput(server: server)
         let webRoot = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
         let config = WKWebViewConfiguration()
         let schemeHandler = SchemeHandler(root: webRoot)
@@ -238,6 +326,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             backing: .buffered, defer: false)
         super.init()
 
+        voiceInput.send = { [weak self] method, params in
+            self?.call(method, params) { _ in }
+        }
         schemeHandler.session = { [weak self] in
             store.sessionJSON(shellState: self?.shellState() ?? .null)
         }
@@ -452,6 +543,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
         switch type {
         case "ready":
+            // A page that loads anew knows of no recording
+            voiceInput.discard()
             ready = true
             // The state as it is first, then the queued calls (a drawing being opened): the page
             // never hears of a note before its scene is loaded
@@ -514,6 +607,20 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             checkClaudeCodeAgain()
         case "testSpeechToText":
             testSpeechToText()
+        case "voiceStart":
+            guard let id = voiceRecordingID(body) else { return }
+
+            voiceInput.start(id: id)
+        case "voiceStop":
+            guard let id = voiceRecordingID(body) else { return }
+
+            voiceInput.stop(id: id)
+        case "voiceCancel":
+            guard let id = voiceRecordingID(body) else { return }
+
+            voiceInput.cancel(id: id)
+        case "openMicrophoneSettings":
+            openMicrophoneSettings()
         default:
             break
         }
@@ -746,6 +853,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             case .success:
                 // Again: an aiSend between the first cancel and now would run with the old folder
                 self.aiRequest?.cancel()
+                // The words were meant for the note that is gone
+                self.voiceInput.cancel()
                 // Saved or discarded on purpose just now (confirmClosing): no recovery copy
                 if let old = self.file { self.store.documentClosed(old) }
                 self.file = url
@@ -783,6 +892,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
             // Otherwise the agent keeps running, and its canvas tools act on the next note
             self.aiRequest?.cancel()
+            self.voiceInput.cancel()
             self.store.documentClosed(file)
             self.call("new_scene") { _ in }
             self.file = nil
@@ -1078,6 +1188,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // The reloaded page has no Cancel for it, and new Sends would get busy until it ends
         aiRequest?.cancel()
+        // The microphone goes off at once; nobody is left to answer
+        voiceInput.discard()
         ready = false
 
         // The new page starts empty: detach the note first, so that neither Save nor the empty

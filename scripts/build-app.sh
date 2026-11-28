@@ -75,6 +75,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>LSMultipleInstancesProhibited</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Invic records what you say after you click the microphone in the AI input, and turns it into text with your speech-to-text service.</string>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSHumanReadableCopyright</key><string>© 2026 TingGeorge. MIT License. Based on excalidraw-mac. Unofficial; not affiliated with Excalidraw.</string>
   <key>CFBundleDocumentTypes</key>

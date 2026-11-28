@@ -63,6 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func terminateForSignal() {
         let finish = {
+            // exit() skips applicationWillTerminate: delete a recording here too
+            self.canvas?.voiceInput.discard()
             self.bridge?.stop()
             self.store.flush()
             exit(0)
@@ -331,6 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        canvas?.voiceInput.discard()
         server.stop()
         bridge?.stop()
         store.flush()

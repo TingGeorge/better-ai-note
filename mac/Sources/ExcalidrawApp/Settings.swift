@@ -196,21 +196,46 @@ func sttOrigin(_ baseURL: String) -> String? {
 /// sentence to show.
 @MainActor
 func postTranscribeTest(server: ServerProcess) async -> String? {
+    do {
+        let answer = try await postTranscribe(
+            silentWAV(), fileName: "invic-test.wav", timeout: sttTestTimeout, server: server)
+        return sttTestFailure(status: answer.status, body: answer.body)
+    } catch {
+        return "Test failed: \(error)"
+    }
+}
+
+/// POST /transcribe with one recording (the Test above, and voice input in VoiceInput.swift).
+/// First waits for a restart that settings asked for (no bound: the restart itself waits for a
+/// running AI request), then counts as a running request while it is sent and answered.
+/// Returns the server's status and body; throws a BridgeError when the server could not be
+/// reached, a CancellationError when the calling Task was cancelled.
+/// Four parameters: the two callers differ in all of them but the server, and a struct for one
+/// call each would only move them.
+@MainActor
+func postTranscribe(_ audio: Data, fileName: String, timeout: TimeInterval, server: ServerProcess) async throws
+    -> (status: Int, body: Data)
+{
     await server.restartFinished()
+    // Cancelled while waiting: never send the audio
+    try Task.checkCancellation()
     server.requestStarted()
     defer { server.requestFinished() }
 
     let configuration = URLSessionConfiguration.ephemeral
-    configuration.timeoutIntervalForResource = sttTestTimeout
+    configuration.timeoutIntervalForResource = timeout
+    // The request timeout (default 60 s) also runs while the server waits for the service:
+    // without this a long recording on a slow service would fail at 60 s
+    configuration.timeoutIntervalForRequest = timeout
     let session = URLSession(configuration: configuration)
     defer { session.finishTasksAndInvalidate() }
 
     let boundary = "invic-\(UUID().uuidString)"
-    let body = multipartAudio(silentWAV(), boundary: boundary)
+    let body = multipartAudio(audio, fileName: fileName, boundary: boundary)
     for attempt in 1...serverConnectAttempts {
         // Read anew each time: the port changes when the server restarts
         guard let baseURL = server.baseURL else {
-            return "Test failed: Invic’s AI server is not running."
+            throw BridgeError("Invic’s AI server is not running.")
         }
 
         var request = URLRequest(url: baseURL.appendingPathComponent("transcribe"))
@@ -220,14 +245,18 @@ func postTranscribeTest(server: ServerProcess) async -> String? {
         do {
             let (data, response) = try await session.upload(for: request, from: body)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            return sttTestFailure(status: status, body: data)
+            return (status, data)
         } catch URLError.cannotConnectToHost where attempt < serverConnectAttempts {
-            try? await Task.sleep(for: serverConnectInterval)
+            try await Task.sleep(for: serverConnectInterval)
+        } catch URLError.cancelled {
+            throw CancellationError()
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            return "Test failed: the request to Invic’s AI server failed: \(error.localizedDescription)"
+            throw BridgeError("the request to Invic’s AI server failed: \(error.localizedDescription)")
         }
     }
-    return "Test failed: Invic’s AI server did not answer."
+    throw BridgeError("Invic’s AI server did not answer.")
 }
 
 /// The server's answer to the test: { text } (even empty: silence has no words) passed; its
@@ -271,11 +300,13 @@ func silentWAV() -> Data {
     return wav
 }
 
-/// The multipart body POST /transcribe takes: one file part named "audio".
-private func multipartAudio(_ audio: Data, boundary: String) -> Data {
+/// The multipart body POST /transcribe takes: one file part named "audio". The service tells the
+/// format from the file name's extension, so it must be a real one (.wav or .m4a here).
+func multipartAudio(_ audio: Data, fileName: String, boundary: String) -> Data {
+    let contentType = fileName.hasSuffix(".wav") ? "audio/wav" : "audio/mp4"
     var body = Data("--\(boundary)\r\n".utf8)
-    body += Data("Content-Disposition: form-data; name=\"audio\"; filename=\"invic-test.wav\"\r\n".utf8)
-    body += Data("Content-Type: audio/wav\r\n\r\n".utf8)
+    body += Data("Content-Disposition: form-data; name=\"audio\"; filename=\"\(fileName)\"\r\n".utf8)
+    body += Data("Content-Type: \(contentType)\r\n\r\n".utf8)
     body += audio
     body += Data("\r\n--\(boundary)--\r\n".utf8)
     return body
