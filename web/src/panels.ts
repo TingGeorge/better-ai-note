@@ -15,6 +15,11 @@ export function openSetup() {
   openPanel("setup");
 }
 
+/** A panel covers the window: menu commands and gestures must leave the canvas behind it alone. */
+export function isPanelOpen() {
+  return document.querySelector(".panel-overlay") !== null;
+}
+
 function openPanel(name: PanelName) {
   window.dispatchEvent(new CustomEvent(OPEN_PANEL_EVENT, { detail: name }));
 }

@@ -10,6 +10,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -17,13 +18,14 @@ import {
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { setThemePreference, themeState } from "./bridge";
 import { postNative, type SettingsMessage } from "./native";
-import { OPEN_PANEL_EVENT, openSetup, type PanelName } from "./panels";
+import { OPEN_PANEL_EVENT, isPanelOpen, openSetup, type PanelName } from "./panels";
 import type { ClaudeCode, Settings, ShellState } from "./shell";
 import "./dialogs.css";
 
 type TestResult = { ok: true } | { ok: false; message: string };
 
-type VoiceField = "sttBaseURL" | "sttApiKey" | "sttModel";
+/** The Voice input fields shown as typed; the key is never kept (see useVoiceInputDrafts). */
+type TextField = "sttBaseURL" | "sttModel";
 
 type CheckStatus = "checking" | "ok" | "failed" | "warning" | "waiting";
 
@@ -42,32 +44,90 @@ type SetupScreen = {
 
 const API_KEY_BULLETS = "••••••••••••••••••••";
 const INSTALL_COMMAND = "curl -fsSL https://claude.ai/install.sh | bash";
+/** The shell keeps a key of printable ASCII without spaces, at most this long, and drops others. */
+const KEY_MAX_LENGTH = 1024;
+
+/** Escape for the panel that is up (set by Dialog); none while it may not be closed. */
+let cancelOpenPanel: (() => void) | null = null;
+
+// Registered when this module loads, so ahead of Excalidraw's own listeners on window (added when
+// it mounts): its command palette (⌘/, ⌘⇧P) would open behind a panel and run commands on the
+// canvas, and its sidebars would take the first Escape.
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!isPanelOpen()) {
+      return;
+    }
+
+    const isCommand = (e.metaKey || e.ctrlKey) && !e.altKey;
+    const isPaletteShortcut = isCommand && (e.key === "/" || (e.shiftKey && e.key.toLowerCase() === "p"));
+    if (isPaletteShortcut) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (e.key === "Escape" && !e.isComposing) {
+      // Not the browser's own cancel: the panel closes the same way on every path.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cancelOpenPanel?.();
+    }
+  },
+  true,
+);
 
 /**
  * Opens and closes the panels, and keeps the speech-to-text Test's state: a Test outlives the
  * Settings panel (up to ~35 s), and the shell answers it only once.
+ * The owner's design: when Claude Code has a problem at launch, the Setup check opens by itself
+ * and stays until Claude Code is found. A problem later on only shows in the status bar.
  */
 export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: ShellState }) {
   const [open, setOpen] = useState<PanelName | null>(null);
   const openRef = useRef<PanelName | null>(null);
   const opener = useRef<Element | null>(null);
+  const api = useRef(props.api);
+  api.current = props.api;
+  /** Opened by the launch check: no closing until Claude Code is found. */
+  const required = useRef(false);
+  const launchChecked = useRef(false);
   const [testPending, setTestPending] = useState(false);
+  const testPendingRef = useRef(false);
+  /** Settings sent while a Test ran: its answer is about the old ones. */
+  const sentDuringTest = useRef(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
 
-  useEffect(() => {
-    const onOpen = (e: Event) => {
-      // Focus goes back to what had it before the first panel opened (Settings' Open Setup
-      // swaps one panel for the other).
-      if (!openRef.current) {
-        opener.current = document.activeElement;
-      }
+  const show = (name: PanelName) => {
+    // The launch check comes first: Settings can wait until Claude Code works.
+    if (required.current && name === "settings") {
+      return;
+    }
 
-      openRef.current = (e as CustomEvent<PanelName>).detail;
-      setOpen(openRef.current);
-    };
+    // Focus goes back to what had it before the first panel opened (Settings' Open Setup
+    // swaps one panel for the other).
+    if (!openRef.current) {
+      opener.current = document.activeElement;
+    }
+
+    // An Excalidraw dialog or its command palette would stay up behind the panel.
+    if (api.current?.getAppState().openDialog) {
+      api.current.updateScene({ appState: { openDialog: null } });
+    }
+    openRef.current = name;
+    setOpen(name);
+  };
+  const showRef = useRef(show);
+  showRef.current = show;
+
+  useEffect(() => {
+    const onOpen = (e: Event) => showRef.current((e as CustomEvent<PanelName>).detail);
     const onTestResult = (e: Event) => {
+      testPendingRef.current = false;
       setTestPending(false);
-      setTestResult(readTestResult((e as CustomEvent<unknown>).detail));
+      const isStale = sentDuringTest.current;
+      sentDuringTest.current = false;
+      setTestResult(isStale ? null : readTestResult((e as CustomEvent<unknown>).detail));
     };
     window.addEventListener(OPEN_PANEL_EVENT, onOpen);
     window.addEventListener("stt-test-result", onTestResult);
@@ -76,6 +136,20 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
       window.removeEventListener("stt-test-result", onTestResult);
     };
   }, []);
+
+  // The first answer after launch that is not "checking" decides (the session's own state too).
+  const claudeCodeState = props.shell.claudeCode.state;
+  useEffect(() => {
+    if (launchChecked.current || claudeCodeState === "checking") {
+      return;
+    }
+
+    launchChecked.current = true;
+    if (claudeCodeState !== "found") {
+      required.current = true;
+      showRef.current("setup");
+    }
+  }, [claudeCodeState]);
 
   // After the panel is gone (and the page behind is no longer inert). The opener may be gone too
   // (the AI toast's button): then the canvas.
@@ -97,18 +171,27 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
 
   const close = () => {
     openRef.current = null;
+    required.current = false;
     setOpen(null);
     setTestResult(null);
   };
 
   const startTest = () => {
-    if (testPending) {
+    if (testPendingRef.current) {
       return;
     }
 
+    testPendingRef.current = true;
     setTestPending(true);
     setTestResult(null);
     postNative({ type: "testSpeechToText" });
+  };
+
+  const settingsSent = () => {
+    if (testPendingRef.current) {
+      sentDuringTest.current = true;
+    }
+    setTestResult(null);
   };
 
   if (open === "settings") {
@@ -119,13 +202,14 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
         testPending={testPending}
         testResult={testResult}
         onTest={startTest}
-        onSettingsSent={() => setTestResult(null)}
+        onSettingsSent={settingsSent}
         onClose={close}
       />
     );
   }
   if (open === "setup") {
-    return <SetupPanel claudeCode={props.shell.claudeCode} onClose={close} />;
+    const mustStay = required.current && claudeCodeState !== "found";
+    return <SetupPanel claudeCode={props.shell.claudeCode} onClose={mustStay ? undefined : close} />;
   }
   return null;
 }
@@ -140,139 +224,6 @@ function readTestResult(raw: unknown): TestResult {
   return { ok: false, message };
 }
 
-/**
- * App / Dialog: 800×584, centred over a scrim that covers the whole window, scrolling inside when
- * the window is too small. Modal: the page behind is inert, Tab stays in the panel, and no key
- * typed here reaches the canvas.
- */
-function Dialog(props: {
-  name: PanelName;
-  title: string;
-  /** The close button and a click on the scrim. */
-  onClose: () => void;
-  /** Escape. */
-  onCancel: () => void;
-  showCloseButton: boolean;
-  children: ReactNode;
-}) {
-  const overlay = useRef<HTMLDialogElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const onCancel = useRef(props.onCancel);
-  onCancel.current = props.onCancel;
-  const titleId = `panel-title-${props.name}`;
-
-  useLayoutEffect(() => {
-    const dialog = overlay.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-
-  // A button that goes away (Check Again turns the panel into "Checking") leaves the focus on the
-  // page's body, where the canvas would take the keys: bring it back into the panel.
-  useEffect(() => {
-    if (!overlay.current?.contains(document.activeElement)) {
-      panel.current?.focus({ preventScroll: true });
-    }
-  });
-
-  useEffect(() => {
-    // Capture on window, ahead of the canvas's own listener on document.
-    const onStrayKey = (e: globalThis.KeyboardEvent) => {
-      if (overlay.current?.contains(e.target as Node)) {
-        return;
-      }
-
-      e.stopPropagation();
-      panel.current?.focus({ preventScroll: true });
-      if (e.key === "Tab") {
-        e.preventDefault();
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onCancel.current();
-      }
-    };
-    window.addEventListener("keydown", onStrayKey, true);
-    return () => window.removeEventListener("keydown", onStrayKey, true);
-  }, []);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
-    // The canvas listens on document; keys typed in the panel stop here.
-    e.stopPropagation();
-    if (isComposing(e)) {
-      return;
-    }
-
-    if (e.key === "Escape") {
-      // Not the browser's own cancel: the panel closes the same way on every path.
-      e.preventDefault();
-      props.onCancel();
-      return;
-    }
-    if (e.key === "Tab") {
-      keepTabInside(e, panel.current!);
-    }
-  };
-
-  const onScrimMouseDown = (e: MouseEvent<HTMLDialogElement>) => {
-    if (e.target === e.currentTarget) {
-      e.preventDefault();
-      props.onClose();
-    }
-  };
-
-  return (
-    <dialog
-      ref={overlay}
-      className="panel-overlay"
-      data-panel={props.name}
-      aria-labelledby={titleId}
-      aria-modal="true"
-      onKeyDown={onKeyDown}
-      onKeyUp={(e) => e.stopPropagation()}
-      onCancel={(e) => {
-        e.preventDefault();
-        props.onCancel();
-      }}
-      onMouseDown={onScrimMouseDown}
-    >
-      <div ref={panel} className="panel" tabIndex={-1}>
-        <div className="panel-header">
-          <h2 id={titleId} className="panel-title">
-            {props.title}
-          </h2>
-          {props.showCloseButton && (
-            <button className="panel-close" aria-label="Close" onClick={props.onClose}>
-              {CloseIcon}
-            </button>
-          )}
-        </div>
-        <div className="panel-body">{props.children}</div>
-      </div>
-    </dialog>
-  );
-}
-
-function keepTabInside(e: KeyboardEvent, panel: HTMLElement) {
-  const items = [...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")];
-  const first = items[0];
-  const last = items.at(-1);
-  if (!first || !last) {
-    e.preventDefault();
-    return;
-  }
-
-  const active = document.activeElement;
-  if (e.shiftKey && (active === first || active === panel)) {
-    e.preventDefault();
-    last.focus();
-  }
-  if (!e.shiftKey && active === last) {
-    e.preventDefault();
-    first.focus();
-  }
-}
-
 /** Settings 1–3: Appearance, Claude Code, Voice input. */
 function SettingsPanel(props: {
   api: ExcalidrawImperativeAPI | null;
@@ -283,38 +234,50 @@ function SettingsPanel(props: {
   onSettingsSent: () => void;
   onClose: () => void;
 }) {
+  const { api } = props;
   const voice = useVoiceInputDrafts(props.shell.settings, props.onSettingsSent);
-  const [theme, setTheme] = useState(themeState.preference);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+
+  // The theme can also change from the View menu while the panel is up.
+  useEffect(() => {
+    if (!api) {
+      return;
+    }
+
+    let theme = api.getAppState().theme;
+    return api.onChange((_elements, appState) => {
+      if (appState.theme !== theme) {
+        theme = appState.theme;
+        rerender();
+      }
+    });
+  }, [api]);
 
   const chooseTheme = (value: string) => {
-    setTheme(value);
-    if (props.api) {
-      setThemePreference(props.api, value);
+    if (api) {
+      setThemePreference(api, value);
     } else {
       themeState.preference = value;
     }
     postNative({ type: "themePreference", value });
+    rerender();
   };
 
-  // The close button and the scrim keep what was typed; Escape drops it.
+  // The close button and the scrim keep what was typed (unless the key is refused: then the
+  // panel stays to say so); Escape drops it.
   const closeKeepingEdits = () => {
-    voice.commit();
-    props.onClose();
+    if (voice.commit()) {
+      props.onClose();
+    }
   };
 
   return (
-    <Dialog
-      name="settings"
-      title="Settings"
-      showCloseButton
-      onClose={closeKeepingEdits}
-      onCancel={props.onClose}
-    >
+    <Dialog name="settings" title="Settings" showCloseButton onClose={closeKeepingEdits} onCancel={props.onClose}>
       <SettingsGroup label="Appearance">
         <SettingsRow label="Theme">
           <Segmented
             label="Theme"
-            value={theme}
+            value={themeState.preference}
             options={[
               ["system", "System"],
               ["light", "Light"],
@@ -327,15 +290,20 @@ function SettingsPanel(props: {
       <SettingsGroup label="Claude Code">
         <ClaudeCodeRows claudeCode={props.shell.claudeCode} model={props.shell.settings.model} />
       </SettingsGroup>
-      <SettingsGroup label="Voice input" note="Voice needs its own speech-to-text key.">
+      <SettingsGroup
+        label="Voice input"
+        note="Voice needs its own speech-to-text key."
+        onBlockMouseDown={keepFocusInFields}
+      >
         <VoiceInputRows
           settings={props.shell.settings}
           voice={voice}
           testPending={props.testPending}
           testResult={props.testResult}
           onTest={() => {
-            voice.commit();
-            props.onTest();
+            if (voice.commit()) {
+              props.onTest();
+            }
           }}
         />
       </SettingsGroup>
@@ -343,14 +311,35 @@ function SettingsPanel(props: {
   );
 }
 
-function SettingsGroup(props: { label: string; note?: string; children: ReactNode }) {
+/**
+ * A press on a label, a row or the Test button would move the focus to the panel, and that blur
+ * would send one field alone: a key sent before its new URL is deleted by the shell. Clicking a
+ * label still focuses its field (that happens on click). Text stays selectable where it matters.
+ */
+function keepFocusInFields(e: MouseEvent<HTMLDivElement>) {
+  const target = e.target as HTMLElement;
+  if (target instanceof HTMLInputElement || target.closest(".test-result, .key-error")) {
+    return;
+  }
+
+  e.preventDefault();
+}
+
+function SettingsGroup(props: {
+  label: string;
+  note?: string;
+  onBlockMouseDown?: (e: MouseEvent<HTMLDivElement>) => void;
+  children: ReactNode;
+}) {
   return (
     <section className="settings-group" aria-label={props.label}>
       <div className="settings-group-label">
         {props.label}
         {props.note && <span className="settings-group-note">· {props.note}</span>}
       </div>
-      <div className="settings-block">{props.children}</div>
+      <div className="settings-block" onMouseDown={props.onBlockMouseDown}>
+        {props.children}
+      </div>
     </section>
   );
 }
@@ -380,7 +369,12 @@ function Segmented(props: {
           key={value}
           className="segmented-option"
           aria-pressed={props.value === value}
-          onClick={() => props.onChange(value)}
+          onClick={() => {
+            // The segment already chosen changes nothing.
+            if (props.value !== value) {
+              props.onChange(value);
+            }
+          }}
         >
           {text}
         </button>
@@ -454,7 +448,7 @@ function ClaudeCodeRows(props: { claudeCode: ClaudeCode; model: Settings["model"
       {showModel && (
         <SettingsRow label="Model">
           <Segmented
-            label="Model"
+            label="Claude Code model"
             value={props.model}
             options={[
               ["haiku", "Haiku"],
@@ -490,14 +484,19 @@ type VoiceDrafts = ReturnType<typeof useVoiceInputDrafts>;
 /**
  * What the user typed into the Voice input fields, until the shell has answered it. The fields
  * commit on Enter, or when the focus leaves the three of them; one commit sends every changed
- * field in one "settings" message (so a new URL and its new key arrive together). Committed values stay on screen until the next
- * set_shell_state, which then shows what the shell kept (it refuses bad values).
+ * field in one "settings" message (so a new URL and its new key arrive together). Committed
+ * URL and model stay on screen until the next set_shell_state, which then shows what the shell
+ * kept (it refuses bad values).
+ * The key is not kept at all: its field is uncontrolled (React would copy a controlled value into
+ * the DOM's value attribute), read when sent and emptied right after.
  * Refs, not state: a blur right after Enter (or the panel closing) must not send twice.
  */
 function useVoiceInputDrafts(settings: Settings, onSent: () => void) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const typing = useRef<Partial<Record<VoiceField, string>>>({});
-  const sent = useRef<Partial<Record<VoiceField, string>>>({});
+  const typing = useRef<Partial<Record<TextField, string>>>({});
+  const sent = useRef<Partial<Record<TextField, string>>>({});
+  const keyInput = useRef<HTMLInputElement>(null);
+  const [keyError, setKeyError] = useState<string | null>(null);
   const closed = useRef(false);
 
   // A new state from the shell answers what was sent.
@@ -514,30 +513,44 @@ function useVoiceInputDrafts(settings: Settings, onSent: () => void) {
     };
   }, []);
 
-  const shown = (field: VoiceField): string => {
-    const saved = field === "sttApiKey" ? "" : settings[field];
-    return typing.current[field] ?? sent.current[field] ?? saved;
-  };
+  const shown = (field: TextField): string => typing.current[field] ?? sent.current[field] ?? settings[field];
 
-  const type = (field: VoiceField, value: string) => {
+  const type = (field: TextField, value: string) => {
     typing.current[field] = value;
     rerender();
   };
 
-  const commit = () => {
+  const typeKey = () => {
+    setKeyError(null);
+    rerender();
+  };
+
+  /** Sends what changed. False when the key would be refused: nothing is sent, the text stays. */
+  const commit = (): boolean => {
     if (closed.current) {
-      return;
+      return true;
+    }
+
+    // Checked before anything goes: a new URL sent without its key deletes the saved key.
+    const key = keyInput.current?.value.trim() ?? "";
+    const problem = key ? keyProblem(key) : null;
+    if (problem) {
+      setKeyError(problem);
+      keyInput.current?.focus();
+      return false;
     }
 
     const message: SettingsMessage = { type: "settings" };
-    for (const [field, value] of Object.entries(typing.current) as [VoiceField, string][]) {
+    for (const [field, value] of Object.entries(typing.current) as [TextField, string][]) {
       const trimmed = value.trim();
-      const isNewKey = field === "sttApiKey" && trimmed !== "";
-      const isChanged = field !== "sttApiKey" && trimmed !== settings[field];
-      if (isNewKey || isChanged) {
+      if (trimmed !== settings[field]) {
         message[field] = trimmed;
         sent.current[field] = trimmed;
       }
+    }
+    if (key) {
+      message.sttApiKey = key;
+      keyInput.current!.value = "";
     }
     typing.current = {};
     rerender();
@@ -546,11 +559,27 @@ function useVoiceInputDrafts(settings: Settings, onSent: () => void) {
       postNative(message);
       onSent();
     }
+    return true;
   };
 
-  const hasKey = () => settings.sttApiKey !== "not_set" || !!shown("sttApiKey").trim();
+  const keyTyped = () => !!keyInput.current?.value.trim();
+  const hasKey = () => settings.sttApiKey !== "not_set" || keyTyped();
 
-  return { shown, type, commit, hasKey };
+  return { shown, type, typeKey, commit, keyInput, keyTyped, keyError, hasKey };
+}
+
+/** The shell's own rule for a key, said before it would silently drop one. No design. */
+function keyProblem(key: string): string | null {
+  if (/\s/.test(key)) {
+    return "A key can’t contain spaces.";
+  }
+  if (!/^[\x21-\x7e]+$/.test(key)) {
+    return "A key can only contain letters, digits and symbols.";
+  }
+  if (key.length > KEY_MAX_LENGTH) {
+    return `A key can’t be longer than ${KEY_MAX_LENGTH} characters.`;
+  }
+  return null;
 }
 
 /** Settings 1 with T1 (key not set) and T2 (Test failed). */
@@ -564,58 +593,95 @@ function VoiceInputRows(props: {
   const { voice } = props;
   const keyState = props.settings.sttApiKey;
 
-  // T1: "Not set". "unreadable" has no design: a short plain note in the same place.
-  let keyPlaceholder = API_KEY_BULLETS;
+  // T1: "Not set". "unreadable" has no design: a short plain note in the same place. A saved key's
+  // bullets are drawn over the empty field, hidden from screen readers, which get a description.
+  let keyPlaceholder: string | undefined;
+  let keyDescription = "A key is saved. Type a new one to replace it.";
   if (keyState === "not_set") {
     keyPlaceholder = "Not set";
+    keyDescription = "No key is saved.";
   }
   if (keyState === "unreadable") {
     keyPlaceholder = "Saved key can’t be read. Type it again.";
+    keyDescription = "A key is saved but can’t be read. Type it again.";
   }
+  const showBullets = keyState === "set" && !voice.keyTyped();
 
-  const field = (id: VoiceField, extra: { type?: string; placeholder?: string; className?: string } = {}) => (
+  // Moving to another Voice input field is still the same edit: a new URL and its key go to the
+  // shell together.
+  const commitOnLeave = (e: FocusEvent<HTMLInputElement>) => {
+    const next = e.relatedTarget as HTMLElement | null;
+    if (!next?.classList.contains("voice-field")) {
+      voice.commit();
+    }
+  };
+  const commitOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && !isComposing(e)) {
+      e.preventDefault();
+      voice.commit();
+    }
+  };
+  const textField = (id: TextField, label?: string) => (
     <input
       id={`settings-${id}`}
-      className={`field voice-field${extra.className ? ` ${extra.className}` : ""}`}
-      type={extra.type ?? "text"}
+      className="field voice-field"
+      type="text"
+      aria-label={label}
       value={voice.shown(id)}
-      placeholder={extra.placeholder}
       autoComplete="off"
       autoCorrect="off"
       autoCapitalize="off"
       spellCheck={false}
       onChange={(e) => voice.type(id, e.target.value)}
-      onBlur={(e) => {
-        // Moving to another Voice input field is still the same edit: a new URL and its key go
-        // to the shell together.
-        const next = e.relatedTarget as HTMLElement | null;
-        if (!next?.classList.contains("voice-field")) {
-          voice.commit();
-        }
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && !isComposing(e)) {
-          e.preventDefault();
-          voice.commit();
-        }
-      }}
+      onBlur={commitOnLeave}
+      onKeyDown={commitOnEnter}
     />
   );
 
   return (
     <>
       <SettingsRow label="API base URL" htmlFor="settings-sttBaseURL">
-        {field("sttBaseURL")}
+        {textField("sttBaseURL")}
       </SettingsRow>
       <SettingsRow label="API key" htmlFor="settings-sttApiKey">
-        {field("sttApiKey", {
-          type: "password",
-          placeholder: keyPlaceholder,
-          className: keyState === "set" ? "key-saved" : "",
-        })}
+        <span className="field-with-note">
+          <span className="key-field">
+            <input
+              ref={voice.keyInput}
+              id="settings-sttApiKey"
+              className="field voice-field"
+              type="password"
+              defaultValue=""
+              placeholder={keyPlaceholder}
+              aria-describedby="settings-key-state"
+              aria-invalid={voice.keyError ? true : undefined}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              onChange={voice.typeKey}
+              onBlur={commitOnLeave}
+              onKeyDown={commitOnEnter}
+            />
+            {showBullets && (
+              <span className="key-bullets" aria-hidden="true">
+                {API_KEY_BULLETS}
+              </span>
+            )}
+          </span>
+          {voice.keyError && (
+            <span className="settings-value problem key-error" role="alert">
+              {alert12("#E5484D")}
+              {voice.keyError}
+            </span>
+          )}
+        </span>
+        <span id="settings-key-state" hidden>
+          {keyDescription}
+        </span>
       </SettingsRow>
       <SettingsRow label="Model" htmlFor="settings-sttModel">
-        {field("sttModel")}
+        {textField("sttModel", "Speech-to-text model")}
       </SettingsRow>
       <div className="settings-row settings-actions">
         <TestResultNote result={props.testResult} />
@@ -623,10 +689,6 @@ function VoiceInputRows(props: {
           className="button"
           disabled={props.testPending || !voice.hasKey()}
           aria-busy={props.testPending}
-          onMouseDown={(e) => {
-            // Keep the field's blur from racing the click: commit happens in onTest.
-            e.preventDefault();
-          }}
           onClick={props.onTest}
         >
           {props.testPending ? "Testing…" : "Test"}
@@ -644,7 +706,7 @@ function TestResultNote(props: { result: TestResult | null }) {
       {result && !result.ok && (
         <>
           {alert12("#E5484D")}
-          {result.message}
+          <span>{result.message}</span>
         </>
       )}
       {result?.ok && (
@@ -657,15 +719,27 @@ function TestResultNote(props: { result: TestResult | null }) {
   );
 }
 
-/** Setup check 1–5 by Claude Code's state; the states without a frame are marked. */
-function SetupPanel(props: { claudeCode: ClaudeCode; onClose: () => void }) {
+/**
+ * Setup check 1–5 by Claude Code's state; the states without a frame are marked. No onClose:
+ * the launch check, which only Continue closes once Claude Code is found.
+ */
+function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void }) {
   const screen = setupScreen(props.claudeCode.state);
   const rows = setupRows(props.claudeCode);
   const twoButtons = screen.buttons.length > 1;
 
   return (
-    <Dialog name="setup" title={screen.title} showCloseButton={false} onClose={props.onClose} onCancel={props.onClose}>
-      <p className="setup-explanation">{screen.explanation}</p>
+    <Dialog
+      name="setup"
+      title={screen.title}
+      showCloseButton={false}
+      onClose={props.onClose}
+      onCancel={props.onClose}
+    >
+      {/* Announced when Check Again or Choose Location… brings a new state. */}
+      <p className="setup-explanation" role="status">
+        {screen.explanation}
+      </p>
       <div className="setup-checks" role="list">
         {rows.map((row) => (
           <div key={row.label} className={`setup-row ${row.status}`} role="listitem">
@@ -702,7 +776,7 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose: () => void }) {
                 Check Again
               </button>
             )}
-            {screen.buttons.includes("continue") && (
+            {screen.buttons.includes("continue") && props.onClose && (
               <button className="button primary" onClick={props.onClose}>
                 Continue
               </button>
@@ -713,6 +787,129 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose: () => void }) {
     </Dialog>
   );
 }
+
+/**
+ * App / Dialog: 800×584, centred over a scrim that covers the whole window, scrolling inside when
+ * the window is too small. Modal (the native <dialog>): the page behind is inert, Tab stays in the
+ * panel, and no key typed here reaches the canvas.
+ */
+function Dialog(props: {
+  name: PanelName;
+  title: string;
+  /** The close button and a press on the scrim; absent: they do nothing. */
+  onClose?: () => void;
+  /** Escape; absent: it does nothing. */
+  onCancel?: () => void;
+  showCloseButton: boolean;
+  children: ReactNode;
+}) {
+  const overlay = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const onCancel = useRef(props.onCancel);
+  onCancel.current = props.onCancel;
+  const titleId = `panel-title-${props.name}`;
+
+  useLayoutEffect(() => {
+    const dialog = overlay.current!;
+    dialog.showModal();
+    cancelOpenPanel = () => onCancel.current?.();
+    return () => {
+      cancelOpenPanel = null;
+      dialog.close();
+    };
+  }, []);
+
+  // A button that goes away (Check Again turns the panel into "Checking") leaves the focus on the
+  // page's body, where the canvas would take the keys: bring it back into the panel.
+  useEffect(() => {
+    if (!overlay.current?.contains(document.activeElement)) {
+      panel.current?.focus({ preventScroll: true });
+    }
+  });
+
+  useEffect(() => {
+    // Capture on window, ahead of the canvas's own listener on document.
+    const onStrayKey = (e: globalThis.KeyboardEvent) => {
+      if (overlay.current?.contains(e.target as Node)) {
+        return;
+      }
+
+      e.stopPropagation();
+      panel.current?.focus({ preventScroll: true });
+      if (e.key === "Tab") {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onStrayKey, true);
+    return () => window.removeEventListener("keydown", onStrayKey, true);
+  }, []);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
+    // The canvas listens on document; keys typed in the panel stop here.
+    e.stopPropagation();
+    if (e.key === "Tab" && !isComposing(e)) {
+      keepTabInside(e, panel.current!);
+    }
+  };
+
+  const onScrimMouseDown = (e: MouseEvent<HTMLDialogElement>) => {
+    if (e.target === e.currentTarget) {
+      e.preventDefault();
+      props.onClose?.();
+    }
+  };
+
+  return (
+    <dialog
+      ref={overlay}
+      className="panel-overlay"
+      data-panel={props.name}
+      aria-labelledby={titleId}
+      onKeyDown={onKeyDown}
+      onKeyUp={(e) => e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        props.onCancel?.();
+      }}
+      onMouseDown={onScrimMouseDown}
+    >
+      <div ref={panel} className="panel" tabIndex={-1}>
+        <div className="panel-header">
+          <h2 id={titleId} className="panel-title">
+            {props.title}
+          </h2>
+          {props.showCloseButton && (
+            <button className="panel-close" aria-label="Close" onClick={props.onClose}>
+              {CloseIcon}
+            </button>
+          )}
+        </div>
+        <div className="panel-body">{props.children}</div>
+      </div>
+    </dialog>
+  );
+}
+
+function keepTabInside(e: KeyboardEvent, panel: HTMLElement) {
+  const items = [...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")];
+  const first = items[0];
+  const last = items.at(-1);
+  if (!first || !last) {
+    e.preventDefault();
+    return;
+  }
+
+  const active = document.activeElement;
+  if (e.shiftKey && (active === first || active === panel)) {
+    e.preventDefault();
+    last.focus();
+  }
+  if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 
 /** Title, explanation, help and buttons. Setup check 1–5; not_claude_code, not_responding and any
     unknown state have no design. */

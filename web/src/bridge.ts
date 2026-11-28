@@ -23,7 +23,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { discardDrafts, requireDraft, type Draft } from "./draft";
 import { clipboardWithoutRequestLock, forgetRequestLock, withoutRequestLock } from "./lock";
 import { postNative } from "./native";
-import { openSettings } from "./panels";
+import { isPanelOpen, openSettings } from "./panels";
 
 type Api = ExcalidrawImperativeAPI;
 // Elements are handled structurally here; Excalidraw validates them on updateScene.
@@ -732,7 +732,10 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
   edit: editCommand,
   view: viewCommand,
   open_export_dialog: (api) => {
-    api.updateScene({ appState: { openDialog: { name: "imageExport" } } });
+    // Not behind a Settings or Setup check panel.
+    if (!isPanelOpen()) {
+      api.updateScene({ appState: { openDialog: { name: "imageExport" } } });
+    }
     return {};
   },
   set_theme_preference: (api, p) => {
@@ -741,7 +744,9 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
   },
   set_library: setLibrary,
   toggle_library: (api) => {
-    api.toggleSidebar({ name: "default", tab: "library" });
+    if (!isPanelOpen()) {
+      api.toggleSidebar({ name: "default", tab: "library" });
+    }
     return {};
   },
   set_document_info: (api, p) => {
@@ -831,7 +836,7 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 async function editCommand(_api: Api, p: Params) {
   if (isEditingText()) return { native: true };
   // A Settings or Setup check panel covers the canvas: the menu must not change the drawing behind it.
-  if (document.querySelector(".panel-overlay")) return { native: true };
+  if (isPanelOpen()) return { native: true };
   // Excalidraw only takes clipboard events while it has the focus…
   const container = document.querySelector<HTMLElement>(".excalidraw-container");
   if (container && !container.contains(document.activeElement)) container.focus({ preventScroll: true });
@@ -954,7 +959,7 @@ function viewCommand(api: Api, p: Params) {
       break;
     }
     case "toggleLibrary":
-      api.toggleSidebar({ name: "default", tab: "library" });
+      if (!isPanelOpen()) api.toggleSidebar({ name: "default", tab: "library" });
       break;
     default:
       throw new Error(`unknown view action "${p.action}"`);

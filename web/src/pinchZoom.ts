@@ -9,6 +9,7 @@
 
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { isPanelOpen } from "./panels";
 
 /** Fingers resting this long: redraw sharp without waiting for them to lift. */
 const REST_MS = 150;
@@ -49,7 +50,11 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
   // Capture on the window runs before Excalidraw's listeners on the document.
   window.addEventListener(
     "gesturestart",
-    () => {
+    (e) => {
+      if (isPanelOpen()) {
+        blockBehindPanel(e);
+        return;
+      }
       latestScale = null;
       useCachedBitmaps(true);
     },
@@ -59,6 +64,10 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
     "gesturechange",
     (e) => {
       if (passed.has(e)) return;
+      if (isPanelOpen()) {
+        blockBehindPanel(e);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       latestScale = (e as GestureEvent).scale;
@@ -75,4 +84,10 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
     },
     true,
   );
+}
+
+/** A Settings or Setup check panel covers the canvas: a pinch must not zoom it behind the panel. */
+function blockBehindPanel(e: Event) {
+  e.preventDefault();
+  e.stopPropagation();
 }

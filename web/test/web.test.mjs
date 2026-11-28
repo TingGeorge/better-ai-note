@@ -2218,62 +2218,82 @@ test("library shared between windows", async (t) => {
 
 // Part 7: the Settings and Setup check panels (dialogs.tsx). The shell's side is the comment at the
 // top of mac/Sources/ExcalidrawApp/CanvasController.swift; here the test plays the shell.
-test("Settings and Setup check panels", async (t) => {
-  const claudeCode = (state, extra = {}) => ({
-    state,
-    path: "/Users/me/.local/bin/claude",
-    displayPath: "~/.local/bin/claude",
-    version: "2.1.332",
-    signedIn: true,
-    minimumVersion: "2.1.332",
-    ...extra,
-  });
-  const settings = (extra = {}) => ({
-    model: "sonnet",
-    sttBaseURL: "https://api.openai.com/v1",
-    sttModel: "whisper-1",
-    sttApiKey: "set",
-    ...extra,
-  });
-  const shellState = (cc = claudeCode("found"), s = settings()) => ({ ...NOTE_OPEN, claudeCode: cc, settings: s });
-  const h = await startHarness({ session: { shellState: shellState(), theme: "light" } });
-  t.after(() => h.close());
+const panelClaudeCode = (state, extra = {}) => ({
+  state,
+  path: "/Users/me/.local/bin/claude",
+  displayPath: "~/.local/bin/claude",
+  version: "2.1.332",
+  signedIn: true,
+  minimumVersion: "2.1.332",
+  ...extra,
+});
+const NOT_FOUND = { path: null, displayPath: null, version: null, signedIn: null };
+const panelSettings = (extra = {}) => ({
+  model: "sonnet",
+  sttBaseURL: "https://api.openai.com/v1",
+  sttModel: "whisper-1",
+  sttApiKey: "set",
+  ...extra,
+});
+const panelShellState = (cc = panelClaudeCode("found"), s = panelSettings()) => ({ ...NOTE_OPEN, claudeCode: cc, settings: s });
+
+/** Helpers over one harness page for the panel tests. */
+function panelHelpers(h) {
   const p = h.page;
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
-  const texts = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel);
-  const sent = (type) => h.messages.filter((m) => m.type === type);
   const panel = () => p.evaluate(() => document.querySelector(".panel-overlay")?.dataset.panel ?? null);
-  const focusInPanel = () => p.evaluate(() => !!document.querySelector(".panel-overlay")?.contains(document.activeElement));
-  const activeTool = async () => ok(await h.call("diagnostics")).activeTool;
-  const setState = async (state) => {
-    ok(await h.call("set_shell_state", state));
-    await wait(100);
+  /** Two frames: React has drawn what the last message changed. */
+  const drawn = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return {
+    p,
+    exists,
+    panel,
+    drawn,
+    texts: (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel),
+    sent: (type) => h.messages.filter((m) => m.type === type),
+    focusInPanel: () => p.evaluate(() => !!document.querySelector(".panel-overlay")?.contains(document.activeElement)),
+    activeTool: async () => ok(await h.call("diagnostics")).activeTool,
+    setState: async (state) => {
+      ok(await h.call("set_shell_state", state));
+      await drawn();
+    },
+    openSettings: async () => {
+      await p.click(".titlebar-settings");
+      await waitFor(async () => (await panel()) === "settings", 3000, "Settings open");
+    },
+    openSetup: async () => {
+      await p.click(".statusbar-claude-code");
+      await waitFor(async () => (await panel()) === "setup", 3000, "Setup open");
+    },
+    close: async () => {
+      await p.keyboard.press("Escape");
+      await waitFor(async () => (await panel()) === null, 3000, "panel closed");
+    },
+    fill: async (field, text) => {
+      await p.click(`#settings-${field}`);
+      await p.keyboard.press("ControlOrMeta+a");
+      await p.keyboard.type(text);
+    },
+    fieldValue: (field) => p.evaluate((f) => document.querySelector(`#settings-${f}`).value, field),
   };
-  const openSettings = async () => {
-    await p.click(".titlebar-settings");
-    await waitFor(async () => (await panel()) === "settings", 3000, "Settings open");
-  };
-  const close = async () => {
-    await p.keyboard.press("Escape");
-    await waitFor(async () => (await panel()) === null, 3000, "panel closed");
-  };
-  const fill = async (field, text) => {
-    await p.click(`#settings-${field}`);
-    await p.keyboard.press("ControlOrMeta+a");
-    await p.keyboard.type(text);
-  };
-  const fieldValue = (field) => p.evaluate((f) => document.querySelector(`#settings-${f}`).value, field);
+}
+
+test("Settings and Setup check panels", async (t) => {
+  const h = await startHarness({ session: { shellState: panelShellState(), theme: "light" } });
+  t.after(() => h.close());
+  const { p, exists, panel, drawn, texts, sent, focusInPanel, activeTool, setState, openSettings, openSetup, close, fill, fieldValue } =
+    panelHelpers(h);
+  const claudeCode = panelClaudeCode;
+  const settings = panelSettings;
+  const shellState = panelShellState;
 
   await t.test("the gear opens Settings: a labelled modal dialog, focus inside, the gear pressed", async () => {
-    await p.click(".titlebar-settings");
-    await waitFor(async () => (await panel()) === "settings", 3000, "Settings open");
+    await openSettings();
     const dialog = await p.evaluate(() => {
       const d = document.querySelector(".panel-overlay");
       return {
         tag: d.tagName,
         modal: d.matches(":modal"),
-        ariaModal: d.getAttribute("aria-modal"),
         label: document.getElementById(d.getAttribute("aria-labelledby")).textContent,
         panel: d.querySelector(".panel").getBoundingClientRect().toJSON(),
         gear: getComputedStyle(document.querySelector(".titlebar-settings")).backgroundColor,
@@ -2281,7 +2301,6 @@ test("Settings and Setup check panels", async (t) => {
     });
     assert.equal(dialog.tag, "DIALOG");
     assert.equal(dialog.modal, true);
-    assert.equal(dialog.ariaModal, "true");
     assert.equal(dialog.label, "Settings");
     assert.deepEqual([dialog.panel.width, dialog.panel.height], [800, 584]);
     assert.equal(dialog.gear, "rgb(236, 236, 240)");
@@ -2294,6 +2313,12 @@ test("Settings and Setup check panels", async (t) => {
     assert.deepEqual(await texts(".settings-label > :first-child"), [
       "Theme", "Status", "Location", "Model", "API base URL", "API key", "Model",
     ]);
+    // the two "Model" controls have their own names
+    const names = await p.evaluate(() => [
+      document.querySelector(".segmented[aria-label='Claude Code model']") !== null,
+      document.querySelector("#settings-sttModel").getAttribute("aria-label"),
+    ]);
+    assert.deepEqual(names, [true, "Speech-to-text model"]);
   });
 
   await t.test("Escape closes; focus goes back to the gear; Tab never leaves the panel", async () => {
@@ -2319,13 +2344,31 @@ test("Settings and Setup check panels", async (t) => {
     assert.equal(await panel(), null);
   });
 
+  await t.test("the close button and the scrim send what was typed; Escape drops it", async () => {
+    const before = sent("settings").length;
+    await openSettings();
+    await fill("sttModel", "by-close-button");
+    await p.click(".panel-close");
+    assert.equal(await panel(), null);
+    assert.deepEqual(sent("settings").at(-1), { type: "settings", sttModel: "by-close-button" });
+    await openSettings();
+    await fill("sttModel", "by-scrim");
+    await p.mouse.click(200, 400);
+    assert.equal(await panel(), null);
+    assert.deepEqual(sent("settings").at(-1), { type: "settings", sttModel: "by-scrim" });
+    await openSettings();
+    await fill("sttModel", "dropped");
+    await close();
+    assert.equal(sent("settings").length, before + 2);
+    await setState(shellState());
+  });
+
   await t.test("the shell's open_settings, the status bar and the AI toast's Open Setup open the panels", async () => {
     ok(await h.call("open_settings"));
     await waitFor(async () => (await panel()) === "settings", 3000, "open_settings");
     await close();
-    await p.click(".statusbar-claude-code");
-    await waitFor(async () => (await panel()) === "setup", 3000, "status bar");
-    assert.equal(await p.evaluate(() => document.querySelector(".panel-close")), null, "Setup has no close button");
+    await openSetup();
+    assert.equal(await exists(".panel-close"), false, "Setup has no close button");
     await close();
 
     await p.click(".ai-button");
@@ -2341,10 +2384,10 @@ test("Settings and Setup check panels", async (t) => {
     assert.equal(await p.evaluate(() => document.activeElement.classList.contains("excalidraw-container")), true);
   });
 
-  await t.test("Settings 3's Open Setup swaps Settings for the Setup check", async () => {
-    await setState(shellState(claudeCode("not_found", { path: null, displayPath: null, version: null, signedIn: null })));
+  await t.test("Settings 3's Open Setup swaps Settings for the Setup check; a later problem opens nothing", async () => {
+    await setState(shellState(claudeCode("not_found", NOT_FOUND)));
+    assert.equal(await panel(), null, "found at launch, a problem later: only the status bar says so");
     await openSettings();
-    assert.equal(await exists("#settings-sttBaseURL"), true);
     assert.deepEqual(await texts(".settings-label > :first-child"), ["Theme", "Status", "API base URL", "API key", "Model"]);
     assert.deepEqual(await texts(".settings-hint"), ["AI features are off until Claude Code is installed and signed in."]);
     await p.click('.panel button:text-is("Open Setup")');
@@ -2355,24 +2398,33 @@ test("Settings and Setup check panels", async (t) => {
     await setState(shellState());
   });
 
-  await t.test("Theme and Model; Choose Location…", async () => {
+  await t.test("Theme and Model; the chosen segment sends nothing; Choose Location…", async () => {
     await openSettings();
     const pressed = (group) =>
       p.evaluate((g) => document.querySelector(`[aria-label="${g}"] [aria-pressed="true"]`).textContent, group);
     assert.equal(await pressed("Theme"), "Light");
-    assert.equal(await pressed("Model"), "Sonnet");
+    assert.equal(await pressed("Claude Code model"), "Sonnet");
 
-    await p.click('[aria-label="Model"] >> text=Opus');
+    const settingsBefore = sent("settings").length;
+    const themeBefore = sent("themePreference").length;
+    await p.click('[aria-label="Claude Code model"] >> text=Sonnet');
+    await p.click('[aria-label="Theme"] >> text=Light');
+    assert.equal(sent("settings").length, settingsBefore);
+    assert.equal(sent("themePreference").length, themeBefore);
+
+    await p.click('[aria-label="Claude Code model"] >> text=Opus');
     assert.deepEqual(sent("settings").at(-1), { type: "settings", model: "opus" });
-    assert.equal(await pressed("Model"), "Sonnet", "drawn from the shell's state, not guessed");
+    assert.equal(await pressed("Claude Code model"), "Sonnet", "drawn from the shell's state, not guessed");
     await setState(shellState(claudeCode("found"), settings({ model: "opus" })));
-    assert.equal(await pressed("Model"), "Opus");
+    assert.equal(await pressed("Claude Code model"), "Opus");
 
     await p.click('[aria-label="Theme"] >> text=Dark');
     assert.deepEqual(sent("themePreference").at(-1), { type: "themePreference", value: "dark" });
     await waitFor(() => exists(".excalidraw.theme--dark"), 3000, "dark canvas");
-    await p.click('[aria-label="Theme"] >> text=Light');
-    await waitFor(async () => !(await exists(".excalidraw.theme--dark")), 3000, "light canvas");
+    // the View menu's Toggle Theme while the panel is up: the control follows
+    ok(await h.call("view", { action: "toggleTheme" }));
+    await waitFor(async () => (await pressed("Theme")) === "Light", 3000, "Theme control follows the menu");
+    assert.equal(await exists(".excalidraw.theme--dark"), false);
 
     await p.click('.panel button:text-is("Choose Location…")');
     assert.equal(sent("chooseClaudeCode").length, 1);
@@ -2402,47 +2454,99 @@ test("Settings and Setup check panels", async (t) => {
     await close();
   });
 
-  await t.test("the key: never sent empty; a new URL and its key go in one message", async () => {
+  await t.test("a new URL and its key go in one message: by Tab, by clicking labels, key first, Enter", async () => {
+    const url = "https://stt.example.com/v1";
+    const sentSince = (n) => sent("settings").slice(n);
+    await openSettings();
+
+    let before = sent("settings").length;
+    await fill("sttBaseURL", url);
+    await p.keyboard.press("Tab");
+    await p.keyboard.type("sk-tab");
+    await p.keyboard.press("Tab");
+    assert.deepEqual(sentSince(before), [], "still inside the Voice input fields");
+    await p.keyboard.press("Tab");
+    assert.deepEqual(sentSince(before), [{ type: "settings", sttBaseURL: url, sttApiKey: "sk-tab" }]);
+    await setState(shellState());
+
+    // key first, then the URL by clicking its label and the grey row: one message
+    before = sent("settings").length;
+    await fill("sttApiKey", "sk-label");
+    await p.click('label[for="settings-sttBaseURL"]');
+    assert.equal(await p.evaluate(() => document.activeElement.id), "settings-sttBaseURL", "the label focuses its field");
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.type(url);
+    const row = await p.evaluate(() => document.querySelector(".settings-actions").getBoundingClientRect().toJSON());
+    await p.mouse.click(row.x + 20, row.y + row.height / 2);
+    assert.deepEqual(sentSince(before), [], "a press on the row keeps the edit going");
+    await p.keyboard.press("Enter");
+    assert.deepEqual(sentSince(before), [{ type: "settings", sttBaseURL: url, sttApiKey: "sk-label" }]);
+    await setState(shellState(claudeCode("found"), settings({ sttBaseURL: url })));
+    assert.equal(await fieldValue("sttApiKey"), "", "the key field is empty once sent");
+    await close();
+    await setState(shellState());
+  });
+
+  await t.test("the key: never sent empty, never kept in the page, refused keys are said so", async () => {
     await openSettings();
     const before = sent("settings").length;
+    const attribute = () => p.evaluate(() => document.querySelector("#settings-sttApiKey").getAttribute("value"));
     assert.equal(await fieldValue("sttApiKey"), "", "the key never comes to the page");
     assert.equal(await p.evaluate(() => document.querySelector("#settings-sttApiKey").type), "password");
     await fill("sttApiKey", "   ");
     await p.keyboard.press("Enter");
     assert.equal(sent("settings").length, before, "an empty key leaves the saved one");
 
-    await fill("sttBaseURL", "https://stt.example.com/v1");
-    await p.keyboard.press("Tab");
-    await p.keyboard.type("sk-new");
-    await p.keyboard.press("Tab");
-    assert.equal(sent("settings").length, before, "still inside the Voice input fields");
-    await p.keyboard.press("Tab");
-    assert.deepEqual(sent("settings").slice(before), [
-      { type: "settings", sttBaseURL: "https://stt.example.com/v1", sttApiKey: "sk-new" },
-    ]);
-    await setState(shellState(claudeCode("found"), settings({ sttBaseURL: "https://stt.example.com/v1" })));
-    assert.equal(await fieldValue("sttApiKey"), "", "the field empties once the shell has the key");
+    await fill("sttApiKey", "sk-secret-123");
+    assert.notEqual(await attribute(), "sk-secret-123", "not copied into the DOM's value attribute");
+    await p.keyboard.press("Enter");
+    assert.deepEqual(sent("settings").at(-1), { type: "settings", sttApiKey: "sk-secret-123" });
+    assert.equal(await fieldValue("sttApiKey"), "", "emptied right after it was sent");
+    assert.notEqual(await attribute(), "sk-secret-123");
 
-    // Escape drops an edit nobody committed
-    await fill("sttModel", "dropped");
+    // the shell's rule, checked here: nothing is sent, the text stays, one line says why
+    await fill("sttModel", "whisper-9");
+    await fill("sttApiKey", "Bearer sk-1");
+    await p.keyboard.press("Enter");
+    assert.equal(sent("settings").length, before + 1, "neither the key nor the model went");
+    assert.equal(await fieldValue("sttApiKey"), "Bearer sk-1");
+    assert.deepEqual(await texts(".key-error"), ["A key can’t contain spaces."]);
+    await p.click(".panel-close");
+    assert.equal(await panel(), "settings", "the close button does not drop it silently");
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.type("sk-1");
+    assert.equal(await exists(".key-error"), false, "typing again takes the line away");
+    await p.keyboard.press("Enter");
+    assert.deepEqual(sent("settings").at(-1), { type: "settings", sttModel: "whisper-9", sttApiKey: "sk-1" });
     await close();
-    assert.equal(sent("settings").length, before + 1);
     await setState(shellState());
   });
 
-  await t.test("the key's three states: bullets, T1's Not set (Test disabled), unreadable", async () => {
+  await t.test("the key's three states: bullets (hidden from screen readers), T1's Not set, unreadable", async () => {
     await openSettings();
-    const key = () => p.evaluate(() => document.querySelector("#settings-sttApiKey").placeholder);
+    const key = () => p.evaluate(() => {
+      const field = document.querySelector("#settings-sttApiKey");
+      return {
+        placeholder: field.placeholder,
+        bullets: document.querySelector(".key-bullets")?.textContent ?? null,
+        description: document.getElementById(field.getAttribute("aria-describedby")).textContent,
+      };
+    });
     const testDisabled = () => p.evaluate(() => document.querySelector(".settings-actions .button").disabled);
-    assert.equal(await key(), "••••••••••••••••••••");
+    assert.deepEqual(await key(), {
+      placeholder: "",
+      bullets: "••••••••••••••••••••",
+      description: "A key is saved. Type a new one to replace it.",
+    });
+    assert.equal(await p.evaluate(() => document.querySelector(".key-bullets").getAttribute("aria-hidden")), "true");
     assert.equal(await testDisabled(), false);
     await setState(shellState(claudeCode("found"), settings({ sttApiKey: "not_set" })));
-    assert.equal(await key(), "Not set");
+    assert.deepEqual(await key(), { placeholder: "Not set", bullets: null, description: "No key is saved." });
     assert.equal(await testDisabled(), true);
     await fill("sttApiKey", "sk-typed");
     assert.equal(await testDisabled(), false, "a typed key can be tested");
     await setState(shellState(claudeCode("found"), settings({ sttApiKey: "unreadable" })));
-    assert.match(await key(), /can’t be read/);
+    assert.match((await key()).placeholder, /can’t be read/);
     await close();
     await setState(shellState());
   });
@@ -2460,7 +2564,12 @@ test("Settings and Setup check panels", async (t) => {
     const order = h.messages.slice(before).map((m) => m.type).filter((type) => type !== "titlebarHoles" && type !== "editState");
     assert.deepEqual(order, ["settings", "testSpeechToText"]);
     assert.deepEqual(await button(), { text: "Testing…", disabled: true });
-    await p.click(".settings-actions .button", { force: true });
+    // the guard itself, past the disabled button
+    await p.evaluate(() => {
+      const b = document.querySelector(".settings-actions .button");
+      b.disabled = false;
+      b.click();
+    });
     assert.equal(sent("testSpeechToText").length, 1, "a second Test while one runs is not sent");
 
     // closing and opening again does not forget the running Test
@@ -2470,14 +2579,28 @@ test("Settings and Setup check panels", async (t) => {
 
     const message = "Test failed: The speech-to-text service at api.openai.com answered HTTP 401: bad key";
     ok(await h.call("stt_test_result", { ok: false, message }));
-    await wait(100);
-    assert.equal(await result(), message);
+    await waitFor(async () => (await result()) === message, 3000, "failure shown");
     assert.deepEqual(await button(), { text: "Test", disabled: false });
+    const selectable = await p.evaluate(() => getComputedStyle(document.querySelector(".test-result")).userSelect);
+    assert.equal(selectable, "text");
 
     await p.click(".settings-actions .button");
     ok(await h.call("stt_test_result", { ok: true }));
-    await wait(100);
-    assert.equal(await result(), "Test passed");
+    await waitFor(async () => (await result()) === "Test passed", 3000, "success shown");
+    await close();
+    await setState(shellState());
+  });
+
+  await t.test("a Test answer is dropped when the settings changed while it ran", async () => {
+    await openSettings();
+    const result = () => p.evaluate(() => document.querySelector(".test-result").textContent);
+    await p.click(".settings-actions .button");
+    await fill("sttModel", "changed-meanwhile");
+    await p.keyboard.press("Enter");
+    ok(await h.call("stt_test_result", { ok: true }));
+    await waitFor(async () => (await p.evaluate(() => document.querySelector(".settings-actions .button").textContent)) === "Test",
+      3000, "no longer pending");
+    assert.equal(await result(), "", "the answer was about the old settings");
     await close();
     await setState(shellState());
   });
@@ -2503,7 +2626,7 @@ test("Settings and Setup check panels", async (t) => {
         help: null,
         buttons: [],
       }],
-      [claudeCode("not_found", { path: null, displayPath: null, version: null, signedIn: null }), {
+      [claudeCode("not_found", NOT_FOUND), {
         title: "Claude Code not found",
         rows: [
           ["failed", "Claude Code installed", "Not found in the usual locations"],
@@ -2574,8 +2697,9 @@ test("Settings and Setup check panels", async (t) => {
         buttons: ["Check Again"],
       }],
     ];
-    await p.click(".statusbar-claude-code");
-    await waitFor(async () => (await panel()) === "setup", 3000, "Setup");
+    await openSetup();
+    assert.equal(await p.evaluate(() => document.querySelector(".setup-explanation").getAttribute("role")), "status",
+      "a new state is announced");
     for (const [cc, expected] of cases) {
       await setState(shellState(cc));
       assert.deepEqual(await view(), expected, cc.state);
@@ -2598,9 +2722,8 @@ test("Settings and Setup check panels", async (t) => {
   });
 
   await t.test("Check Again, Choose Location… and Continue", async () => {
-    await setState(shellState(claudeCode("not_found", { path: null, displayPath: null, version: null, signedIn: null })));
-    await p.click(".statusbar-claude-code");
-    await waitFor(async () => (await panel()) === "setup", 3000, "Setup");
+    await setState(shellState(claudeCode("not_found", NOT_FOUND)));
+    await openSetup();
     const choose = sent("chooseClaudeCode").length;
     await p.click('.panel button:text-is("Choose Location…")');
     assert.equal(sent("chooseClaudeCode").length, choose + 1);
@@ -2617,13 +2740,18 @@ test("Settings and Setup check panels", async (t) => {
     assert.equal(await panel(), null);
   });
 
-  await t.test("keys typed in a panel never reach the canvas; the Edit menu leaves the canvas alone", async () => {
+  await t.test("keys typed in a panel never reach the canvas; menu commands leave the canvas alone", async () => {
     await openSettings();
     await fill("sttModel", "r2 x");
     await p.keyboard.press("Backspace");
     assert.equal(await activeTool(), "selection");
     assert.equal(await fieldValue("sttModel"), "r2 ");
     assert.deepEqual(ok(await h.call("edit", { action: "undo" })), { native: true });
+    ok(await h.call("open_export_dialog"));
+    ok(await h.call("toggle_library"));
+    await drawn();
+    assert.equal(await exists(".Modal"), false, "no export dialog behind the panel");
+    assert.equal(await exists(".layer-ui__library"), false, "no library behind the panel");
     await close();
     await p.mouse.click(700, 600);
     await p.keyboard.press("r");
@@ -2631,10 +2759,28 @@ test("Settings and Setup check panels", async (t) => {
     await p.keyboard.press("v");
   });
 
-  await t.test("the shell's state never opens a panel by itself", async () => {
-    await setState(shellState(claudeCode("not_found", { path: null, displayPath: null, version: null, signedIn: null })));
-    assert.equal(await panel(), null);
-    await setState(shellState());
+  await t.test("the command palette: not opened behind a panel, closed when one opens", async () => {
+    const palette = () => exists(".command-palette-dialog");
+    const scene = async () => ok(await h.call("status")).elementCount;
+    const elements = await scene();
+    await openSettings();
+    await p.click("#settings-sttModel");
+    await p.keyboard.press("ControlOrMeta+/");
+    await p.keyboard.press("ControlOrMeta+Shift+P");
+    await p.keyboard.press("Enter");
+    await drawn();
+    assert.equal(await palette(), false);
+    assert.equal(await scene(), elements, "the canvas is unchanged");
+    assert.deepEqual(sent("menu"), [], "no command ran");
+    await close();
+
+    await p.mouse.click(700, 600);
+    await p.keyboard.press("ControlOrMeta+/");
+    await waitFor(palette, 3000, "the palette opens on the canvas");
+    ok(await h.call("open_settings"));
+    await waitFor(async () => (await panel()) === "settings", 3000, "Settings open");
+    await waitFor(async () => !(await palette()), 3000, "the palette closed");
+    await close();
   });
 
   await t.test("a window too small for the panel: equal margins, below the title bar row, the body scrolls", async () => {
@@ -2648,9 +2794,10 @@ test("Settings and Setup check panels", async (t) => {
     assert.ok(box.y >= 40, `panel top ${box.y}`);
     assert.ok(Math.abs(box.y - box.bottom) <= 1, `top ${box.y}, bottom ${box.bottom}`);
     assert.equal(box.scrolls, true);
-    // the scrim takes the clicks in the title bar row
-    const lastHoles = () => h.messages.filter((m) => m.type === "titlebarHoles").at(-1).rects;
-    await waitFor(() => JSON.stringify(lastHoles()).includes("[0,0,960,600]"), 3000, "the scrim as a title bar hole");
+    // the title bar row: the gear and the toggle stay holes; the rest drags the window, as beside a sheet
+    await drawn();
+    const holes = h.messages.filter((m) => m.type === "titlebarHoles").at(-1).rects;
+    assert.deepEqual(holes.map(([, , w, hgt]) => [w, hgt]), [[28, 28], [28, 28]], JSON.stringify(holes));
     await close();
     await p.setViewportSize({ width: 1280, height: 800 });
   });
@@ -2658,5 +2805,58 @@ test("Settings and Setup check panels", async (t) => {
   await t.test("offline and no page errors", () => {
     assert.deepEqual(h.external, []);
     assert.deepEqual(h.errors, []);
+  });
+});
+
+// The owner's design: when Claude Code has a problem at launch, the Setup check opens by itself,
+// has no close button and stays until Claude Code is found.
+test("the Setup check at launch", async (t) => {
+  await t.test("the session already says not found: it opens and only Continue closes it, once found", async () => {
+    const h = await startHarness({ session: { shellState: panelShellState(panelClaudeCode("not_found", NOT_FOUND)) } });
+    try {
+      const { p, panel, setState, openSettings } = panelHelpers(h);
+      await waitFor(async () => (await panel()) === "setup", 3000, "Setup at launch");
+      await p.keyboard.press("Escape");
+      await p.mouse.click(100, 400);
+      ok(await h.call("open_settings"));
+      await setState(panelShellState(panelClaudeCode("not_signed_in", { signedIn: false })));
+      assert.equal(await panel(), "setup", "Escape, the scrim and Settings do not take it away");
+      await setState(panelShellState(panelClaudeCode("found")));
+      assert.equal(await panel(), "setup", "found: it stays until Continue");
+      await p.click('.panel button:text-is("Continue")');
+      assert.equal(await panel(), null);
+      // later problems only show in the status bar; opening it then closes normally
+      await setState(panelShellState(panelClaudeCode("not_found", NOT_FOUND)));
+      assert.equal(await panel(), null);
+      await openSettings();
+      await p.keyboard.press("Escape");
+      assert.equal(await panel(), null);
+      assert.deepEqual(h.errors, []);
+    } finally {
+      await h.close();
+    }
+  });
+
+  await t.test("checking at launch, then a problem: it opens; checking, then found: it does not", async () => {
+    const h = await startHarness({ session: { shellState: panelShellState(panelClaudeCode("checking")) } });
+    try {
+      const { panel, setState } = panelHelpers(h);
+      assert.equal(await panel(), null, "not while checking");
+      await setState(panelShellState(panelClaudeCode("version_too_old", { version: "2.1.200", signedIn: null })));
+      await waitFor(async () => (await panel()) === "setup", 3000, "Setup after the first check");
+    } finally {
+      await h.close();
+    }
+
+    const fine = await startHarness({ session: { shellState: panelShellState(panelClaudeCode("checking")) } });
+    try {
+      const { panel, setState } = panelHelpers(fine);
+      await setState(panelShellState(panelClaudeCode("found")));
+      await setState(panelShellState(panelClaudeCode("checking")));
+      await setState(panelShellState(panelClaudeCode("not_found", NOT_FOUND)));
+      assert.equal(await panel(), null, "a problem after the first check opens nothing");
+    } finally {
+      await fine.close();
+    }
   });
 });

@@ -36,8 +36,9 @@ const menu = (action: "new" | "open" | "save") => () => postNative({ type: "menu
 /** Height of the title bar row (shell.tsx), which the window's traffic lights share. */
 const TITLEBAR_HEIGHT = 40;
 /** What in that row is clickable; the rest of the row drags the window: the title bar's own
-    buttons, and Excalidraw's dialogs and the page's panels, which cover the whole window. */
-const TITLEBAR_BUTTONS = ".titlebar button, .Modal, .panel-overlay";
+    buttons, and Excalidraw's dialogs, which cover the whole window. The page's panels stay out
+    of the row (dialogs.css), which then drags the window as beside a macOS sheet. */
+const TITLEBAR_BUTTONS = ".titlebar button, .Modal";
 
 /** Keeps the app told where the buttons in the title bar row are (event-driven, no polling). */
 function useTitlebarHoles() {
