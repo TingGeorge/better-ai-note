@@ -174,9 +174,14 @@ test("keeps_a_round_that_ends_in_another_api_error_or_one_without_its_api_error_
         user("p8", "u8"),
         { type: "assistant", uuid: "e8", isApiErrorMessage: true, error: "server_error" },
     ];
+    const usageLimit = [
+        user("p9", "u9"),
+        { type: "assistant", uuid: "e9", isApiErrorMessage: true, apiError: "usage_limit_reached" },
+    ];
     const unmarked = [user("p9", "u9"), { type: "assistant", uuid: "e9", isApiErrorMessage: true }];
 
     expect(withoutRefusedRequests(fresh([...answered, overloaded])).rounds).toHaveLength(3);
+    expect(withoutRefusedRequests(fresh([...answered, usageLimit])).rounds).toHaveLength(3);
     expect(withoutRefusedRequests(fresh([...answered, unmarked])).rounds).toHaveLength(3);
 });
 

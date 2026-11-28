@@ -89,9 +89,9 @@ export async function openMemory(noteFolder: string, options: OpenOptions): Prom
  * A request is finished: compacts the memory when it has 15 rounds or is over 250K tokens, in the
  * background (call it without await; the next openMemory waits for it). After "needs_credits" it
  * always compacts, to under 200K, and drops the refused requests at the end: a refused request adds
- * no usage, so neither rule would ever fire. Never throws: a failure leaves the file byte for byte as it was
- * and is logged, and the next round tries again. Does nothing when the SDK failed to write this
- * request into the file. `summarize` is writeSummary; tests pass a fake.
+ * no usage, so neither rule would ever fire. Never throws: a failure leaves the file byte for byte
+ * as it was and is logged, and the next round tries again. Does nothing when the SDK failed to
+ * write this request into the file. `summarize` is writeSummary; tests pass a fake.
  */
 export async function compactAfterRound(
     memory: Memory,

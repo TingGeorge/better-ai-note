@@ -119,8 +119,9 @@ export function roundsToKeep(memory: SplitMemory): number {
  * write system entries after it, e.g. turn_duration); other API errors (overloaded, server_error)
  * are rounds.
  * ponytail: that the refusal's entry carries apiError on disk is read from the claude binary and
- * seen for other API errors (usage_limit_reached), never for this one; without the field the round
- * is kept (the compaction then drops one real round fewer). Recheck after a Claude Code upgrade.
+ * seen for other API errors (usage_limit_reached), never for this one. Without the field the
+ * refused request stays a round and takes a kept slot, so one real round more is summarized on
+ * each refusal and the refused prompts pile up. Recheck after a Claude Code upgrade.
  * ponytail: a request refused partway, after some canvas tool calls worked, is dropped whole: its
  * canvas work stays on the canvas, but the AI no longer remembers doing it. Upgrade path: keep the
  * round up to the refused call.
