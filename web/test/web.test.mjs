@@ -7342,3 +7342,20 @@ test("⌘W and File > Close with a panel up close the panel, not the note", asyn
     assert.equal(passedOn, true, "the launch Setup check can't close: ⌘W goes on to the menu");
     assert.equal(await required.panel(), "setup");
 });
+
+test("the toolbar's More tools button has a name for VoiceOver", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+
+    const trigger = await h.page.evaluate(() => {
+        const button = document.querySelector(".App-toolbar__extra-tools-trigger");
+        return [button.getAttribute("aria-label"), button.dataset.macTip];
+    });
+    assert.deepEqual(trigger, ["More tools", "More tools"]);
+    const unnamed = await h.page.evaluate(() =>
+        [...document.querySelectorAll("button[data-mac-tip]")]
+            .filter((b) => !b.getAttribute("aria-label") && !b.textContent.trim())
+            .map((b) => b.className),
+    );
+    assert.deepEqual(unnamed, [], "no button with a tooltip and no name");
+});

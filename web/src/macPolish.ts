@@ -135,6 +135,12 @@ function adoptTitles(root: ParentNode) {
         if (title) {
             el.dataset.macTip = macShortcutsIn(title);
             el.removeAttribute("title");
+            // The title was the button's only name (Excalidraw's "More tools" trigger): VoiceOver
+            // keeps it as the label.
+            const isUnnamedButton =
+                el.matches("button:not([aria-label], [aria-labelledby])") &&
+                !el.textContent?.trim();
+            if (isUnnamedButton) el.setAttribute("aria-label", title);
         } else if (
             !el.dataset.macTip &&
             el.matches("button[aria-label]") &&
