@@ -808,7 +808,7 @@
     </div>
     <div class="note" id="f-step9" style="--c:#4a9eed">
       <h3>9 Compact? <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></h3>
-      <p>回應送出後，Memory 看兩件事：滿 15 輪了嗎？上下文超過 25 萬 token 嗎？有一個是，就在背景壓縮（Haiku 寫新摘要）。不在一輪中間做。失敗就這次不壓、下一輪再試，使用者已經拿到的回應不受影響。</p>
+      <p>回應送出後，Memory 看兩件事：滿 15 輪了嗎？上下文超過 25 萬 token 嗎？有一個是，就在背景壓縮（Haiku 寫新摘要）。不在一輪中間做。回答完馬上自己開始，不等下一個請求；壓縮還沒跑完時來了新請求，請求等它跑完（狀態列顯示整理記憶）。失敗就這次不壓、下一輪再試，使用者已經拿到的回應不受影響。</p>
     </div>
     <div class="note" id="f-cc" style="--c:#868e96">
       <h3>Claude Code（第 6 步裡）</h3>
@@ -1049,9 +1049,10 @@ Authorization: Bearer &lt;token&gt;
     <div class="row"><b>一輪是什麼</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 使用者的一個請求，加上 AI 為它做的全部事情：工具呼叫、結果、圖片、回答。記憶只在輪與輪之間切，不會把一輪切成兩半。</span></div>
     <div class="row"><b>滿 15 輪</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 最舊的 10 輪和舊摘要交給 Summarizer，寫成一段新摘要取代舊的；最新 5 輪原樣留著。</span></div>
     <div class="row"><b>25 萬門檻</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 一輪做完後，上下文超過 25 萬 token 就壓縮，就算還沒滿 15 輪。30 萬是目標上限，不是硬性的：一輪做到一半超過了也不打斷，讓它做完、使用者拿到回答，再壓縮。永遠不在一輪中間壓縮。模型的視窗是 100 萬，超過 30 萬一點不會壞。</span></div>
-    <div class="row"><b>什麼時候跑</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> AI 回答完之後，在背景跑，摘要由 Haiku 寫。</span></div>
+    <div class="row"><b>門檻先觸發時留幾輪</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 25 萬觸發時還沒滿 15 輪：一樣先留最新 5 輪；留 5 輪還是超過，就少留，但最少留 3 輪。留 3 輪還是超過也接受（30 萬不是硬性上限）。</span></div>
+    <div class="row"><b>什麼時候跑</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> AI 回答完之後馬上自己開始，在背景跑，摘要由 Haiku 寫；不等使用者的下一個請求。壓縮還在跑時使用者送了新請求：請求等它跑完（實驗約 4 秒）再開始，這樣記憶檔不會同時被兩邊改。等的時候狀態列顯示平常的工作中狀態，加一句「正在整理記憶」的字（英文怎麼寫還沒決定）。</span></div>
     <div class="row"><b>還原</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 還原樣留著的那幾輪裡的東西，AI 能照原樣還回來；更早的，用 ⌘Z，或叫 AI 照摘要重畫。</span></div>
-    <div class="row"><b>壓縮失敗</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 例如 Haiku 那次呼叫出錯：這次不壓，記憶檔原樣留著，下一輪回答完再試。請求本身不受影響。一直失敗、上下文遠超過門檻時怎麼辦：還沒談。</span></div>
+    <div class="row"><b>壓縮失敗</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 例如 Haiku 那次呼叫出錯：這次不壓，記憶檔原樣留著，下一輪回答完再試。請求本身不受影響。一直失敗：每一輪回答完都再試一次；請求照常進行，不會因為記憶很大就失敗。</span></div>
     <div class="row"><b>SDK 的自動壓縮</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 要關掉或設得很遠，才不會在一輪中間插手。改好之後，<a href="#agent-settings"><code>autoCompactWindow</code> 的 300000</a> 和「在 SDK 壓縮點裁檔」的規則（下面）都拿掉。</span></div>
     <div class="row"><b>實驗過的做法</b><span><a href="experiments/self-compaction.ts"><code>experiments/self-compaction.ts</code></a>，Haiku，SDK 0.3.332。下面五條都量過，程式還沒照這樣改。</span></div>
     <div class="row"><b>記憶怎麼交回 SDK</b><span>記憶檔還是 SDK 的對話紀錄，由我們自己改寫：開頭<b>一筆</b>普通的使用者訊息放摘要（<code>parentUuid</code> 是 null，用這份筆記的 <code>sessionId</code>），後面接最新幾輪，和 SDK 寫的一模一樣；第一筆留下來的訊息的 <code>parentUuid</code> 改成摘要那筆的 <code>uuid</code>。結果：SDK 接續不報錯；知道摘要裡和留下的幾輪裡的事，不知道被拿掉的；新的幾輪照常接上去；之後的請求快取照樣命中；已改寫過的檔再壓縮一次也可以。留下的幾輪裡的圖片會再送給模型。副作用：每次改寫後的第一個請求，SDK 會再加一次對話開始時的附件。</span></div>
