@@ -85,23 +85,25 @@
 
 ## Swift 外殼的使用體驗（2026-11-28，外殼 UX 分支）
 
-只改行為，不改樣子。網頁只改了側邊欄一處（`bridge.ts` 的 `view` 多 `toggleSidebar`、`shell.tsx` 送 `{ type: "sidebar", open }`）。約定寫在 `CanvasController.swift` 最上面。
+只改行為，不改樣子。網頁只改了幾行：`bridge.ts` 的 `view` 多 `toggleSidebar`（面板開著時不動）、`shell.tsx` 送 `{ type: "sidebar", open }`、`dialogs.tsx` 送 `{ type: "panel", open }`，View > Theme 時 Settings 的 Theme 跟著變。約定寫在 `CanvasController.swift` 最上面。
 
-- **選單**：Edit 多「Ask AI…」⌘J、「Stop AI Request」⌘.（只在請求進行中可按）；File 多「Show in Finder」；View 多「Show/Hide Sidebar」⌃⌘S，「Dark Mode」換成「Theme」子選單（System／Light／Dark，和 Settings 一樣，打勾跟著存的設定）；Window 多「Bring All to Front」；App 選單多 Services；Open Recent 沒有筆記時「Clear Menu」是灰的。
+- **選單**：Edit 多「Ask AI…」⌘J、「Stop AI Request」（沒有快捷鍵，只在請求進行中可按；按了一定取消，不管網頁怎麼回）；File 多「Show in Finder」；View 多「Show/Hide Sidebar」⌃⌘S，「Dark Mode」換成「Theme」子選單（System／Light／Dark，和 Settings 一樣，打勾跟著存的設定）；Window 多「Bring All to Front」；App 選單多 Services；Open Recent 沒有筆記時「Clear Menu」是灰的。
+- **⌘. 交給網頁**：選單項目就算灰掉也會吃掉快捷鍵（NSMenu 回 true），所以拿掉 ⌘.，讓它照舊取消提示框、在網頁裡等於 Esc；請求進行中網頁自己用 ⌘. 取消（main 的 `ai.tsx`）。
 - **快捷鍵先給選單**：⌃⌘F、⌃⌘S、⌘N、⌘O、⌘,、⌘J 不再先給網頁（以前 ⌃⌘F 被 Excalidraw 拿去開搜尋、⌃⌘S 會觸發它的存檔）。⌘Z、⌘C 這些編輯鍵照舊給網頁。
-- **⌘W／關閉鈕**：先問網頁 `close_panel`，有 Settings／Setup 面板就只關面板；1 秒沒回、或網頁沒有這個方法，就照舊關筆記。
-- **Setup check**：App 回到前景時，如果正顯示問題，就安靜地再檢查一次（不閃「checking」）。
+- **⌘W／關閉鈕**：網頁在可以關的 Settings／Setup 面板出現、消失時送 `{ type: "panel", open }`（啟動時關不掉的那個 Setup check 算 `false`）。外殼照這個馬上決定：有面板就叫 `close_panel`，沒有就關筆記，在首頁就結束 App。不再等網頁回答，所以網頁卡住也不會誤關筆記。網頁重新載入時當作沒有面板。
+- **Setup check**：App 回到前景時，如果正顯示問題，就安靜地再檢查一次（不閃「checking」），最多 30 秒一次（每次可能跑 `zsh -i -l`）。
 - **全螢幕**：動畫一開始就告訴網頁要去的狀態，標題列的空位不會在動畫後才跳。
-- **不卡主執行緒**：STT 金鑰寫鑰匙圈、打開筆記時讀畫布檔，都在背景做。讀檔時舊筆記還能用，這時再開別的筆記就以新的為準；讀檔期間改的東西會先存。設定訊息照順序套用；語音和 Test 會等還在寫的金鑰。
+- **換筆記**：先在背景讀新畫布檔（`load_scene_json` 的 JSON 也在背景編），讀完才存目前的筆記，只存一次（以前讀檔前後各存一次，存失敗按 Don't Save 會再問一次）。新筆記：先存、再寫空白畫布、再載入。讀檔時舊筆記還能用、自動存檔照做；這時再開別的筆記、⌘W、⌘Q（登出、關機也是）都會蓋過這次打開。
+- **不卡主執行緒**：STT 金鑰寫鑰匙圈也在背景。設定訊息照順序套用；語音、Test 都會等還在寫的金鑰（語音按下時金鑰還在寫，就等寫完再看有沒有金鑰）。
+- **鑰匙圈錯誤**：用 `SecCopyErrorMessageString` 的字，不再是數字；在鑰匙圈的對話框按 Deny 只說金鑰沒變、要改就再輸入一次並按 Allow。
 - **New Note**：預設放在最後打開的筆記所在的資料夾（沒有就 Documents），名字用那裡還沒有的「Untitled note」「Untitled note 2」…，不會一開就問 Replace。
-- **錯誤提示**：標題說是什麼失敗（「“Trip” can’t be opened」「“Trip” could not be saved」），內文說原因和怎麼做；拿掉完整路徑，只在「筆記不在原處」時留位置。
-- **網頁程序一直當**：10 秒內第二次當掉就不再重開那份筆記，回首頁並跳提示（以前會無限重開）；重開 App 也不會帶回它。第二次當在那份筆記還沒載入完時，跳的是「could not be opened again」那個提示。
-- ⌘. 沒有請求時停在灰掉的「Stop AI Request」上（NSMenu 對灰掉的項目也回 true），所以網頁裡 ⌘. 不再等於 Esc（推測，沒在 App 裡試）。
-- **重開 App 回到上次的筆記**：只在系統設定「結束 App 時關閉視窗」關掉時（`NSQuitAlwaysKeepsWindows`）。**這台 Mac 沒設這個值，也就是預設「關閉視窗」，所以現在重開還是首頁**；要這個功能得到「桌面與 Dock」把那個選項關掉。走啟動時的 `opening`，不會先閃首頁。資料夾不見或不是筆記就首頁、不跳提示。⌥ 的「Quit and Keep Windows」沒有分開處理。
+- **錯誤提示**：標題說是什麼失敗（「“Trip” can’t be opened」「“Trip” could not be saved」），內文說原因和怎麼做；拿掉完整路徑，只在「筆記不在原處」時留位置。載入失敗不再附網頁的原始錯誤（寫進 log），首頁或當掉後也不說「目前的筆記還開著」。
+- **重開 App 回到上次的筆記**：一律回到（像 Apple Notes），不看系統設定「結束 App 時關閉視窗」，⌥ 的兩種 Quit 也一樣。走啟動時的 `opening`，不會先閃首頁。啟動時先把「上次的筆記」從 `state.json` 拿掉，載入成功才寫回，所以一份讓啟動失敗、卡住或當掉的筆記下次不會再試。資料夾最多列 1 秒（卡住的網路磁碟、還在下載的 iCloud 就首頁）；只開已經有畫布檔的筆記，不會寫空白畫布；資料夾不見或不是筆記就首頁、不跳提示。Invic 自己開的筆記（啟動時、當掉後）在網頁準備好後 30 秒內沒載入完，就回首頁並提示；之後才載入完會再送 `new_scene`。
+- **網頁程序一直當**：只有 Invic 自己重開的那份筆記（啟動時、當掉後）還在載入、或載入後 10 秒內又當，才算迴圈：不再重開，回首頁並跳提示，重開 App 也不會帶回它。在首頁或使用者自己開的筆記上當掉不算。時間用 `systemUptime`，不受調時鐘影響。第二次當在那份筆記還沒載入完時，跳的是「could not be opened again」那個提示。
 - **沒做**：Undo 標成「Undo AI Changes」：`editState` 沒有說最上面一步是不是 AI 的，外殼不知道。
-- **要等網頁那邊**：`toggle_ai_input`、`cancel_ai_request`、`close_panel` 由另一個分支加在網頁；合併前 ⌘J 沒反應、⌘. 直接取消請求（請求本身會回 `cancelled`）、⌘W 照舊。`close_panel` 回 `true` 或 `{ closed: true }` 都可以。
-- 測試：`ShellBehaviourTests.swift`（哪些鍵先給選單、新筆記的名字、當掉迴圈的 10 秒、重開的判斷）、`ServerProcessTests`（安靜重查、金鑰寫入中的順序和等待）、`StoreTests`（記住上次的筆記）。
-- **沒驗證**（沒有啟動 App）：所有選單和快捷鍵在真的 App 裡；⌃⌘F 真的進全螢幕；面板開著時 ⌘W；回到前景重查；全螢幕動畫的標題列；大畫布讀檔時不卡；讀檔中再開別的筆記；New Note 的預設位置和名字；錯誤提示的字；當掉迴圈（沒辦法故意讓 WebContent 當掉）；重開 App 回到筆記。
+- **要等網頁那邊**：`toggle_ai_input`、`cancel_ai_request`、`close_panel` 在 main 的網頁（這個分支沒有）；合併前 ⌘J 沒反應、Stop AI Request 只由外殼取消（請求本身會回 `cancelled`）、面板開著時 ⌘W 什麼都不關。
+- 測試：`ShellBehaviourTests.swift`（哪些鍵先給選單、新筆記的名字、迴圈只算重開的筆記、重開的判斷和不收沒有畫布的資料夾、先讀再存一次、⌘W／⌘Q 蓋過讀檔、⌘W 照面板訊息決定）、`ServerProcessTests`（安靜重查和 30 秒、金鑰寫入中的順序和等待）、`StoreTests`（記住上次的筆記、啟動先拿掉它）、`VoiceInputTests`（語音等還在寫的金鑰）、`web.test.mjs`（`panel` 訊息、面板開著時側邊欄不動、View > Theme 時 Settings 跟著變）。每個都把修正拿掉跑過，會失敗。
+- **沒驗證**（沒有啟動 App）：所有選單和快捷鍵在真的 App 裡；⌘. 在提示框和網頁裡（只用離屏的 AppKit 小程式看過：選單不再吃 ⌘.，沒處理的 ⌘. 會到 `cancelOperation:`；不在螢幕上的提示框連 `cancelOperation` 都不理，所以提示框那條沒看到）；⌃⌘F 真的進全螢幕；面板開著時 ⌘W；回到前景重查；全螢幕動畫的標題列；大畫布讀檔時不卡；讀檔中再開別的筆記或 ⌘W、⌘Q；New Note 的預設位置和名字；錯誤提示的字；鑰匙圈的 Deny；當掉迴圈（沒辦法故意讓 WebContent 當掉）；重開 App 回到筆記和 30 秒逾時。啟動時 `shellState()` 還是在主執行緒看每個最近筆記的檔案時間（原本的 ponytail），卡住的磁碟在那裡還是會卡。
 
 ## 介面的動態（2026-11-28，motion 分支）
 
