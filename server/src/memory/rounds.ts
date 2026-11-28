@@ -113,6 +113,9 @@ export function roundsToKeep(memory: SplitMemory): number {
  * the last round when its last assistant entry is Claude Code's API error message (Claude Code can
  * write system entries after it, e.g. turn_duration). Returns the memory without it, or as it is
  * when the last round does not end so.
+ * ponytail: a request refused partway, after some canvas tool calls worked, is dropped whole: its
+ * canvas work stays on the canvas, but the AI no longer remembers doing it. Upgrade path: keep the
+ * round up to the refused call.
  */
 export function withoutRefusedRequest(memory: SplitMemory): SplitMemory {
     const lastReply = memory.rounds.at(-1)?.findLast((entry) => entry.type === "assistant");
@@ -128,6 +131,9 @@ export function withoutRefusedRequest(memory: SplitMemory): SplitMemory {
  * usage credits (over 200K tokens), with `memory` holding no refused request: 5, or 4 or 3 when
  * what is kept would still be over 200K; never fewer than 3. Never all of them, even when the last
  * call was under 200K: that call left out the refused request's own prompt.
+ * ponytail: the estimate leaves out the retried request's prompt and what keptTokens leaves out
+ * (about 6.5K), so the retry can be refused again; that refusal compacts again, down to 3 rounds.
+ * Upgrade path: aim a margin under 200K.
  */
 export function roundsToKeepUnderCreditsLimit(memory: SplitMemory): number {
     const perRound = callsPerRound(memory);

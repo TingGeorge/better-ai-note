@@ -271,6 +271,27 @@ test("a_request_refused_for_needing_usage_credits_keeps_what_fits_under_200k", a
     ]);
 });
 
+// Three rounds are the fewest a compaction keeps, so there is nothing left to drop
+test("a_request_refused_for_needing_usage_credits_with_three_rounds_logs_that_it_cannot_shrink", async () => {
+    const threeRounds = Array.from({ length: 3 }, (_, i) => round(i + 1, (i + 1) * 66_000)).flat();
+    const folder = await noteWith([...threeRounds, ...refusedRound(4)]);
+    const summarizer = fakeSummarizer();
+    const before = await Bun.file(`${folder}/memory.jsonl`).text();
+
+    await compactAfterRound(await open(folder), "needs_credits", summarizer.summarize);
+
+    expect(summarizer.calls).toHaveLength(0);
+    expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(before);
+    expect(await readLog()).toEqual([
+        expect.objectContaining({
+            outcome: "compaction_failed",
+            roundsBefore: 3,
+            roundsAfter: 3,
+            message: expect.stringContaining("cannot shrink"),
+        }),
+    ]);
+});
+
 test("logs_once_when_the_file_has_messages_but_no_rounds", async () => {
     const withoutPromptIds = [entry("user", "u1", "x"), entry("assistant", "a1", "u1")];
     const folder = await noteWith(withoutPromptIds);

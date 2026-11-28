@@ -144,16 +144,28 @@ export async function compactAfterRound(
         const keep = isCreditsRefusal
             ? roundsToKeepUnderCreditsLimit(toCompact)
             : roundsToKeep(toCompact);
+        entry = {
+            ...entry,
+            roundsBefore: rounds.length,
+            roundsAfter: Math.min(keep, rounds.length),
+            contextTokens: contextTokens(toCompact),
+        };
+
+        // ponytail: a compaction keeps at least 3 rounds, so a note with 3 or fewer still over 200K
+        // stays refused (the page still says its memory was shortened) and only this log line says
+        // why. Upgrade path: summarize the kept rounds too, or tell the user to start a new note
+        const cannotShrink = isCreditsRefusal && keep >= rounds.length;
+        if (cannotShrink) {
+            const refusal = `a request was refused for needing usage credits with ${rounds.length} rounds`;
+            throw new Error(
+                `The memory of ${folderName} cannot shrink: ${refusal}, and a compaction keeps 3`,
+            );
+        }
+
         if (keep >= rounds.length) {
             return;
         }
 
-        entry = {
-            ...entry,
-            roundsBefore: rounds.length,
-            roundsAfter: keep,
-            contextTokens: contextTokens(toCompact),
-        };
         checked.resolve();
         const keptRounds = rounds.slice(-keep);
         const summary = await summarize(head, rounds.slice(0, -keep));
