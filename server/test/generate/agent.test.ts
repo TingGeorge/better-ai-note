@@ -27,7 +27,8 @@ const SIX_TOOLS = [...CANVAS_TOOL_NAMES];
 
 // What Claude Code 2.1.332 writes when the API stays at 529 through its retries (read in its binary)
 const OVERLOADED_TEXT =
-    "API Error: Repeated 529 Overloaded errors. The API is at capacity \u2014 this is usually temporary. Try again in a moment.";
+    "API Error: Repeated 529 Overloaded errors. The API is at capacity \u2014 this is usually temporary. " +
+    "Try again in a moment.";
 
 // Stands in for the note's memory (memory/index.ts); these tests never write to it
 const FAKE_STORE: SessionStore = {
@@ -374,15 +375,65 @@ test.each([
     expect(result.outcome).toBe("claude_code_unavailable");
 });
 
-test("a_429_is_the_usage_limit_only_with_a_rejected_rate_limit_event_and_overloaded_without", async () => {
+// What Claude Code 2.1.332 sends on a subscription login for every 429: it forces the status to
+// "rejected" (extractQuotaStatusFromError), also for the short-lived throttle (read in its binary)
+const REJECTED_EVENT = {
+    type: "rate_limit_event",
+    rate_limit_info: { status: "rejected", unifiedRateLimitFallbackAvailable: false },
+};
+
+test.each(["usage_limit_reached", "model_requires_usage_credits"])(
+    "reports_usage_limit_when_claude_code_says_%s_in_api_error",
+    async (apiError) => {
+        const text = "You've hit your limit \u00b7 resets 5pm";
+        const fake = fakeClaudeCode({
+            messages: [
+                initMessage(SIX_TOOLS),
+                REJECTED_EVENT,
+                assistantErrorMessage("rate_limit", text, { api_error: apiError }),
+                resultMessage({
+                    is_error: true,
+                    api_error_status: 429,
+                    api_error: apiError,
+                    result: text,
+                }),
+            ],
+            thenThrow: "Claude Code returned an error result: limit",
+        });
+
+        const result = await runAgent(agentInput(), fake.runQuery);
+
+        expect(result.outcome).toBe("usage_limit");
+    },
+);
+
+test("a_429_without_api_error_is_overloaded_even_after_a_rejected_rate_limit_event", async () => {
     // What Claude Code 2.1.332 writes for a 429 that is not the plan's limit (read in its binary)
     const shortLivedText =
         "API Error: Server is temporarily limiting requests (not your usage limit) \u00b7 Rate limited";
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            apiRetryMessage("rate_limit", 429),
+            REJECTED_EVENT,
+            assistantErrorMessage("rate_limit", shortLivedText),
+            resultMessage({ is_error: true, api_error_status: 429, result: shortLivedText }),
+        ],
+        thenThrow: "Claude Code returned an error result: 429",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "overloaded" });
+});
+
+test("a_cli_that_does_not_tag_api_errors_falls_back_to_the_rejected_rate_limit_event", async () => {
+    const untagged = { is_api_error_message: undefined };
     const usedUp = fakeClaudeCode({
         messages: [
             initMessage(SIX_TOOLS),
-            { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
-            assistantErrorMessage("rate_limit", "You've hit your limit"),
+            REJECTED_EVENT,
+            assistantErrorMessage("rate_limit", "You've hit your limit", untagged),
             resultMessage({
                 is_error: true,
                 api_error_status: 429,
@@ -394,9 +445,8 @@ test("a_429_is_the_usage_limit_only_with_a_rejected_rate_limit_event_and_overloa
     const shortLived = fakeClaudeCode({
         messages: [
             initMessage(SIX_TOOLS),
-            apiRetryMessage("rate_limit", 429),
-            assistantErrorMessage("rate_limit", shortLivedText),
-            resultMessage({ is_error: true, api_error_status: 429, result: shortLivedText }),
+            assistantErrorMessage("rate_limit", "Rate limited", untagged),
+            resultMessage({ is_error: true, api_error_status: 429, result: "Rate limited" }),
         ],
         thenThrow: "Claude Code returned an error result: 429",
     });
@@ -406,6 +456,28 @@ test("a_429_is_the_usage_limit_only_with_a_rejected_rate_limit_event_and_overloa
 
     expect(fromUsedUp.outcome).toBe("usage_limit");
     expect(fromShortLived).toMatchObject({ outcome: "agent_failed", reason: "overloaded" });
+});
+
+// Untagged, so only the overage check keeps the fallback from calling the 5xx the usage limit
+test("a_rejected_event_while_on_extra_usage_does_not_turn_a_later_5xx_into_the_usage_limit", async () => {
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            {
+                type: "rate_limit_event",
+                rate_limit_info: { status: "rejected", isUsingOverage: true },
+            },
+            assistantErrorMessage("server_error", "API Error: 500 Internal server error.", {
+                is_api_error_message: undefined,
+            }),
+            resultMessage({ is_error: true, api_error_status: 500, result: "API Error: 500" }),
+        ],
+        thenThrow: "Claude Code returned an error result: 500",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "server_error" });
 });
 
 test("a_rejected_memory_append_does_not_hide_a_usage_limit", async () => {
@@ -519,12 +591,16 @@ function toolUseMessage(name: string): object {
     };
 }
 
-function assistantErrorMessage(error: string, text = "API error"): object {
+// Claude Code 2.1.332 tags every API error frame with is_api_error_message; `fields` adds to or
+// overrides that, e.g. { is_api_error_message: undefined } for a CLI that does not tag them
+function assistantErrorMessage(error: string, text = "API error", fields: object = {}): object {
     return {
         type: "assistant",
         parent_tool_use_id: null,
         error,
+        is_api_error_message: true,
         message: { content: [{ type: "text", text }] },
+        ...fields,
     };
 }
 

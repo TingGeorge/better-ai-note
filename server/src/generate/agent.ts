@@ -46,6 +46,10 @@ type RunFacts = {
     thrownError?: string;
     result?: SDKResultMessage;
     assistantError?: SDKAssistantMessageError;
+    // Claude Code's own @internal tag for the API error, e.g. "usage_limit_reached" (not in sdk.d.ts)
+    apiError?: string;
+    // Some assistant frame had is_api_error_message, so Claude Code tags its API errors
+    cliTagsApiErrors: boolean;
     usageLimitRejected: boolean;
     reportedModel?: string;
     toolsUsed: string[];
@@ -143,6 +147,7 @@ export async function runAgent(input: AgentInput, runQuery = query): Promise<Age
     const q = runQuery({ prompt: prompt(), options });
 
     const facts: RunFacts = {
+        cliTagsApiErrors: false,
         usageLimitRejected: false,
         toolsUsed: [],
     };
@@ -287,17 +292,32 @@ function noteMessage(message: SDKMessage, facts: RunFacts): void {
             }
         }
         facts.assistantError = message.error ?? facts.assistantError;
+        noteInternalApiErrorFields(message, facts);
         return;
     }
 
+    // While on extra usage the plan's limit is passed but requests still go through
     if (message.type === "rate_limit_event" && message.rate_limit_info.status === "rejected") {
-        facts.usageLimitRejected = true;
+        facts.usageLimitRejected = message.rate_limit_info.isUsingOverage !== true;
         return;
     }
 
     // Only the first result counts
     if (message.type === "result" && facts.result === undefined) {
         facts.result = message;
+        noteInternalApiErrorFields(message, facts);
+    }
+}
+
+// Claude Code's @internal fields, not in sdk.d.ts: the SDK passes each line of Claude Code's
+// output through as is, so they are there when Claude Code sends them
+function noteInternalApiErrorFields(message: SDKMessage, facts: RunFacts): void {
+    if ("api_error" in message && typeof message.api_error === "string") {
+        facts.apiError = message.api_error;
+    }
+
+    if ("is_api_error_message" in message && message.is_api_error_message === true) {
+        facts.cliTagsApiErrors = true;
     }
 }
 
@@ -367,15 +387,21 @@ function failure(facts: RunFacts, message: string, reason: FailureReason): Endin
     return { outcome: kind, message };
 }
 
-// ponytail: which of these a used-up subscription really reports is not verified (cannot be tested
-// without using up the plan); a rejected rate_limit_event and billing_error count as usage_limit.
-// A bare "rate_limit" error does not: Claude Code 2.1.332 gives it to every 429, also the
-// short-lived "Server is temporarily limiting requests (not your usage limit)", so without the
-// rejected event it is agent_failed, overloaded (apiFailureReason). Ceiling: a real usage limit
-// that comes without that event reads "busy, try again"; upgrade when one is seen in the log.
+// The usage limit is what Claude Code 2.1.332 itself calls one: api_error "usage_limit_reached" or
+// "model_requires_usage_credits" (its rule, read in its binary). A bare "rate_limit" error is not:
+// it comes with every 429, also the short-lived "Server is temporarily limiting requests (not your
+// usage limit)", and on a subscription login Claude Code then sends a rate_limit_event "rejected"
+// for every 429 too, so that event only counts for a Claude Code that does not tag its API errors.
+// ponytail: api_error is @internal in Claude Code 2.1.332 (not in sdk.d.ts) and was read in its
+// binary, not seen from a used-up plan; re-check it after a Claude Code upgrade (the log has the
+// reason and the message). Ceiling: if it is renamed, a real usage limit reads "busy, try again".
 function errorKind(facts: RunFacts): AgentErrorKind {
-    const { assistantError } = facts;
-    const hitUsageLimit = facts.usageLimitRejected || assistantError === "billing_error";
+    const { assistantError, apiError } = facts;
+    const claudeCodeSaysUsageLimit =
+        apiError === "usage_limit_reached" || apiError === "model_requires_usage_credits";
+    const rejectedByOlderCli = !facts.cliTagsApiErrors && facts.usageLimitRejected;
+    const hitUsageLimit =
+        assistantError === "billing_error" || claudeCodeSaysUsageLimit || rejectedByOlderCli;
     if (hitUsageLimit) {
         return "usage_limit";
     }
@@ -399,8 +425,8 @@ function errorKind(facts: RunFacts): AgentErrorKind {
 // a lost connection or timeout, and also for repeated 529s ("Repeated 529 Overloaded errors"); the
 // result's api_error_status tells them apart (529, 5xx, or null when no HTTP answer came).
 // "overloaded" itself only appears on the api_retry messages, and is taken here too in case a
-// later Claude Code puts it on the assistant message. A 429 ("rate_limit") that errorKind did not
-// take as the usage limit is the API asking to slow down, so it counts as overloaded too.
+// later Claude Code puts it on the assistant message. A 429 ("rate_limit") without Claude Code's
+// usage-limit tag (errorKind) is the API asking to slow down, so it counts as overloaded too.
 function apiFailureReason(result: SDKResultMessage, facts: RunFacts): FailureReason {
     const status = result.subtype === "success" ? result.api_error_status : undefined;
     const { assistantError } = facts;
