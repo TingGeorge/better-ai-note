@@ -27,14 +27,15 @@ import Testing
     #expect(!goesToMenuFirst(key: "f", modifiers: .control))
 }
 
-@Test func aSecondPageCrashWithinTenSecondsIsALoop() {
-    let first = Date(timeIntervalSince1970: 1_000_000)
+@Test func aPageCrashIsALoopOnlyWhileTheNoteInvicReopenedLoadsOrSoonAfter() {
+    let loadedAt: TimeInterval = 1_000
 
-    #expect(!isCrashLoop(previousCrash: nil, now: first))
-    #expect(isCrashLoop(previousCrash: first, now: first.addingTimeInterval(3)))
-    #expect(isCrashLoop(previousCrash: first, now: first.addingTimeInterval(9.9)))
-    #expect(!isCrashLoop(previousCrash: first, now: first.addingTimeInterval(10)))
-    #expect(!isCrashLoop(previousCrash: first, now: first.addingTimeInterval(3600)))
+    // At Home, or on a note the user opened: however close to the last crash
+    #expect(!isCrashLoop(.none, now: loadedAt))
+    // However long the reopened note takes to load
+    #expect(isCrashLoop(.loading, now: loadedAt + 3600))
+    #expect(isCrashLoop(.loaded(at: loadedAt), now: loadedAt + 9.9))
+    #expect(!isCrashLoop(.loaded(at: loadedAt), now: loadedAt + 10))
 }
 
 @Test func aRelaunchReopensTheLastNoteWhateverTheMacSaysAboutWindows() {

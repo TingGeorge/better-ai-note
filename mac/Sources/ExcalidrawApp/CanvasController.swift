@@ -1043,6 +1043,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             guard self.switching.isCurrent(thisOpen) else { return completion(nil) }
 
             self.switching.end()
+            if error != nil {
+                self.reopen = .none
+            }
             // Opened (its scene is in) or not: the page stops showing `opening`
             self.endOpening()
             completion(error)
@@ -1052,6 +1055,11 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             show()
             return finish(nil)
         }
+
+        // A note Invic opens by itself (at launch, after the page's process ended) is the one the
+        // page shows meanwhile: an end of the page's process while it loads or soon after is a loop
+        let folder = url.deletingLastPathComponent().standardizedFileURL
+        reopen = openingNote?.standardizedFileURL == folder ? .loading : .none
 
         // Rare (only after a failed save), and small next to the drawing: read here
         let recovered = store.recoveredScene(for: url)
@@ -1136,6 +1144,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.store.documentOpened(url, dirty: restored)
             self.store.noteOpened(url.deletingLastPathComponent())
             self.store.noteShown(url.deletingLastPathComponent())
+            if self.reopen == .loading {
+                self.reopen = .loaded(at: ProcessInfo.processInfo.systemUptime)
+            }
             self.updateTitle()
             // A note is in: `opening` ends with this push (endOpening then has nothing to send)
             self.openingNote = nil
@@ -1208,6 +1219,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.voiceInput.cancel()
             self.store.documentClosed(file)
             self.store.noteShown(nil)
+            self.reopen = .none
             self.call("new_scene") { _ in }
             self.file = nil
             self.dirty = false
@@ -1635,9 +1647,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         // The microphone goes off at once; nobody is left to answer
         voiceInput.discard()
         ready = false
-        let now = Date()
-        let isLoop = isCrashLoop(previousCrash: lastPageCrash, now: now)
-        lastPageCrash = now
+        let isLoop = isCrashLoop(reopen, now: ProcessInfo.processInfo.systemUptime)
+        reopen = .none
 
         // The new page starts empty: detach the note first, so that no save can write it over the
         // note. Changes that could not be saved come back from the recovery copy when the note is
@@ -1646,21 +1657,26 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         let shownNote = file
         if let file {
             if dirty { store.keepForRecovery(file) }
-            // Again so soon: the page likely stops on this very drawing, so it opens to Home
+            // Again, on the note Invic reopened by itself: the page likely stops on this very
+            // drawing, so it opens to Home
             if !isLoop {
                 noteToReopen = file
                 // The reloaded page shows this note's canvas until it is back, not Home
                 openingNote = file.deletingLastPathComponent()
+                // Already: an end before the reloaded page has it back counts too
+                reopen = .loading
             }
             self.file = nil
             dirty = false
             updateTitle()
         }
 
-        // Also when it stopped while that note was still loading (no note shown yet): a relaunch
-        // must not bring the note back either
+        // Also when it stopped while that note was still loading (no note shown yet): neither the
+        // reloaded page nor a relaunch brings the note back
         if isLoop {
             store.noteShown(nil)
+            noteToReopen = nil
+            openingNote = nil
         }
 
         // ponytail: a page that stops at Home itself reloads each time; nothing else can show it
@@ -1668,14 +1684,14 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         if isLoop, let shownNote {
             showError(
                 "“\(shownNote.deletingLastPathComponent().lastPathComponent)” keeps stopping the canvas",
-                "The canvas stopped twice within a few seconds while showing this note, so Invic did not open "
-                    + "it again. Its drawing file has everything saved until then. To try again, open the note "
-                    + "from the list.")
+                "The canvas stopped again just after Invic reopened this note, so Invic did not open it once "
+                    + "more. Its drawing file has everything saved until then. To try again, open the note from the "
+                    + "list.")
         }
     }
 
-    /// When the page's process last ended (isCrashLoop).
-    private var lastPageCrash: Date?
+    /// The note Invic opened by itself, as the next end of the page's process sees it (isCrashLoop).
+    private var reopen = NoteReopen.none
 
     /// The note that was open when the page's process ended.
     private var noteToReopen: URL?
@@ -1794,14 +1810,31 @@ final class CanvasWebView: WKWebView {
     }
 }
 
-/// Two ends of the page's process this close together: it likely ends on what it was given (the
-/// note's drawing, reopened after the first), so reopening it again would loop.
+/// The note Invic opened by itself (at launch, or after the page's process ended), for isCrashLoop.
+enum NoteReopen: Equatable {
+    /// None, or the user opened another note since.
+    case none
+    case loading
+    /// Loaded at this ProcessInfo.systemUptime (a clock the Mac's time setting does not move).
+    case loaded(at: TimeInterval)
+}
+
+/// How long after the note Invic opened by itself loaded an end of the page's process still counts
+/// as caused by it.
 let crashLoopWindow: TimeInterval = 10
 
-func isCrashLoop(previousCrash: Date?, now: Date) -> Bool {
-    guard let previousCrash else { return false }
-
-    return now.timeIntervalSince(previousCrash) < crashLoopWindow
+/// The page's process ending while the note Invic opened by itself loads, or within
+/// crashLoopWindow after it loaded: it likely ends on that drawing, so opening it again would
+/// loop. Ends at Home or on a note the user opened are not.
+func isCrashLoop(_ reopen: NoteReopen, now: TimeInterval) -> Bool {
+    switch reopen {
+    case .none:
+        return false
+    case .loading:
+        return true
+    case .loaded(let loadedAt):
+        return now - loadedAt < crashLoopWindow
+    }
 }
 
 /// load_scene_json's params as JSON text.
