@@ -257,6 +257,42 @@ test("a_request_refused_for_needing_usage_credits_compacts_and_drops_the_refused
     ]);
 });
 
+// The refusal's entry may come without apiError: it is still the newest round, so it is dropped
+test("a_credits_refusal_without_its_api_error_field_still_drops_the_refused_request", async () => {
+    const sixRounds = Array.from({ length: 6 }, (_, i) => round(i + 1, (i + 1) * 32_000)).flat();
+    // JSON leaves out an undefined field
+    const unmarked = refusedRound(7).map((line) => ({ ...line, apiError: undefined }));
+    const folder = await noteWith([...sixRounds, ...unmarked]);
+    const summarizer = fakeSummarizer();
+
+    await compactAfterRound(await open(folder), "needs_credits", summarizer.summarize);
+
+    expect(summarizer.calls.map((call) => call.dropped)).toEqual([[round(1, 32_000)]]);
+    const [, ...kept] = await readMemory(folder);
+    expect(kept.map((line) => line.uuid)).not.toContain("a7");
+    expect(await readLog()).toEqual([
+        expect.objectContaining({ outcome: "compacted", roundsBefore: 6, roundsAfter: 5 }),
+    ]);
+});
+
+// Only a credits refusal drops a request: a round that ended in another API error stays a round
+test("a_round_that_ended_overloaded_is_kept_by_the_compaction_after_it", async () => {
+    const overloaded = {
+        ...entry("assistant", "a15", "u15"),
+        isApiErrorMessage: true,
+        error: "server_error",
+    };
+    const prompt = { ...entry("user", "u15", "a14"), promptId: "p15" };
+    const folder = await noteWith([...rounds(1, 14), prompt, overloaded]);
+    const summarizer = fakeSummarizer();
+
+    await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
+
+    expect(summarizer.calls.map((call) => call.dropped.length)).toEqual([10]);
+    const kept = await readMemory(folder);
+    expect(kept.at(-1)?.uuid).toBe("a15");
+});
+
 // Five rounds would still hold 205K (under 250K, so a finished round would keep them): keep four
 test("a_request_refused_for_needing_usage_credits_keeps_what_fits_under_200k", async () => {
     const sixRounds = Array.from({ length: 6 }, (_, i) => round(i + 1, (i + 1) * 41_000)).flat();

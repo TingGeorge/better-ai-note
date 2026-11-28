@@ -168,22 +168,41 @@ test("leaves_out_every_credits_refusal_at_the_end_and_none_before_an_answered_ro
     expect(withoutRefusedRequests(fresh(answered)).rounds).toEqual(answered);
 });
 
-test("keeps_a_round_that_ends_in_another_api_error_or_one_without_its_api_error_field", () => {
+test("keeps_a_newest_round_that_ends_in_another_named_api_error", () => {
     const answered = growingRounds(2, 1_000);
-    const overloaded = [
-        user("p8", "u8"),
-        { type: "assistant", uuid: "e8", isApiErrorMessage: true, error: "server_error" },
-    ];
-    const usageLimit = [
-        user("p9", "u9"),
-        { type: "assistant", uuid: "e9", isApiErrorMessage: true, apiError: "usage_limit_reached" },
-    ];
-    const unmarked = [user("p9", "u9"), { type: "assistant", uuid: "e9", isApiErrorMessage: true }];
+    const usageLimit = apiErrorRound("p8", {
+        error: "rate_limit",
+        apiError: "usage_limit_reached",
+    });
+    const connection = apiErrorRound("p8", {
+        error: "server_error",
+        apiError: "connection_failed",
+    });
 
-    expect(withoutRefusedRequests(fresh([...answered, overloaded])).rounds).toHaveLength(3);
     expect(withoutRefusedRequests(fresh([...answered, usageLimit])).rounds).toHaveLength(3);
-    expect(withoutRefusedRequests(fresh([...answered, unmarked])).rounds).toHaveLength(3);
+    expect(withoutRefusedRequests(fresh([...answered, connection])).rounds).toHaveLength(3);
 });
+
+// The compaction runs right after the refusal, so the newest API error is that refused request
+test("leaves_out_the_newest_refusal_without_its_api_error_field_and_older_ones_shaped_like_it", () => {
+    const answered = growingRounds(2, 1_000);
+    const unmarked = (promptId: string) => apiErrorRound(promptId, { error: "rate_limit" });
+    const notFound = apiErrorRound("p7", { error: "model_not_found" });
+
+    const twoRefusals = fresh([...answered, unmarked("p8"), unmarked("p9")]);
+    const afterOtherError = fresh([...answered, notFound, unmarked("p8")]);
+    const afterAnswered = fresh([unmarked("p0"), ...answered, unmarked("p8")]);
+
+    expect(withoutRefusedRequests(twoRefusals).rounds).toEqual(answered);
+    expect(withoutRefusedRequests(afterOtherError).rounds).toEqual([...answered, notFound]);
+    expect(withoutRefusedRequests(afterAnswered).rounds).toEqual([unmarked("p0"), ...answered]);
+});
+
+// A request that ended in Claude Code's API error message with these fields
+function apiErrorRound(promptId: string, fields: Record<string, string>): Round {
+    const error = { type: "assistant", uuid: `e${promptId}`, isApiErrorMessage: true, ...fields };
+    return [user(promptId, `u${promptId}`), error];
+}
 
 // A request Claude Code refused for needing usage credits: its prompt and its API error message
 function refused(promptId: string): Round {

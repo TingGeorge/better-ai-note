@@ -111,29 +111,55 @@ export function roundsToKeep(memory: SplitMemory): number {
 }
 
 /**
- * A request Claude Code refused for needing usage credits got no answer, so it is no round. Drops
- * every such request at the end: one whose compaction did not rewrite the file (cannot shrink, the
- * Summarizer failed) is still there when the retry is refused too. Never one before an answered
- * round: the next prompt's parentUuid points into it. A refused request's last assistant entry is
- * Claude Code's API error message with apiError long_context_credits_required (Claude Code can
- * write system entries after it, e.g. turn_duration); other API errors (overloaded, server_error)
- * are rounds.
+ * A request Claude Code refused for needing usage credits got no answer, so it is no round. Only
+ * for the compaction right after such a refusal: the newest round is that refused request when its
+ * last assistant entry has apiError long_context_credits_required, or is Claude Code's API error
+ * message (isApiErrorMessage) with no apiError at all (Claude Code can write system entries after
+ * it, e.g. turn_duration); another apiError (usage_limit_reached, connection_failed) is another
+ * error, and nothing is dropped. Older refused requests at the end are dropped too: one whose
+ * compaction did not rewrite the file (cannot shrink, the Summarizer failed) is still there when
+ * the retry is refused too. They carry apiError long_context_credits_required, or, when the newest
+ * has none, look like the newest: no apiError and the same error. Never one before an answered
+ * round: the next prompt's parentUuid points into it.
  * ponytail: that the refusal's entry carries apiError on disk is read from the claude binary and
- * seen for other API errors (usage_limit_reached), never for this one. Without the field the
- * refused request stays a round and takes a kept slot, so one real round more is summarized on
- * each refusal and the refused prompts pile up. Recheck after a Claude Code upgrade.
+ * seen for other API errors (usage_limit_reached), never for this one; so is isApiErrorMessage.
+ * Without both nothing is dropped, and each refusal summarizes one more real round. Without
+ * apiError, an older failed request at the end with the same error and no apiError is dropped as a
+ * refusal too (it got no answer either). Recheck after a Claude Code upgrade.
  * ponytail: a request refused partway, after some canvas tool calls worked, is dropped whole: its
  * canvas work stays on the canvas, but the AI no longer remembers doing it. Upgrade path: keep the
  * round up to the refused call.
  */
 export function withoutRefusedRequests(memory: SplitMemory): SplitMemory {
-    const lastRound = memory.rounds.findLastIndex((round) => !isCreditsRefusal(round));
+    const newest = memory.rounds.at(-1);
+    const refusal = newest === undefined ? undefined : refusalShape(newest);
+    if (refusal === undefined) {
+        return memory;
+    }
+
+    const lastRound = memory.rounds.findLastIndex((round) => {
+        const shape = refusalShape(round);
+        const isRefused = shape === CREDITS_REFUSAL || shape === refusal;
+        return !isRefused;
+    });
     return { head: memory.head, rounds: memory.rounds.slice(0, lastRound + 1) };
 }
 
-function isCreditsRefusal(round: Round): boolean {
+// How a round that may be a credits refusal ended: CREDITS_REFUSAL, or for an API error message
+// without apiError its error; undefined for a round that is no credits refusal
+function refusalShape(round: Round): string | undefined {
     const lastReply = round.findLast((entry) => entry.type === "assistant");
-    return lastReply?.apiError === CREDITS_REFUSAL;
+    if (lastReply?.apiError === CREDITS_REFUSAL) {
+        return CREDITS_REFUSAL;
+    }
+
+    const isUnnamedApiError =
+        lastReply?.isApiErrorMessage === true && lastReply.apiError === undefined;
+    if (!isUnnamedApiError) {
+        return undefined;
+    }
+
+    return `error ${String(lastReply.error)}`;
 }
 
 /**
