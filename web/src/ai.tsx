@@ -29,7 +29,13 @@ import { bytesToBase64 } from "./bridge";
 import { applyDraft, closeDraft, type Draft, openDraft } from "./draft";
 import { lockForRequest, unlockAfterRequest } from "./lock";
 import { type AiErrorKind, postNative, type VoiceError } from "./native";
-import { OPEN_PANEL_EVENT, openSettings, openSetup } from "./panels";
+import {
+    CANCEL_AI_REQUEST_EVENT,
+    OPEN_PANEL_EVENT,
+    openSettings,
+    openSetup,
+    TOGGLE_AI_INPUT_EVENT,
+} from "./panels";
 import "./ai.css";
 
 type Api = ExcalidrawImperativeAPI;
@@ -154,6 +160,8 @@ let lastVoiceId = 0;
 
 const TEXT = {
     ai: "AI",
+    /** The toolbar button's tooltip; ⌘J is the shell's Ask AI… menu item. */
+    buttonTip: "Ask AI (⌘J)",
     input: "Ask AI",
     placeholderWithSelection: "Ask AI about the selection…",
     placeholder: "Ask AI…",
@@ -498,9 +506,35 @@ export function AiPanel({ api }: { api: Api }) {
     };
 
     const cancel = () => {
+        // ⌘. and the menu's Stop AI Request can both arrive for one press.
+        if (cancelPressed.current) {
+            return;
+        }
         cancelPressed.current = true;
         postNative({ type: "aiCancel" });
     };
+
+    // ⌘. stops the running request, as in other Mac apps. Escape is left to Excalidraw. Caught on
+    // window, ahead of the canvas: it is not the user acting on the canvas (phaseAfterRequest), and
+    // the shell's menu item for it does not fire as well.
+    useEffect(() => {
+        if (!isWorking) {
+            return;
+        }
+
+        const onKeyDown = (e: globalThis.KeyboardEvent) => {
+            const isCommandPeriod =
+                e.metaKey && e.key === "." && !e.ctrlKey && !e.altKey && !e.shiftKey;
+            if (!isCommandPeriod) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            cancel();
+        };
+        window.addEventListener("keydown", onKeyDown, true);
+        return () => window.removeEventListener("keydown", onKeyDown, true);
+    }, [isWorking]);
 
     const toggleInput = () => {
         // While a request runs there is nothing to open: the page sends one request at a time.
@@ -514,6 +548,25 @@ export function AiPanel({ api }: { api: Api }) {
         // Opening it from a toast dismisses the toast: that is how a toast goes away.
         setPhase({ name: "input" });
     };
+
+    // The shell's menu: Ask AI… (⌘J) and Stop AI Request (⌘.), through bridge.ts. The latest
+    // functions: they read the phase.
+    const menuCommands = useRef({ toggleInput, cancel, isWorking });
+    menuCommands.current = { toggleInput, cancel, isWorking };
+    useEffect(() => {
+        const onToggle = () => menuCommands.current.toggleInput();
+        const onCancel = () => {
+            if (menuCommands.current.isWorking) {
+                menuCommands.current.cancel();
+            }
+        };
+        window.addEventListener(TOGGLE_AI_INPUT_EVENT, onToggle);
+        window.addEventListener(CANCEL_AI_REQUEST_EVENT, onCancel);
+        return () => {
+            window.removeEventListener(TOGGLE_AI_INPUT_EVENT, onToggle);
+            window.removeEventListener(CANCEL_AI_REQUEST_EVENT, onCancel);
+        };
+    }, []);
 
     /** The last result stays on screen without the input (Escape, the AI button). */
     const closeInput = () => {
@@ -721,6 +774,8 @@ export function AiPanel({ api }: { api: Api }) {
                         <button
                             className="ai-button"
                             aria-label={TEXT.ai}
+                            aria-keyshortcuts="Meta+J"
+                            data-mac-tip={TEXT.buttonTip}
                             aria-expanded={isInputOpen}
                             onClick={toggleInput}
                         >

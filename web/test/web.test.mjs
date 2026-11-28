@@ -7214,3 +7214,78 @@ test("a toast without a button goes by itself after 4.5 s, not while hovered; Un
         "a toast with a button stays",
     );
 });
+
+test("⌘. cancels a running AI request; the input opens again with it", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const p = h.page;
+    const cancels = () => h.messages.filter((m) => m.type === "aiCancel").length;
+
+    await p.click(".ai-button");
+    await p.keyboard.type("Draw a cat");
+    await p.keyboard.press("Enter");
+    await waitFor(() => h.messages.some((m) => m.type === "aiSend"), 5000, "aiSend");
+    await p.keyboard.press("Meta+Period");
+    await waitFor(() => cancels() === 1, 3000, "aiCancel");
+    ok(await h.call("cancel_ai_request"));
+    assert.equal(cancels(), 1, "the menu's Stop AI Request for the same press sends no second one");
+
+    ok(await h.call("ai_result", { error: "cancelled" }));
+    await waitFor(
+        () => p.evaluate(() => !!document.querySelector(".ai-input input")),
+        3000,
+        "the input open again: ⌘. is not the user acting on the canvas",
+    );
+    assert.equal(
+        await p.evaluate(() => document.querySelector(".ai-input input").value),
+        "Draw a cat",
+    );
+});
+
+test("the shell's Ask AI… (⌘J) and Stop AI Request menu items, and the AI button's tooltip", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const p = h.page;
+    const inputFocused = () =>
+        p.evaluate(() => {
+            const input = document.querySelector(".ai-input input");
+            return input ? document.activeElement === input : null;
+        });
+    const cancels = () => h.messages.filter((m) => m.type === "aiCancel").length;
+
+    assert.deepEqual(
+        await p.evaluate(() => {
+            const button = document.querySelector(".App-toolbar .ai-button");
+            return [button.dataset.macTip, button.getAttribute("aria-keyshortcuts")];
+        }),
+        ["Ask AI (⌘J)", "Meta+J"],
+    );
+
+    ok(await h.call("toggle_ai_input"));
+    await waitFor(async () => (await inputFocused()) === true, 3000, "input open, focused");
+    ok(await h.call("toggle_ai_input"));
+    await waitFor(async () => (await inputFocused()) === null, 3000, "input closed again");
+
+    ok(await h.call("cancel_ai_request"));
+    assert.equal(cancels(), 0, "nothing to cancel");
+    ok(await h.call("toggle_ai_input"));
+    await waitFor(async () => (await inputFocused()) === true, 3000, "input open");
+    await p.keyboard.type("Draw a cat");
+    await p.keyboard.press("Enter");
+    await waitFor(() => h.messages.some((m) => m.type === "aiSend"), 5000, "aiSend");
+    ok(await h.call("cancel_ai_request"));
+    assert.equal(cancels(), 1, "Stop AI Request cancels the running request");
+    ok(await h.call("ai_result", { error: "cancelled" }));
+    await waitFor(async () => (await inputFocused()) === true, 3000, "input open after it");
+    await p.keyboard.press("Escape");
+
+    ok(await h.call("open_settings"));
+    await waitFor(
+        () => p.evaluate(() => !!document.querySelector(".panel-overlay")),
+        3000,
+        "Settings",
+    );
+    ok(await h.call("toggle_ai_input"));
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(await inputFocused(), null, "not under Settings");
+});

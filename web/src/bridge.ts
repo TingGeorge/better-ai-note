@@ -24,7 +24,12 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import { type Draft, discardDrafts, requireDraft } from "./draft";
 import { clipboardWithoutRequestLock, forgetRequestLock, withoutRequestLock } from "./lock";
 import { postNative } from "./native";
-import { isPanelOpen, openSettings } from "./panels";
+import {
+    CANCEL_AI_REQUEST_EVENT,
+    isPanelOpen,
+    openSettings,
+    TOGGLE_AI_INPUT_EVENT,
+} from "./panels";
 
 type Api = ExcalidrawImperativeAPI;
 // Elements are handled structurally here; Excalidraw validates them on updateScene.
@@ -1529,6 +1534,18 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
     /** From the server: the running request waits for the note's memory (read by ai.tsx). */
     memory_status: (_api, p) => {
         window.dispatchEvent(new CustomEvent("memory-status", { detail: p }));
+        return {};
+    },
+    /** Ask AI… (⌘J): opens the AI input, or closes it. Nothing while a request runs or a panel is up. */
+    toggle_ai_input: () => {
+        if (!isPanelOpen()) {
+            window.dispatchEvent(new Event(TOGGLE_AI_INPUT_EVENT));
+        }
+        return {};
+    },
+    /** Stop AI Request (⌘.): cancels the running request, as its Cancel button does; else nothing. */
+    cancel_ai_request: () => {
+        window.dispatchEvent(new Event(CANCEL_AI_REQUEST_EVENT));
         return {};
     },
     /** Invic > Settings… (⌘,). */

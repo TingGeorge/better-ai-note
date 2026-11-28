@@ -5,6 +5,10 @@ export type PanelName = "settings" | "setup";
 
 export const OPEN_PANEL_EVENT = "open-panel";
 
+/** The shell's Ask AI… (⌘J) and Stop AI Request (⌘.) menu items, read by ai.tsx (bridge.ts). */
+export const TOGGLE_AI_INPUT_EVENT = "toggle-ai-input";
+export const CANCEL_AI_REQUEST_EVENT = "cancel-ai-request";
+
 /** The title bar's settings gear, and the shell's open_settings (Invic > Settings…). */
 export function openSettings() {
     openPanel("settings");
