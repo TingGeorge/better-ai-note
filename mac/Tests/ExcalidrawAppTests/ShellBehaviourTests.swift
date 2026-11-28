@@ -3,6 +3,7 @@
 import AppKit
 import BridgeCore
 import Testing
+import WebKit
 
 @testable import ExcalidrawApp
 
@@ -194,4 +195,38 @@ private func stepsTaken(
     #expect(windowCloseTarget(panelOpen: true, noteOpen: false) == .panel)
     #expect(windowCloseTarget(panelOpen: false, noteOpen: true) == .note)
     #expect(windowCloseTarget(panelOpen: false, noteOpen: false) == .app)
+}
+
+@Test func theWindowFollowsTheThemePreferenceAndUnderSystemTheMac() {
+    #expect(windowAppearanceName(forThemePreference: "dark") == .darkAqua)
+    #expect(windowAppearanceName(forThemePreference: "light") == .aqua)
+    // Left to the Mac, so the page's prefers-color-scheme keeps following it
+    #expect(windowAppearanceName(forThemePreference: "system") == nil)
+}
+
+@Test func beforeThePagePaintsTheWindowHasThePagesColour() {
+    let hex = { (name: NSAppearance.Name) -> String in
+        var text = ""
+        NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+            let c = NSColor.pageWindow.usingColorSpace(.sRGB)!
+            let parts = [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
+            text = parts.map { String(format: "%02X", $0) }.joined()
+        }
+        return text
+    }
+    #expect(hex(.aqua) == "FFFFFF")
+    #expect(hex(.darkAqua) == "1E1E20")
+}
+
+@Test func theMacsLookIsNamedAsThePageNamesIt() {
+    #expect(pageTheme(of: NSAppearance(named: .aqua)!) == "light")
+    #expect(pageTheme(of: NSAppearance(named: .darkAqua)!) == "dark")
+    #expect(pageTheme(of: NSAppearance(named: .accessibilityHighContrastDarkAqua)!) == "dark")
+}
+
+// A key WKWebView does not have would stop the app at launch (NSUnknownKeyException)
+@MainActor @Test func theWebViewCanDrawNoBackgroundOfItsOwn() {
+    let webView = WKWebView()
+    webView.setValue(false, forKey: "drawsBackground")
+    #expect(webView.value(forKey: "drawsBackground") as? Bool == false)
 }

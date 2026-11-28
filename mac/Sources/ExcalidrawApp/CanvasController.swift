@@ -125,6 +125,12 @@
 //     View > Show / Hide Sidebar (⌃⌘S), only while a note is open: the title bar's toggle.
 //   set_theme_preference  { preference: "system" | "light" | "dark" }
 //     View > Theme. The page does not answer with themePreference; the shell saved it already.
+//   set_mac_appearance  { appearance: "light" | "dark" }
+//     The Mac's own look, sent when the window stops being pinned to Light / Dark because the
+//     preference went back to System (View > Theme, before set_theme_preference, or the page's
+//     themePreference). prefers-color-scheme in the page can still answer with the pinned look for
+//     a moment then: under System the page takes this instead, until the media query changes
+//     again. The page forgets it when the preference is Light / Dark again.
 //
 //   stt_test_result  { ok: true } | { ok: false; message: string }
 //     The answer to "testSpeechToText", exactly one for each that was not ignored. message is the
@@ -442,7 +448,17 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         container.controller = self
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = .textBackgroundColor
+        // From the start in the chosen theme, and in the page's colour until it first paints: no
+        // light flash before a dark page (or the reverse). The page's "appearance" then sets the
+        // canvas's colour.
+        window.appearance = windowAppearanceName(forThemePreference: store.themePreference)
+            .flatMap { NSAppearance(named: $0) }
+        window.backgroundColor = .pageWindow
+        // WKWebView draws white until the page first paints; without its own background the
+        // window's colour shows instead. The page then paints every pixel itself (index.html's
+        // root background). No public API for this on macOS (only the old WebView's), so by key.
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.underPageBackgroundColor = .pageWindow
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
@@ -642,14 +658,24 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// still has the old state then, and resizes during the animation send document info too.
     private var fullScreenTarget: Bool?
 
-    /// Light / dark: only touch the window when it actually changes (every change makes AppKit
-    /// lay out the title bar again).
-    private func applyAppearance(dark: Bool, background: NSColor?) {
-        let name: NSAppearance.Name = dark ? .darkAqua : .aqua
-        if window.appearance?.name != name {
-            window.appearance = NSAppearance(named: name)
-            repositionTrafficLights()
+    /// The window's light / dark look follows the theme preference, not the page's theme: under
+    /// System it is left to the Mac (nil), so the page's prefers-color-scheme keeps following the
+    /// Mac too. Only touched when it changes (every change makes AppKit lay out the title bar again).
+    private func applyThemePreference(_ preference: String) {
+        let name = windowAppearanceName(forThemePreference: preference)
+        guard window.appearance?.name != name else { return }
+
+        window.appearance = name.flatMap { NSAppearance(named: $0) }
+        repositionTrafficLights()
+        // Back to System: the page's media query may still have the pinned look. The app's is the
+        // Mac's (nothing sets NSApp's appearance).
+        if name == nil {
+            call("set_mac_appearance", ["appearance": .string(pageTheme(of: NSApp.effectiveAppearance))]) { _ in }
         }
+    }
+
+    /// The canvas's colour (the page's "appearance"), behind the window's edges.
+    private func applyBackground(_ background: NSColor?) {
         if let background, window.backgroundColor != background { window.backgroundColor = background }
     }
 
@@ -735,11 +761,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 r.count == 4 ? NSRect(x: r[0], y: r[1], width: r[2], height: r[3]) : nil
             }
         case "appearance":
-            applyAppearance(
-                dark: (body["theme"] as? String) == "dark",
-                background: (body["background"] as? String).flatMap { NSColor(hex: $0) })
+            applyBackground((body["background"] as? String).flatMap { NSColor(hex: $0) })
         case "themePreference":
-            if let value = body["value"] as? String { onThemePreference?(value) }
+            if let value = body["value"] as? String {
+                applyThemePreference(value)
+                onThemePreference?(value)
+            }
         case "sidebar":
             sidebarShown = body["open"] as? Bool ?? false
         case "panel":
@@ -1473,6 +1500,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     /// View > Theme: "system", "light" or "dark", as Settings > Appearance sets it.
     func setThemePreference(_ preference: String) {
+        applyThemePreference(preference)
         call("set_theme_preference", ["preference": .string(preference)]) { _ in }
     }
 
@@ -2062,7 +2090,27 @@ final class ClosureMenuItem: NSMenuItem {
     @objc private func perform(_ sender: Any?) { run() }
 }
 
+/// "dark" or "light", as the page names a look (high-contrast looks included).
+func pageTheme(of appearance: NSAppearance) -> String {
+    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "dark" : "light"
+}
+
+/// The window's look for a theme preference: nil under System, which leaves it to the Mac.
+func windowAppearanceName(forThemePreference preference: String) -> NSAppearance.Name? {
+    switch preference {
+    case "dark": .darkAqua
+    case "light": .aqua
+    default: nil
+    }
+}
+
 extension NSColor {
+    /// The page's color/bg/window (Figma tokens): white, #1E1E20 in dark.
+    static let pageWindow = NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return dark ? NSColor(srgbRed: 0x1E / 255, green: 0x1E / 255, blue: 0x20 / 255, alpha: 1) : .white
+    }
+
     /// "#rrggbb" -> colour (sRGB).
     convenience init?(hex: String) {
         var text = hex.trimmingCharacters(in: .whitespaces)

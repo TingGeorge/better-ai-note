@@ -1494,6 +1494,13 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
         }
         return {};
     },
+    set_mac_appearance: (api, p) => {
+        themeState.macAppearance = p.appearance;
+        if (themeState.preference === "system") {
+            setThemePreference(api, "system");
+        }
+        return {};
+    },
     set_theme_preference: (api, p) => {
         setThemePreference(api, p.preference);
         // Settings' Theme control follows, also when the canvas keeps its look (read by dialogs.tsx)
@@ -1827,19 +1834,34 @@ function viewCommand(api: Api, p: Params) {
 // ---------------------------------------------------------------------------
 // Appearance: follow the system, or always light / dark (Settings, View menu, Excalidraw's menu)
 
-const systemDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-export const themeState = { preference: "system" as string, applied: "" };
+/** The Mac's look: the shell's word (set_mac_appearance) when it has said since the last System, else
+    the media query. Right after a pinned Light / Dark goes back to System the query can still answer
+    with the pinned look. */
+const systemDark = () =>
+    themeState.macAppearance
+        ? themeState.macAppearance === "dark"
+        : (window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
+export const themeState = {
+    preference: "system" as string,
+    applied: "",
+    macAppearance: null as string | null,
+};
 
-export function setThemePreference(api: Api, preference: string) {
+/** `api` is null before Excalidraw is there: the page follows now, the canvas when it is ready. */
+export function setThemePreference(api: Api | null, preference: string) {
     themeState.preference = preference === "light" || preference === "dark" ? preference : "system";
+    if (themeState.preference !== "system") {
+        // The Mac may change while the window is pinned: the shell says again when it un-pins
+        themeState.macAppearance = null;
+    }
     const theme =
         themeState.preference === "system"
             ? systemDark()
                 ? "dark"
                 : "light"
             : themeState.preference;
-    themeState.applied = theme;
-    if (api.getAppState().theme !== theme) {
+    setPageTheme(theme);
+    if (api && api.getAppState().theme !== theme) {
         api.updateScene({
             appState: { theme: theme as "light" | "dark" },
             captureUpdate: CaptureUpdateAction.NEVER,
@@ -1850,15 +1872,42 @@ export function setThemePreference(api: Api, preference: string) {
 /** Excalidraw's own "Dark mode" item picks an explicit theme; remember it as the preference. */
 export function noteThemeChange(theme: string) {
     if (themeState.applied && theme !== themeState.applied) {
-        themeState.applied = theme;
+        setPageTheme(theme);
         themeState.preference = theme;
         postNative({ type: "themePreference", value: theme });
     }
 }
 
+/** The whole page shows the canvas's theme: the CSS tokens switch on <html data-theme> (index.html sets
+    it first, before React). */
+export function setPageTheme(theme: string) {
+    themeState.applied = theme;
+    const root = document.documentElement;
+    if (root.dataset.theme === theme) {
+        return;
+    }
+
+    // All at once: a card fading its background would flash the old theme on the new page.
+    // Off until the frame after the switch (one requestAnimationFrame runs before that frame's
+    // styles are worked out, so the fades would still start).
+    root.dataset.themeSwitching = "";
+    root.dataset.theme = theme;
+    requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+            delete root.dataset.themeSwitching;
+        }),
+    );
+}
+
 export function watchSystemAppearance(api: Api) {
-    window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", () => {
-        if (themeState.preference === "system") setThemePreference(api, "system");
+    window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
+        if (themeState.preference !== "system") {
+            return;
+        }
+
+        // Under System the query is the Mac's look as it changes
+        themeState.macAppearance = event.matches ? "dark" : "light";
+        setThemePreference(api, "system");
     });
 }
 

@@ -1544,16 +1544,19 @@ test("startup shell and session", async (t) => {
         "Ideas",
         "Old one",
     ].map((name, i) => note(name, `~/Documents/Folder ${i}`));
-    for (const [label, notes] of [
-        ["two notes", recentNotes],
-        ["six notes", sixNotes],
-        ["no notes", []],
-    ]) {
+    const homeCases = ["light", "dark"].flatMap((theme) =>
+        [
+            ["two notes", recentNotes],
+            ["six notes", sixNotes],
+            ["no notes", []],
+        ].map(([label, notes]) => [theme, label, notes]),
+    );
+    for (const [theme, label, notes] of homeCases) {
         await t.test(
-            `Home, ${label}: the shell draws all of Home where React draws it`,
+            `Home, ${label}, ${theme} theme: the shell draws all of Home where React draws it`,
             async () => {
                 const [shell, mounted] = await both({
-                    session: { shellState: { ...home, recentNotes: notes } },
+                    session: { shellState: { ...home, recentNotes: notes }, theme },
                 });
                 const parts = [
                     ...BARS,
@@ -1616,39 +1619,58 @@ test("startup shell and session", async (t) => {
                     await icon(mounted.page),
                     "the same icon file",
                 );
+                const pageTheme = (page) =>
+                    page.evaluate(() => document.documentElement.dataset.theme);
+                assert.equal(await pageTheme(shell.page), theme, "the shell in the theme");
+                assert.equal(await pageTheme(mounted.page), theme, "the page in the theme");
             },
         );
     }
 
-    await t.test(
-        "launched into a note, sidebar remembered open: the note's canvas frame, no Home",
-        async () => {
-            const [shell, mounted] = await both({
-                session: { shellState: launching },
-                init: sidebarRemembered,
-            });
-            const parts = [...BARS, ".home", ".shell-sidebar-label"];
-            const frames = [".shell-sidebar", ".shell-content"];
+    for (const theme of ["light", "dark"]) {
+        await t.test(
+            `launched into a note, sidebar remembered open, ${theme} theme: the note's canvas frame, no Home`,
+            async () => {
+                const [shell, mounted] = await both({
+                    session: { shellState: launching, theme },
+                    init: sidebarRemembered,
+                });
+                const parts = [...BARS, ".home", ".shell-sidebar-label"];
+                const frames = [".shell-sidebar", ".shell-content"];
 
-            const shellLayout = await layout(shell.page, parts);
-            assert.deepEqual(shellLayout, await layout(mounted.page, parts));
-            assert.deepEqual(
-                await topLeft(shell.page, frames),
-                await topLeft(mounted.page, frames),
-            );
-            assert.equal(shellLayout.find(([sel]) => sel === ".home")[1], null);
-            const text = (sel) =>
-                shell.page.evaluate((s) => document.querySelector(s).textContent, sel);
-            assert.equal(await text(".titlebar-title"), "Trip plan");
-            assert.equal(await text(".statusbar-path"), "~/Documents");
-            for (const part of [".titlebar", ".statusbar", ".shell-sidebar-label"]) {
-                assert.ok(
-                    (await pixels(shell.page, part)).equals(await pixels(mounted.page, part)),
-                    `${part} looks the same`,
+                const shellLayout = await layout(shell.page, parts);
+                assert.deepEqual(shellLayout, await layout(mounted.page, parts));
+                assert.deepEqual(
+                    await topLeft(shell.page, frames),
+                    await topLeft(mounted.page, frames),
                 );
-            }
-        },
-    );
+                assert.equal(shellLayout.find(([sel]) => sel === ".home")[1], null);
+                const text = (sel) =>
+                    shell.page.evaluate((s) => document.querySelector(s).textContent, sel);
+                assert.equal(await text(".titlebar-title"), "Trip plan");
+                assert.equal(await text(".statusbar-path"), "~/Documents");
+                for (const part of [".titlebar", ".statusbar", ".shell-sidebar-label"]) {
+                    assert.ok(
+                        (await pixels(shell.page, part)).equals(await pixels(mounted.page, part)),
+                        `${part} looks the same`,
+                    );
+                }
+                // In the theme, the shell as the page: the window's colour and the sidebar's text
+                const looks = (page) =>
+                    page.evaluate(() => [
+                        document.documentElement.dataset.theme,
+                        getComputedStyle(document.querySelector(".titlebar")).backgroundColor,
+                        getComputedStyle(document.querySelector(".shell-sidebar-label")).color,
+                    ]);
+                const expected =
+                    theme === "dark"
+                        ? ["dark", "rgb(30, 30, 32)", "rgb(152, 152, 162)"]
+                        : ["light", "rgb(255, 255, 255)", "rgb(160, 160, 170)"];
+                assert.deepEqual(await looks(shell.page), expected, "the shell in the theme");
+                assert.deepEqual(await looks(mounted.page), expected, "the page in the theme");
+            },
+        );
+    }
 
     await t.test(
         "launched into a note with the dark theme: the canvas frame is Excalidraw's dark canvas",
@@ -1927,6 +1949,378 @@ test("startup shell and session", async (t) => {
             await h.page.evaluate(() => document.querySelector(".titlebar-title").textContent),
             "Invic",
         );
+    });
+});
+
+// Dark mode (Figma page "Dark mode"): one theme for the whole page, the canvas's. The colours are the
+// Tokens collection's Dark mode and the values Figma sets on the dark copies; text stays readable.
+test("dark mode", async (t) => {
+    /** Computed colour (or other property) of each [selector, property] pair, null when absent. */
+    const looks = (page, pairs) =>
+        page.evaluate(
+            (ps) =>
+                ps.map(([sel, prop]) => {
+                    const e = document.querySelector(sel);
+                    return e ? getComputedStyle(e)[prop] : null;
+                }),
+            pairs,
+        );
+    const rgb = (hex) => {
+        const n = Number.parseInt(hex.slice(1), 16);
+        return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
+    };
+    /** WCAG contrast of two "rgb(r, g, b)" colours. */
+    const contrast = (a, b) => {
+        const luminance = (c) => {
+            const [r, g, bl] = c
+                .match(/[\d.]+/g)
+                .slice(0, 3)
+                .map((v) => {
+                    const s = Number(v) / 255;
+                    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+                });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+        };
+        const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+        return (hi + 0.05) / (lo + 0.05);
+    };
+    /** [text selector, the selector of the surface it is on]: at least 4.5:1. */
+    const readable = async (page, pairs) => {
+        for (const [text, surface] of pairs) {
+            const [fg, bg] = await looks(page, [
+                [text, "color"],
+                [surface, "backgroundColor"],
+            ]);
+            assert.ok(contrast(fg, bg) >= 4.5, `${text} ${fg} on ${bg}: ${contrast(fg, bg)}`);
+        }
+    };
+    const home = (theme) =>
+        startHarness({
+            session: {
+                theme,
+                shellState: {
+                    note: null,
+                    recentNotes: [
+                        {
+                            name: "Trip plan",
+                            path: "/Users/me/Trip plan",
+                            location: "~/Documents",
+                            editedAt: Date.now(),
+                        },
+                    ],
+                    claudeCode: { state: "found", path: "/Users/me/.local/bin/claude" },
+                },
+            },
+        });
+    const homeParts = [
+        [".shell", "backgroundColor"],
+        [".titlebar-title", "color"],
+        [".home-card", "backgroundColor"],
+        [".home-card-shortcut", "color"],
+        [".home-recent-header", "color"],
+        [".home-recent-path", "color"],
+        [".statusbar-claude-code", "color"],
+        [".statusbar-dot", "backgroundColor"],
+    ];
+
+    await t.test("Home in dark: the dark tokens, readable", async () => {
+        const h = await home("dark");
+        t.after(() => h.close());
+
+        assert.equal(await h.page.evaluate(() => document.documentElement.dataset.theme), "dark");
+        assert.deepEqual(
+            await looks(h.page, homeParts),
+            [
+                "#1e1e20",
+                "#e8e8ed",
+                "#2a2a2d",
+                "#9898a2",
+                "#9898a2",
+                "#9898a2",
+                "#adadb8",
+                "#30d158",
+            ].map(rgb),
+        );
+        await readable(h.page, [
+            [".titlebar-title", ".shell"],
+            [".home-card-shortcut", ".home-card"],
+            [".home-recent-path", ".shell"],
+            [".statusbar-claude-code", ".shell"],
+        ]);
+    });
+
+    await t.test("Home in light: as it was", async () => {
+        const h = await home("light");
+        t.after(() => h.close());
+
+        assert.deepEqual(
+            await looks(h.page, homeParts),
+            [
+                "#ffffff",
+                "#1b1b1f",
+                "#f4f4f6",
+                "#a0a0aa",
+                "#a0a0aa",
+                "#a0a0aa",
+                "#6e6e78",
+                "#30a46c",
+            ].map(rgb),
+        );
+    });
+
+    await t.test("the AI toast in dark: its surface, text and Try Again", async () => {
+        const h = await startHarness({ session: { theme: "dark" } });
+        t.after(() => h.close());
+
+        await h.page.click(".ai-button");
+        await h.page.keyboard.type("Draw a cat");
+        await h.page.keyboard.press("Enter");
+        await waitFor(() => h.messages.some((m) => m.type === "aiSend"), 5000, "aiSend");
+        ok(await h.call("ai_result", { error: "agent_failed", message: "boom" }));
+        await h.page.keyboard.press("Escape");
+        await waitFor(() => h.page.$(".ai-toast:not([data-leaving])"), 3000, "toast");
+        await settled(h.page, ".ai-toast");
+
+        assert.deepEqual(
+            await looks(h.page, [
+                [".ai-toast", "backgroundColor"],
+                [".ai-toast-message", "color"],
+                [".ai-toast-action", "color"],
+                [".ai-toast > svg:first-child", "stroke"],
+            ]),
+            ["#2c2c32", "#e8e8ed", "#8faeff", "#ff453a"].map(rgb),
+        );
+        await readable(h.page, [
+            [".ai-toast-message", ".ai-toast"],
+            [".ai-toast-action", ".ai-toast"],
+        ]);
+    });
+
+    await t.test("Settings in dark: scrim, panel, buttons and the chosen theme", async () => {
+        const h = await startHarness({ session: { theme: "dark" } });
+        t.after(() => h.close());
+
+        await h.page.click(".titlebar-settings");
+        await waitFor(() => h.page.$(".panel"), 3000, "Settings open");
+        await settled(h.page, ".panel-overlay");
+
+        assert.deepEqual(
+            await looks(h.page, [
+                [".panel-overlay", "backgroundColor"],
+                [".panel", "backgroundColor"],
+                [".settings-block", "backgroundColor"],
+                [".segmented", "backgroundColor"],
+                ['.segmented-option[aria-pressed="true"]', "backgroundColor"],
+                [".settings-row .button", "backgroundColor"],
+                [".panel .field", "backgroundColor"],
+                [".settings-row + .settings-row", "borderTopColor"],
+            ]),
+            [
+                "rgba(0, 0, 0, 0.45)",
+                ...[
+                    "#1e1e20",
+                    "#2a2a2d",
+                    "#38383c",
+                    "#505056",
+                    "#38383c",
+                    "#1e1e20",
+                    "#3a3a3e",
+                ].map(rgb),
+            ],
+        );
+        assert.equal(
+            await h.page.evaluate(
+                () => document.querySelector('.segmented-option[aria-pressed="true"]').textContent,
+            ),
+            "Dark",
+        );
+        await readable(h.page, [
+            [".panel-title", ".panel"],
+            [".settings-group-label", ".panel"],
+            ['.segmented-option:not([aria-pressed="true"])', ".segmented"],
+            ['.segmented-option[aria-pressed="true"]', '.segmented-option[aria-pressed="true"]'],
+            [".settings-path", ".settings-block"],
+        ]);
+    });
+
+    await t.test("the selection is the app's blue, not Excalidraw's dark purple", async () => {
+        const h = await startHarness({ session: { theme: "dark" } });
+        t.after(() => h.close());
+
+        ok(
+            await callAsApp(h, "add_elements", {
+                elements: [{ id: "r", type: "rectangle", x: 0, y: 0, width: 300, height: 200 }],
+            }),
+        );
+        ok(await callAsApp(h, "zoom_to_fit"));
+        ok(await h.call("edit", { action: "selectAll" }));
+        await new Promise((r) => setTimeout(r, 300));
+        // On screen, under the dark canvas filter: the band with the selection's bottom edge and its
+        // two handles (the floating AI button, also blue, sits at the top right)
+        const box = await h.page.evaluate(() => {
+            const canvas = document.querySelector(".excalidraw canvas").getBoundingClientRect();
+            return { x: canvas.x + 300, y: canvas.y + 400, width: 700, height: 160 };
+        });
+        const png = await h.page.screenshot({ clip: box });
+        const found = await h.page.evaluate(async (data) => {
+            const img = new Image();
+            img.src = `data:image/png;base64,${data}`;
+            await img.decode();
+            const canvas = new OffscreenCanvas(img.width, img.height);
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0);
+            const px = ctx.getImageData(0, 0, img.width, img.height).data;
+            let blue = 0;
+            let purple = 0;
+            for (let i = 0; i < px.length; i += 4) {
+                const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
+                if (b > 150 && g > r + 20) {
+                    blue++;
+                }
+                if (b > 150 && r > g + 10) {
+                    purple++;
+                }
+            }
+            return { blue, purple };
+        }, png.toString("base64"));
+
+        assert.ok(found.blue > 20, `selection pixels in the app's blue: ${found.blue}`);
+        assert.equal(found.purple, 0, "none in Excalidraw's purple");
+    });
+
+    await t.test("System follows the Mac's appearance as it changes", async () => {
+        const h = await home(null);
+        t.after(() => h.close());
+        const pageTheme = () => h.page.evaluate(() => document.documentElement.dataset.theme);
+
+        await h.page.emulateMedia({ colorScheme: "dark" });
+        await waitFor(async () => (await pageTheme()) === "dark", 3000, "dark");
+        assert.deepEqual(await looks(h.page, [[".shell", "backgroundColor"]]), [rgb("#1e1e20")]);
+        await h.page.emulateMedia({ colorScheme: "light" });
+        await waitFor(async () => (await pageTheme()) === "light", 3000, "light again");
+    });
+
+    // A media query's change event comes with the next frame: two frames later it has come
+    const afterTwoFrames = (page) =>
+        page.evaluate(
+            () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        );
+    // The window was pinned to Dark, so the page's prefers-color-scheme still answers dark for a
+    // moment after it goes back to System; the shell sends the Mac's own look (set_mac_appearance).
+    await t.test("back to System from View > Theme: the Mac's look as the shell says", async () => {
+        const h = await startHarness({ session: { theme: "dark" } });
+        t.after(() => h.close());
+        const pageTheme = () => h.page.evaluate(() => document.documentElement.dataset.theme);
+        await h.page.emulateMedia({ colorScheme: "dark" });
+        await afterTwoFrames(h.page);
+
+        ok(await h.call("set_mac_appearance", { appearance: "light" }));
+        assert.equal(await pageTheme(), "dark", "an explicit Dark stays");
+        ok(await h.call("set_theme_preference", { preference: "system" }));
+        assert.equal(await pageTheme(), "light", "System: the Mac's light");
+        assert.deepEqual(await looks(h.page, [[".titlebar", "backgroundColor"]]), [rgb("#ffffff")]);
+
+        // The Mac changes later: the media query, as before
+        await h.page.emulateMedia({ colorScheme: "light" });
+        await afterTwoFrames(h.page);
+        await h.page.emulateMedia({ colorScheme: "dark" });
+        await waitFor(async () => (await pageTheme()) === "dark", 3000, "the Mac's dark");
+    });
+
+    await t.test("back to System from Settings: the Mac's look as the shell answers", async () => {
+        const h = await startHarness({ session: { theme: "dark" } });
+        t.after(() => h.close());
+        const pageTheme = () => h.page.evaluate(() => document.documentElement.dataset.theme);
+        await h.page.emulateMedia({ colorScheme: "dark" });
+        await afterTwoFrames(h.page);
+        await h.page.click(".titlebar-settings");
+        await waitFor(() => h.page.$(".panel"), 3000, "Settings open");
+
+        await h.page.click('.segmented-option:text-is("System")');
+        await waitFor(
+            () => h.messages.some((m) => m.type === "themePreference" && m.value === "system"),
+            3000,
+            "System sent",
+        );
+        // The shell un-pins the window and answers with the Mac's look
+        ok(await h.call("set_mac_appearance", { appearance: "light" }));
+
+        assert.equal(await pageTheme(), "light");
+        await waitFor(
+            () => h.page.evaluate(() => !document.querySelector(".excalidraw.theme--dark")),
+            3000,
+            "the canvas light too",
+        );
+    });
+
+    await t.test(
+        "the Mac changed while the theme was Dark: back to System, no stale look",
+        async () => {
+            const h = await startHarness({ session: { theme: "light" } });
+            t.after(() => h.close());
+            const pageTheme = () => h.page.evaluate(() => document.documentElement.dataset.theme);
+            ok(await h.call("set_mac_appearance", { appearance: "light" }));
+            ok(await h.call("set_theme_preference", { preference: "dark" }));
+            // The Mac turns dark (Auto) while the window is pinned to Dark
+            await h.page.emulateMedia({ colorScheme: "dark" });
+            await afterTwoFrames(h.page);
+            await h.page.click(".titlebar-settings");
+            await waitFor(() => h.page.$(".panel"), 3000, "Settings open");
+
+            await h.page.click('.segmented-option:text-is("System")');
+
+            assert.equal(await pageTheme(), "dark", "not the light the shell said before");
+            ok(await h.call("set_mac_appearance", { appearance: "dark" }));
+            assert.equal(await pageTheme(), "dark");
+        },
+    );
+
+    await t.test("a theme switch at Home: no card fades from the old theme", async () => {
+        const h = await home("light");
+        t.after(() => h.close());
+
+        const card = await h.page.evaluate(async () => {
+            await window.excalidrawBridge.handle(
+                "set_theme_preference",
+                JSON.stringify({ preference: "dark" }),
+            );
+            const e = document.querySelector(".home-card");
+            return {
+                background: getComputedStyle(e).backgroundColor,
+                fades: e.getAnimations().length,
+            };
+        });
+
+        assert.deepEqual(card, { background: rgb("#2a2a2d"), fades: 0 });
+    });
+
+    await t.test("the window's colour: Home's at Home, the canvas's in a note", async () => {
+        const h = await home("dark");
+        t.after(() => h.close());
+        const lastBackground = () =>
+            h.messages.filter((m) => m.type === "appearance").at(-1)?.background;
+        await waitFor(() => lastBackground(), 3000, "appearance sent");
+
+        assert.equal(lastBackground(), "#1e1e20", "Home");
+        ok(await h.call("set_shell_state", NOTE_OPEN));
+        await waitFor(() => lastBackground() === "#121212", 3000, "the dark canvas in a note");
+        ok(await h.call("set_shell_state", { ...NOTE_OPEN, note: null }));
+        await waitFor(() => lastBackground() === "#1e1e20", 3000, "Home again");
+    });
+
+    await t.test("Excalidraw's own Dark mode item turns the whole page dark", async () => {
+        const h = await startHarness({ session: { theme: "light" } });
+        t.after(() => h.close());
+
+        // Excalidraw's shortcut for its menu's Dark mode item
+        await h.page.mouse.click(640, 420);
+        await h.page.keyboard.press("Alt+Shift+D");
+        await waitFor(
+            () => h.page.evaluate(() => document.documentElement.dataset.theme === "dark"),
+            3000,
+            "page dark",
+        );
+        assert.deepEqual(await looks(h.page, [[".titlebar", "backgroundColor"]]), [rgb("#1e1e20")]);
     });
 });
 
@@ -7780,21 +8174,39 @@ test("an error kind the page does not know, even toString, shows the agent_faile
     assert.deepEqual(shown, ["The AI request failed.", "Try Again"]);
 });
 
-test("Setup check: Copy beside a command to paste; it reads Copied for a moment", async (t) => {
+test("Setup check: Copy in the command's box; a checkmark for a moment", async (t) => {
     const h = await startHarness({ session: { shellState: panelShellState(), theme: "light" } });
     t.after(() => h.close());
     const { p, setState, openSetup, exists } = panelHelpers(h);
     const button = () =>
         p.evaluate(() => {
             const copy = document.querySelector(".setup-copy");
+            const icons = { 2: "copy", 1: "check" };
             return {
-                name: [...copy.children]
-                    .filter((label) => getComputedStyle(label).visibility === "visible")
-                    .map((label) => label.textContent)
-                    .join(""),
-                width: copy.offsetWidth,
+                // icon/copy has two paths, icon/check one (Figma P2 / P2b)
+                icon: icons[copy.querySelectorAll("svg path").length],
+                label: copy.textContent,
+                color: getComputedStyle(copy).color,
                 accessibleName: copy.getAttribute("aria-label"),
-                announced: copy.parentElement.querySelector('[role="status"]').textContent,
+                announced: document.querySelector('.setup-command-row [role="status"]').textContent,
+            };
+        });
+    /** Figma P2: the box fills the row; Copy 26 × 26 inside it, 4 from its end, centred. */
+    const layout = () =>
+        p.evaluate(() => {
+            const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+            const [row, box, copy] = [".setup-command-row", ".setup-command", ".setup-copy"].map(
+                rect,
+            );
+            const text = getComputedStyle(document.querySelector(".setup-command-text"));
+            return {
+                boxFillsRow: box.left === row.left && box.width === row.width,
+                boxHeight: box.height,
+                copySize: [copy.width, copy.height],
+                copyFromEnd: box.right - copy.right,
+                copyCentred: copy.top - box.top === box.bottom - copy.bottom,
+                oneLineCut: [text.whiteSpace, text.overflow, text.textOverflow],
+                tip: document.querySelector(".setup-copy").dataset.macTip,
             };
         });
 
@@ -7829,24 +8241,71 @@ test("Setup check: Copy beside a command to paste; it reads Copied for a moment"
             subtree: true,
         });
     });
+    await settled(p, ".panel-overlay");
+    assert.deepEqual(await layout(), {
+        boxFillsRow: true,
+        boxHeight: 34,
+        copySize: [26, 26],
+        copyFromEnd: 4,
+        copyCentred: true,
+        oneLineCut: ["pre", "hidden", "ellipsis"],
+        tip: "Copy",
+    });
     const before = await button();
-    assert.deepEqual([before.name, before.announced], ["Copy", ""]);
+    // text/secondary, no label
+    assert.deepEqual(before, {
+        icon: "copy",
+        label: "",
+        color: "rgb(110, 110, 120)",
+        accessibleName: "Copy",
+        announced: "",
+    });
+    // The tooltip shows above the panel (inside its <dialog>, in the top layer)
+    await p.hover(".setup-copy");
+    await waitFor(
+        () =>
+            p.evaluate(() => {
+                const tip = document.querySelector(".panel-overlay .mac-tooltip");
+                return tip?.textContent === "Copy" && getComputedStyle(tip).opacity === "1";
+            }),
+        3000,
+        "tooltip Copy",
+    );
 
     await p.click(".setup-copy");
     assert.deepEqual(await p.evaluate(() => window.__copied), [
         ["curl -fsSL https://claude.ai/install.sh | bash", false],
     ]);
     const after = await button();
-    assert.deepEqual([after.name, after.announced], ["Copied", "Copied"]);
-    assert.equal(after.accessibleName, "Copy", "said once, by the status: the name stays");
-    assert.equal(after.width, before.width, "the button keeps its width");
+    // A grey checkmark, not green; "Copied" only in the status
+    assert.deepEqual(after, { ...before, icon: "check", announced: "Copied" });
+    assert.equal(
+        await p.evaluate(
+            () => getComputedStyle(document.querySelector(".setup-copy")).backgroundColor,
+        ),
+        "rgb(236, 236, 240)",
+        "bg/active under the pointer",
+    );
     await p.click(".setup-copy");
     assert.deepEqual(
         await p.evaluate(() => window.__announced),
         ["Copied", "Copied"],
         "a second click is read out again",
     );
-    await waitFor(async () => (await button()).name === "Copy", 3000, "Copy again");
+    await waitFor(async () => (await button()).icon === "copy", 3000, "the copy icon again");
+
+    // Dark: the same, in the dark tokens
+    ok(await h.call("set_theme_preference", { preference: "dark" }));
+    await p.click(".setup-copy");
+    assert.deepEqual(
+        await p.evaluate(() => {
+            const copy = getComputedStyle(document.querySelector(".setup-copy"));
+            const box = getComputedStyle(document.querySelector(".setup-command"));
+            return [copy.color, copy.backgroundColor, box.backgroundColor];
+        }),
+        ["rgb(173, 173, 184)", "rgb(56, 56, 60)", "rgb(42, 42, 45)"],
+    );
+    assert.equal((await button()).icon, "check");
 
     await setState(panelShellState(panelClaudeCode("not_signed_in", { signedIn: false })));
     assert.equal(await exists(".setup-copy"), false, "no Copy for claude → /login");

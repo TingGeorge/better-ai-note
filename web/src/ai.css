@@ -1,11 +1,29 @@
 /* The AI flow (ai.tsx). Sizes, colours and text styles from the Figma components AI Button,
    AI Floating Button, AI Input, AI Working Pill, AI Loading Placeholder and AI Toast
    (docs/figma/README.md). Colours Figma has as variables are tokens here; the others are
-   written as Figma has them. */
+   custom properties holding what Figma has, so the dark theme (Figma page "Dark mode",
+   <html data-theme="dark">) can swap them. */
 :root {
+    --color-scheme: light;
     --color-bg-window: #ffffff;
     --color-text-primary: #1b1b1f;
     --color-accent: #3c69fd;
+    /* The accent as text or a small icon on a surface (Undo, the chip); the same blue in light. */
+    --color-accent-text: var(--color-accent);
+    /* The floating islands: the AI input, pill, toast and floating button. */
+    --color-surface-float: var(--color-bg-window);
+    --ai-text: #1d1d1f;
+    --ai-placeholder: #8e8e93;
+    --ai-pill-label: #3a3a3c;
+    --ai-divider: rgba(0, 0, 0, 0.1);
+    --ai-pill-cancel-bg: rgba(0, 0, 0, 0.05);
+    --ai-chip-bg: #d6e3ff;
+    --ai-chip-text: #001352;
+    --ai-button-hover: #ecf2ff;
+    --ai-red: #ff3b30;
+    --ai-error-icon: #e03131;
+    --ai-shimmer: rgba(255, 255, 255, 0.55);
+    --ai-locked-veil: rgba(255, 255, 255, 0.35);
     --radius-sm: 6px;
     --radius-md: 8px;
     --radius-lg: 10px;
@@ -14,6 +32,29 @@
     /* Where the canvas's bottom controls (zoom, undo, help) end: 16 above the 26 px status bar
      (shell.css). The pill and toast line up with them. */
     --canvas-bottom-inset: 42px;
+}
+:root[data-theme="dark"] {
+    --color-scheme: dark;
+    --color-bg-window: #1e1e20;
+    --color-text-primary: #e8e8ed;
+    --color-accent-text: #8faeff;
+    --color-surface-float: #2c2c32;
+    /* Figma's dark islands: a white hairline at 12% (exported with no spread; 0.5 px as on the
+       dark dialog and Excalidraw's islands, mac.css) over a black drop shadow. */
+    --shadow-float: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.32);
+    --ai-text: var(--color-text-primary);
+    --ai-placeholder: var(--color-text-tertiary);
+    --ai-pill-label: var(--color-text-primary);
+    --ai-divider: var(--color-border);
+    --ai-pill-cancel-bg: var(--color-bg-active);
+    --ai-chip-bg: var(--color-bg-selected);
+    --ai-chip-text: var(--color-accent-text);
+    --ai-button-hover: var(--color-bg-active);
+    --ai-red: #ff453a;
+    --ai-error-icon: #ff453a;
+    /* Not in the design (as in light): a faint band, and a veil of the dark canvas's colour. */
+    --ai-shimmer: rgba(255, 255, 255, 0.06);
+    --ai-locked-veil: rgba(18, 18, 18, 0.35);
 }
 
 /* AI Button: the last tool in the toolbar, after a divider like Excalidraw's own. */
@@ -31,7 +72,7 @@
     background: transparent;
 }
 .excalidraw .ai-button:hover {
-    background: #ecf2ff;
+    background: var(--ai-button-hover);
 }
 
 /* Press feedback (not in Figma, see shell.css): the background at once on mouse-down, back over
@@ -83,7 +124,7 @@
     }
 }
 
-/* Floating islands: white, rounded, Shadow/Float, no border. Above the canvas but under
+/* Floating islands: white (dark #2C2C32), rounded, Shadow/Float, no border. Above the canvas but under
    Excalidraw's own UI layer (z-index 4), so its menus and panels cover them. */
 .ai-floating-button,
 .ai-input,
@@ -93,7 +134,7 @@
     z-index: 3;
     box-sizing: border-box;
     border-radius: var(--radius-lg);
-    background: var(--color-bg-window);
+    background: var(--color-surface-float);
     box-shadow: var(--shadow-float);
     font-family: var(--font-ui);
     font-variation-settings: "wdth" 100;
@@ -139,8 +180,8 @@
     align-items: center;
     padding: 0 8px;
     border-radius: var(--radius-sm);
-    background: #d6e3ff;
-    color: #001352;
+    background: var(--ai-chip-bg);
+    color: var(--ai-chip-text);
     font-size: 12px;
     line-height: 16px;
     font-weight: 510;
@@ -153,7 +194,7 @@
     border: 0;
     outline: none;
     background: transparent;
-    color: #1d1d1f;
+    color: var(--ai-text);
     caret-color: var(--color-accent);
     font-family: inherit;
     font-size: 13px;
@@ -161,7 +202,7 @@
     font-weight: 400;
 }
 .ai-input input::placeholder {
-    color: #8e8e93;
+    color: var(--ai-placeholder);
 }
 .ai-icon-button {
     width: 32px;
@@ -198,7 +239,7 @@
     height: 8px;
     flex: none;
     border-radius: 50%;
-    background: #ff3b30;
+    background: var(--ai-red);
     animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 .ai-waveform {
@@ -224,12 +265,12 @@
 .ai-timer {
     flex: none;
     font-variant-numeric: tabular-nums;
-    color: #1d1d1f;
+    color: var(--ai-text);
     font-size: 13px;
     line-height: 18px;
 }
 .ai-stop {
-    background: #ff3b30;
+    background: var(--ai-red);
 }
 .ai-input.by-pointer .ai-stop:focus-visible {
     outline: none;
@@ -341,7 +382,7 @@
     color: var(--color-accent);
 }
 .ai-pill-label {
-    color: #3a3a3c;
+    color: var(--ai-pill-label);
     font-size: 12px;
     line-height: 16px;
     white-space: nowrap;
@@ -350,7 +391,7 @@
     width: 1px;
     height: 16px;
     flex: none;
-    background: rgba(0, 0, 0, 0.1);
+    background: var(--ai-divider);
 }
 .ai-pill-cancel,
 .ai-toast-action {
@@ -365,12 +406,12 @@
 }
 .ai-pill-cancel {
     color: var(--color-text-primary);
-    background: rgba(0, 0, 0, 0.05);
+    background: var(--ai-pill-cancel-bg);
     font-size: 12px;
     line-height: 16px;
 }
 .ai-toast-action {
-    color: var(--color-accent);
+    color: var(--color-accent-text);
     background: transparent;
     font-size: 13px;
     line-height: 18px;
@@ -378,7 +419,7 @@
 .ai-toast-message {
     min-width: 0;
     padding: 9px 0;
-    color: #1d1d1f;
+    color: var(--ai-text);
     font-size: 13px;
     line-height: 18px;
 }
@@ -417,7 +458,7 @@
     left: 0;
     right: 0;
     height: 50%;
-    background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.55), transparent);
+    background: linear-gradient(to bottom, transparent, var(--ai-shimmer), transparent);
     transform: translateY(-100%);
     animation: ai-shimmer 1.6s var(--ease-ambient) 300ms infinite;
 }
@@ -459,10 +500,9 @@
     position: fixed;
     z-index: 3;
     /* "Dimmed" has no value in the design (docs/figma/README.md): the 35% white veil under the
-     Figma tint is our choice, not the design's. Light theme only, like the rest of the page. */
+     Figma tint is our choice, not the design's (dark: the dark canvas's colour, ai.css :root). */
     background:
-        linear-gradient(rgba(60, 105, 253, 0.04), rgba(60, 105, 253, 0.04)),
-        rgba(255, 255, 255, 0.35);
+        linear-gradient(rgba(60, 105, 253, 0.04), rgba(60, 105, 253, 0.04)), var(--ai-locked-veil);
     pointer-events: none;
     animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }

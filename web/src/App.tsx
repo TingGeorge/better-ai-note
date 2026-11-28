@@ -14,6 +14,7 @@ import {
     noteSceneChange,
     noteThemeChange,
     saveLibrary,
+    setPageTheme,
     setThemePreference,
     themeState,
     watchEditState,
@@ -137,9 +138,15 @@ export function App({ session }: { session: Session }) {
         document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
     }, [atHome, api]);
 
-    /** Tell the app how the canvas looks, so the title bar can blend in. */
+    // Read by syncAppearance, also when it runs from an earlier render (the ready effect below)
+    const atHomeRef = useRef(atHome);
+    atHomeRef.current = atHome;
+
+    /** Tell the app how the canvas looks, so the title bar can blend in. At Home: Home's colour
+        (the window's edges show it during a live resize). */
     const syncAppearance = (appState: { theme: string; viewBackgroundColor: string }) => {
-        const key = `${appState.theme}|${appState.viewBackgroundColor}`;
+        const home = atHomeRef.current;
+        const key = `${appState.theme}|${appState.viewBackgroundColor}|${home}`;
         if (key === appearanceKey.current) return;
         const themeChanged = !appearanceKey.current.startsWith(`${appState.theme}|`);
         appearanceKey.current = key;
@@ -154,12 +161,18 @@ export function App({ session }: { session: Session }) {
                 captureUpdate: CaptureUpdateAction.NEVER,
             });
         }
-        postNative({
-            type: "appearance",
-            theme: appState.theme,
-            background: displayedBackground(appState.viewBackgroundColor, appState.theme),
-        });
+        const background = home
+            ? getComputedStyle(document.documentElement)
+                  .getPropertyValue("--color-bg-window")
+                  .trim()
+            : displayedBackground(appState.viewBackgroundColor, appState.theme);
+        postNative({ type: "appearance", theme: appState.theme, background });
     };
+    useEffect(() => {
+        if (api && !api.getAppState().isLoading) {
+            syncAppearance(api.getAppState());
+        }
+    }, [api, atHome]);
 
     const initialData = useMemo(() => {
         const scene = session.scene ?? {};
@@ -168,7 +181,7 @@ export function App({ session }: { session: Session }) {
             session.theme === "light" || session.theme === "dark" ? session.theme : "system";
         const theme = preference === "system" ? (systemDark ? "dark" : "light") : preference;
         themeState.preference = preference;
-        themeState.applied = theme;
+        setPageTheme(theme);
         return {
             elements: scene.elements ?? [],
             appState: { ...(scene.appState ?? {}), theme, exportWithDarkMode: theme === "dark" },
@@ -210,8 +223,6 @@ export function App({ session }: { session: Session }) {
             document.fonts
                 .load("20px Excalifont")
                 .catch((e) => console.error("Excalifont did not load", e));
-            // Excalidraw draws its own canvas now (shell.css)
-            document.documentElement.removeAttribute("data-startup-canvas");
             postNative({ type: "ready" });
         };
         waitForLoad();

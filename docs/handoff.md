@@ -13,6 +13,26 @@
 
 - Biome（2026-11-28）：`web/`、`server/` 用 Biome 排版和檢查（根目錄 `biome.json`，4 空白縮排）；`bun run check`。改縮排的那次 commit 記在 `.git-blame-ignore-revs`，要在 blame 裡略過它：`git config blame.ignoreRevsFile .git-blame-ignore-revs`。要人判斷的 lint 規則（`useBlockStatements`、`noExplicitAny` 等）先設成 warn，還沒清。
 
+## 深色模式：做好了（2026-11-29，照 Figma「Dark mode」頁，使用者核准）
+
+- **一個主題管整個 App**：Settings／View > Theme 的 System／Light／Dark 決定首頁、側邊欄、標題列、狀態列、面板、AI 的浮動元件和 Excalidraw 的畫布。網頁在 `<html data-theme>` 標上主題：`index.html` 的 `<head>` 在畫第一格前就從 `__invicSession.theme`（System 看 `prefers-color-scheme`）設好，之後 `setPageTheme`（`bridge.ts`）跟著畫布的主題改（Settings、View 選單、Excalidraw 自己的 Dark mode、System 跟著 Mac 即時變）。原本的 `data-startup-canvas` 拿掉了，深色時畫布框是 `#121212`（`shell.css`）。
+- **顏色都是 CSS 變數**：淺色的值一個都沒變；深色在各檔的 `:root[data-theme="dark"]`（`ai.css`、`shell.css`、`dialogs.css`），值是 Figma Tokens 的 Dark mode，加上 Figma 在深色畫面上直接設的值：浮動元件 `#2C2C32`、強調色當文字 `#8FAEFF`、遮罩黑 45%、選中的段 `#505056`、一般按鈕 `bg/active`、面板陰影。SVG 的顏色改成 `style="stroke: var(...)"`（`index.html` 和 React 一樣改）。
+- **Excalidraw 的深色**（`mac.css`）：紫色換成藍色；選取框 `#3c69fd`，深色濾鏡下看起來是 Figma 的 `#6A91FF`；選中的按鈕 `#1F2A4F`、圖示 `#8FAEFF`、滑桿 `#3A4C80`（圓鈕 `#E8E8ED`）、選中顏色的外框 `#8FAEFF`（Excalidraw 會把它套上深色濾鏡，所以拿掉濾鏡直接給顏色）、選單按鈕填滿 `#2C2C32`（不填的話中間透出深色畫布，像空心框）；其他幾個是從 Excalidraw 的深色紫推算的藍（標 derived）。
+- **我們自己選的值（設計裡沒有）**：鎖住元素上的薄紗在深色是畫布色 35%（淺色是白 35%）；佔位框的光帶在深色是白 6%（淺色 55%）。浮動元件的白色細線 Figma 匯出是 spread 0（看不到），我用 0.5px，和深色面板、Excalidraw 的浮動列一樣。
+- **Mac 外殼**：視窗一開始就用存好的主題（重做收回的 d6c383a）；之後跟著主題偏好，不跟網頁回報的主題。System 時是 `nil`，交給 Mac（以前每次 `appearance` 訊息都把視窗釘成 aqua／darkAqua，WKWebView 的 `prefers-color-scheme` 跟著視窗，System 可能就不再跟 Mac 變）。網頁畫出來之前，視窗和 WKWebView 的 `underPageBackgroundColor` 是網頁的底色（白／`#1E1E20`），WKWebView 自己不畫白底（`drawsBackground` 關掉；沒有公開的 API，用 KVC，`swift test` 會抓到這個 key 不見）；網頁的 `<html>` 自己塗滿底色（`index.html` 的 `<style>`），所以沒有地方是透明的。
+- **Setup check 的 Copy**（Figma「UX polish (round 1)」P2／P2b）：指令框佔滿一列，Copy 是框裡最右邊 26×26 的圖示按鈕；按了圖示變灰色勾 1.5 秒，不再有「Copied」字，讀螢幕的「Copied」還在。它的提示「Copy」現在放進面板的 `<dialog>` 裡（放在 `<body>` 會被 modal 的 top layer 蓋住，以前在面板裡從來看不到）。
+- 測試：`web.test.mjs` 的「startup shell and session」首頁三種和側邊欄那項在淺色、深色各跑一次；新的「dark mode」查首頁、AI toast、Settings 的顏色和 token 一樣、文字對比 ≥ 4.5、選取框是藍不是紫（看像素）、System 即時跟著變、Excalidraw 自己的切換也讓整頁變深；Copy 的測試改成新的樣子（深淺色都查）。這些在改動前的程式上跑過，都會失敗（「Home in light: as it was」本來就該過，是確認淺色沒變）。`ShellBehaviourTests` 多兩項（主題 → 視窗外觀、畫之前的視窗顏色），沒有改動時編不過。
+- **審查後修正**（2026-11-29）：
+  - Dark／Light 改回 System：視窗剛解除釘住時，網頁的 `prefers-color-scheme` 可能還是舊的。Swift 在視窗解除釘住（改回 System）時送 `set_mac_appearance`（`NSApp.effectiveAppearance`，沒人釘它），只帶 Mac 的外觀、不帶偏好；網頁在 System 時用它，改成 Light／Dark 時忘掉它（釘住時 Mac 可能變了）。之後 Mac 再變，照樣跟 media query。
+  - 首頁即時切主題不再有卡片從舊顏色淡過去：`setPageTheme` 切換時關掉所有 transition，到下一格之後才打開。
+  - 首頁時視窗的顏色是首頁的（深色 `#1E1E20`），打開筆記才是畫布的。
+  - 深色：按住／正在打開的列，路徑和日期用 text/secondary（tertiary 在 bg/active 上只有 4.08:1）；提示框看 `<html data-theme>`；右鍵選單有深色浮動元件的細線和陰影。
+  - 「從筆記啟動、側邊欄開著」那項以前只比外殼和網頁，兩個都錯也會過（在改深色前的程式上也過）；現在查主題、視窗顏色、側邊欄文字，在改深色前的程式上會失敗。新的 5 項（兩條改回 System 的路、釘住時 Mac 變了再改回 System、切主題不淡入、首頁的視窗顏色）拿掉各自的修正時都會失敗（View > Theme 那條另外試過：留著 `set_mac_appearance` 但不用它，也失敗）。
+  - 沒有 `__invicSession` 時（App 外）第一格跟 Mac，存的 Light／Dark 要等 React；App 一定會放 session，留了 `ponytail:` 註解。
+- 和設計不一樣、看得到的地方：Canvas 7（AI 工作中）鎖住的元素被深色薄紗壓暗了，Figma 的深色畫面上沒有壓暗（淺色也一樣是我們自己加的薄紗）。要不要拿掉請使用者決定。
+- 淺色沒變：同一組淺色畫面用改之前（`d8bbc41`）和現在各截一次、逐像素比：首頁、Settings、Setup check 1／3 完全一樣；畫布那幾張只有畫上去的長方形不同（Excalidraw 每次隨機的手繪線條），介面一樣；Setup check 2／4 只有 Copy（故意改的）。
+- 沒驗證：真的 App 裡啟動時有沒有閃（視窗、WKWebView 第一格之前畫什麼）、System 時 Mac 切深淺色網頁有沒有跟著變、紅綠燈在深色視窗的樣子、每個深色畫面在真的 App 裡和 Figma 對照。無頭 Chrome 裡和 `docs/figma/dark/` 對照過：Home 1、2，Canvas 1、2、3、4、5、6、7、8、9（6 和 8 是用測試的訊息做出來的近似狀態），側邊欄開 1、2，Settings 1、2，Setup check 1、2、3、4。沒對照：Canvas 10（Claude Code 有問題的 toast）、Settings 3、Setup check 5（檢查通過那一下）。
+
 ## 網頁的使用體驗修正：做好了（2026-11-28，只改 `web/`；審查後修過一輪）
 
 - **AI 失敗或取消時，打的字不會丟**：送出後字留著，失敗／取消時輸入框打開、整段選取（Enter 再送、打字取代）；做完才清空。**Try Again 送的是框裡現在的字**（改過就送改過的）。框裡的字和放回去的請求一樣才算「沒動過」＝「沒打字」：點畫布照樣關掉輸入框，字留著，下次打開還是選取的；改過就算使用者自己的字。
@@ -277,6 +297,7 @@
 - 重新 build 的 App：整條路（選取 → AI → 草稿 → 一次套上 → Undo）、單一視窗、首頁、側邊欄、設定、Setup check；App 被 `kill -9` 時伺服器跟著結束；包進 App 的那一份編好的伺服器真的叫模型。
 - 每個畫面在真的 App 裡和 Figma 對照（做的那一晚螢幕鎖著，沒截到圖）。
 - 啟動畫面用眼睛看：視窗出現時有沒有一瞬間全白、首頁的最近筆記是不是一開始就在、從 Finder 打開筆記時完全沒有首頁、畫布那塊不閃白也沒有「Loading scene…」、側邊欄開關在第一個畫面就在對的位置（紅綠燈的真實位置在 init 時已經算好，只在測試裡用假的值）、打開後不用點就能用快捷鍵、首頁圖示在 React 換掉外殼時不閃（無頭的 WKWebView 小程式裡同一個網址的圖不會再要一次、新的 `<img>` 立刻 complete，所以沒改；真的 App 裡沒看）。量的時候螢幕鎖著（網頁是「隱藏」狀態），只量到各步驟的時間，沒看到畫面。
+- 深色模式在真的 App 裡：啟動時視窗和 WKWebView 第一格之前不閃白（`drawsBackground` 關掉之後）、Dark／Light 改回 System 時 Swift 解除釘住和訊息的先後、首頁 live resize 時視窗邊的顏色、System 時切 Mac 的深淺色整個 App 跟著變、紅綠燈和深色視窗、每個深色畫面和 Figma「Dark mode」頁對照。
 - ⌘W 的存檔問題還開著時網頁的程序結束：問題結束後回首頁（`closeNote` 結束 `opening`）。沒有測試能做到，沒驗證。
 - （舊設計的項目，已不適用：SDK 自動壓縮關掉了）在真的設定（門檻 267,000）下壓縮；Sonnet、Opus 上的自動壓縮；很長的真實對話壓縮後 AI 還記得多少。（自動壓縮本身在 Haiku、視窗 100000 時試過了，見下面的實驗。）
 
@@ -303,13 +324,13 @@
 
 - 一定照 Figma 做：版面、間距、顏色、文字、狀態。看不到的畫面不要自己設計，停下來向使用者要。
 - 一個視窗，一次開一份筆記。上面細的標題列（側邊欄開關、標題、設定齒輪），下面細的狀態列（筆記的資料夾、Claude Code 狀態），底色和中間一樣白，只用很淡的線隔開。
-- **啟動不閃**（2026-11-28）：`web/index.html` 裡有一份「啟動外殼」，是第一個畫面的框（標題列、狀態列、首頁固定的部分；從筆記啟動時是那份筆記的畫布框和標題），用和 React 一樣的元素和 class、同一份 CSS，在 JS 跑之前就畫出來；React 掛上時同一次 commit 換掉它。首頁的最近筆記（前 5 列、「View all (N)」、沒有筆記時那一行）外殼也照 `shell.tsx` 畫好，所以首頁第一個畫面就完整；側邊欄的列要用使用者的日期格式，React 掛上時才出現。外殼用 WKUserScript 在文件開始前放進 `window.__invicSession`（`JSON.parse` 一個字串，裡面的東西只是資料，不會被執行；和 `__native__/session` 同樣的內容，fetch 留著給沒有它的時候；網頁讀完就刪掉），同一段也設好紅綠燈結束的位置。素材庫不在 session 裡（大的素材庫不拖慢第一個畫面）：Excalidraw 要的時候網頁才拿 `GET __native__/library`，存檔前它也再拿一次來套上改動（以前每次都給它啟動時那一份，同一次開 App 裡第二次加進素材庫會把第一次加的弄丟；測試「two library adds in a row」）。從筆記啟動時，畫布那塊在 Excalidraw 準備好之前維持外殼的顏色（深色主題是 `<html data-startup-canvas="dark">`），Excalidraw 的「Loading scene…」藏起來，Excalidraw 一開始就用那個主題（`theme` prop，`toggleTheme: true` 讓主題開關還在）。從 Finder 打開筆記啟動時，ShellState 的 `opening` 讓網頁先顯示那份筆記的畫布，不經過首頁；打不開就回首頁。`web/test/web.test.mjs` 的「startup shell and session」在外殼和 React 的畫面不一樣時（包括首頁的列）、或從開始到 ready 有任何一格畫布變色、出現 Loading、主題不對時會失敗。
-- 視窗一開始用存好的主題的外觀（d6c383a）收回了：首頁只有淺色，深色視窗框接著淺色外殼反而會閃。做深色模式時再看。「啟動時打開上次的筆記」做好了：那份筆記傳給 `CanvasController(opening:)`，再像 Finder 那樣打開（見「Swift 外殼的使用體驗」）。
+- **啟動不閃**（2026-11-28）：`web/index.html` 裡有一份「啟動外殼」，是第一個畫面的框（標題列、狀態列、首頁固定的部分；從筆記啟動時是那份筆記的畫布框和標題），用和 React 一樣的元素和 class、同一份 CSS，在 JS 跑之前就畫出來；React 掛上時同一次 commit 換掉它。首頁的最近筆記（前 5 列、「View all (N)」、沒有筆記時那一行）外殼也照 `shell.tsx` 畫好，所以首頁第一個畫面就完整；側邊欄的列要用使用者的日期格式，React 掛上時才出現。外殼用 WKUserScript 在文件開始前放進 `window.__invicSession`（`JSON.parse` 一個字串，裡面的東西只是資料，不會被執行；和 `__native__/session` 同樣的內容，fetch 留著給沒有它的時候；網頁讀完就刪掉），同一段也設好紅綠燈結束的位置。素材庫不在 session 裡（大的素材庫不拖慢第一個畫面）：Excalidraw 要的時候網頁才拿 `GET __native__/library`，存檔前它也再拿一次來套上改動（以前每次都給它啟動時那一份，同一次開 App 裡第二次加進素材庫會把第一次加的弄丟；測試「two library adds in a row」）。從筆記啟動時，畫布那塊在 Excalidraw 準備好之前維持外殼的顏色（深色主題是 `<html data-theme="dark">` 下的 `#121212`），Excalidraw 的「Loading scene…」藏起來，Excalidraw 一開始就用那個主題（`theme` prop，`toggleTheme: true` 讓主題開關還在）。從 Finder 打開筆記啟動時，ShellState 的 `opening` 讓網頁先顯示那份筆記的畫布，不經過首頁；打不開就回首頁。`web/test/web.test.mjs` 的「startup shell and session」在外殼和 React 的畫面不一樣時（包括首頁的列）、或從開始到 ready 有任何一格畫布變色、出現 Loading、主題不對時會失敗。
+- 視窗一開始用存好的主題的外觀：d6c383a 收回過（那時首頁只有淺色），做深色模式時重做了（見「深色模式」）。「啟動時打開上次的筆記」做好了：那份筆記傳給 `CanvasController(opening:)`，再像 Finder 那樣打開（見「Swift 外殼的使用體驗」）。
 - 筆記是資料夾：New Note 先用系統的存檔視窗選名字和位置；Open 可以選資料夾或裡面的畫布檔。⌘W 關掉筆記回首頁，在首頁再關就結束 App。
 - 側邊欄預設收起，只放最近的筆記（最多 50 個）。側邊欄和首頁的最近筆記都照最後編輯（存檔）的時間排，像 Apple Notes：點一列切換筆記不會讓列跳動，改過（自動存檔）後那份才排到最上面；側邊欄的時間也是最後編輯的時間。（這個排序只有單元測試驗證過，沒有在真的 App 裡檢查。）首頁是置中的窄欄。
 - 設定和 Setup check 是跳出的面板：同一個大小（800×584）、置中、四邊留白一樣、放不下就上下捲。Claude Code 有問題時 Setup check 啟動就打開，檢查通過之前關不掉。
 - 介面文字用英文。使用者很在意風格統一、不要大色塊、要簡約。
-- 先不做深色模式的設計。（從上游繼承來的淺色／深色／跟隨系統的程式還在。）
+- 深色模式照 Figma 的「Dark mode」頁做了（2026-11-29，見最上面「深色模式」）；主題（System／Light／Dark）管整個 App。
 - **主色是藍色，不是 Excalidraw 的紫色。** Figma 的 `App` 頁 2026-11-28 已改；網頁用 CSS 把 Excalidraw 的紫色蓋成這組藍（`2fa5d8f`）：
 
   | 原本 | 現在 | 用在哪 |
