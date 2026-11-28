@@ -4,495 +4,496 @@
    is SF Pro's 500 in CSS (see shell.css). Figma's inside strokes are borders inside the size
    (box-sizing: border-box). */
 :root {
-  --color-border: #e6e6ea;
-  --color-status-warn: #d97706;
-  --shadow-dialog: 0 0 1px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08), 0 16px 48px rgba(0, 0, 0, 0.16);
-  /* Figma's scrim: color/text/primary at 7%. */
-  --color-scrim: rgba(27, 27, 31, 0.07);
-  /* Room around the panel when the window is too small for 800×584: the same on all four sides,
+    --color-border: #e6e6ea;
+    --color-status-warn: #d97706;
+    --shadow-dialog:
+        0 0 1px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08), 0 16px 48px rgba(0, 0, 0, 0.16);
+    /* Figma's scrim: color/text/primary at 7%. */
+    --color-scrim: rgba(27, 27, 31, 0.07);
+    /* Room around the panel when the window is too small for 800×584: the same on all four sides,
      and never into the 40 px title bar row. */
-  --panel-margin: 48px;
+    --panel-margin: 48px;
 }
 
 /* The scrim covers the whole window, title bar and status bar too (Settings 1–3, Setup check 1–5).
    It is the <dialog> itself, so a press on it is a press outside the panel. */
 .panel-overlay[open] {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  /* Figma's overlay has 1 px of bottom padding: the panel sits at y 202 in a 989 window. */
-  padding: 0 0 1px;
-  border: 0;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background: var(--color-scrim);
-  color-scheme: light;
-  color: var(--color-text-primary);
-  font-family: var(--font-ui);
-  font-variation-settings: "wdth" 100;
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: default;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    /* Figma's overlay has 1 px of bottom padding: the panel sits at y 202 in a 989 window. */
+    padding: 0 0 1px;
+    border: 0;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: var(--color-scrim);
+    color-scheme: light;
+    color: var(--color-text-primary);
+    font-family: var(--font-ui);
+    font-variation-settings: "wdth" 100;
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: default;
 }
 .panel-overlay::backdrop {
-  background: transparent;
+    background: transparent;
 }
 /* Opened (rarely, so it may animate even from ⌘,): the scrim fades in and the panel settles from
    the centre, a modal having no button to grow from. Swapped for the other panel: the scrim stays,
    the panel only fades in. Closed at once: a closing copy would keep the page inert. */
 .panel-overlay[open][data-enter="open"] {
-  animation: invic-fade-in var(--dur-base) var(--ease-out);
+    animation: invic-fade-in var(--dur-base) var(--ease-out);
 }
 .panel-overlay[data-enter="open"] .panel {
-  animation: panel-in var(--dur-panel) var(--ease-panel);
+    animation: panel-in var(--dur-panel) var(--ease-panel);
 }
 .panel-overlay[data-enter="swap"] .panel {
-  animation: invic-fade-in var(--dur-fast) var(--ease-out);
+    animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 @keyframes panel-in {
-  from {
-    transform: scale(0.98);
-  }
+    from {
+        transform: scale(0.98);
+    }
 }
 /* Settings 1–3: the gear looks pressed while Settings is open. */
 .shell:has(.panel-overlay[data-panel="settings"]) .titlebar .titlebar-settings {
-  background: var(--color-bg-active);
-  color: var(--color-text-primary);
+    background: var(--color-bg-active);
+    color: var(--color-text-primary);
 }
 
 /* App / Dialog. */
 .panel {
-  width: 800px;
-  height: 584px;
-  max-width: calc(100% - 2 * var(--panel-margin));
-  max-height: calc(100% - 2 * var(--panel-margin));
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 24px 24px 0;
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-window);
-  box-shadow: var(--shadow-dialog);
-  outline: none;
+    width: 800px;
+    height: 584px;
+    max-width: calc(100% - 2 * var(--panel-margin));
+    max-height: calc(100% - 2 * var(--panel-margin));
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 24px 24px 0;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-window);
+    box-shadow: var(--shadow-dialog);
+    outline: none;
 }
 .panel-header {
-  position: relative;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
 }
 .panel h2,
 .panel h3,
 .panel p {
-  margin: 0;
+    margin: 0;
 }
 .panel .panel-title {
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 500;
-  letter-spacing: -0.1px;
-  white-space: nowrap;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.1px;
+    white-space: nowrap;
 }
 .panel button {
-  margin: 0;
-  font: inherit;
-  cursor: default;
+    margin: 0;
+    font: inherit;
+    cursor: default;
 }
 .panel .panel-close {
-  position: absolute;
-  right: -6px;
-  top: 50%;
-  width: 28px;
-  height: 28px;
-  margin-top: -14px;
-  padding: 0;
-  border: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  background: transparent;
+    position: absolute;
+    right: -6px;
+    top: 50%;
+    width: 28px;
+    height: 28px;
+    margin-top: -14px;
+    padding: 0;
+    border: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    background: transparent;
 }
 .panel-body {
-  flex: 1;
-  min-height: 40px;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding-bottom: 24px;
-  overflow-y: auto;
+    flex: 1;
+    min-height: 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding-bottom: 24px;
+    overflow-y: auto;
 }
 /* No focus look in the design; the keyboard still needs one. */
 .panel button:focus-visible,
 .panel input:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
 }
 
 /* UI / Button: Default (white, hairline) and Primary (accent). 26 high, padding 10. The frames'
    widths say the Default hairline comes on top of that (Choose Location… 130, Test 47) and the
    Primary has none (Check Again 93). */
 .panel .button {
-  height: 26px;
-  flex: none;
-  box-sizing: border-box;
-  padding: 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-window);
-  color: var(--color-text-primary);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  white-space: nowrap;
+    height: 26px;
+    flex: none;
+    box-sizing: border-box;
+    padding: 0 10px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-window);
+    color: var(--color-text-primary);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    white-space: nowrap;
 }
 .panel .button.primary {
-  padding: 0 9px;
-  border-color: transparent;
-  background: var(--color-accent);
-  color: #ffffff;
+    padding: 0 9px;
+    border-color: transparent;
+    background: var(--color-accent);
+    color: #ffffff;
 }
 /* T1: the disabled Test at 40%. */
 .panel .button:disabled {
-  opacity: 0.4;
+    opacity: 0.4;
 }
 /* Press feedback (not in Figma, see shell.css): the background at once, a little give; the
    Primary darkens instead. */
 .panel .button {
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    filter var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+    transition:
+        background-color var(--dur-fast) var(--ease-out),
+        filter var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
 }
 .panel .button:active:not(:disabled) {
-  background: var(--color-bg-active);
-  transform: scale(0.97);
-  transition: none;
+    background: var(--color-bg-active);
+    transform: scale(0.97);
+    transition: none;
 }
 .panel .button.primary:active:not(:disabled) {
-  background: var(--color-accent);
-  filter: brightness(0.92);
+    background: var(--color-accent);
+    filter: brightness(0.92);
 }
 
 /* Settings groups: a label, then a grey block of rows. */
 .settings-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 .settings-group-label {
-  padding: 0 16px;
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 500;
+    padding: 0 16px;
+    color: var(--color-text-tertiary);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
 }
 .settings-group-note {
-  margin-left: 6px;
-  font-weight: 400;
+    margin-left: 6px;
+    font-weight: 400;
 }
 .settings-block {
-  padding: 0 16px;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
+    padding: 0 16px;
+    border-radius: var(--radius-md);
+    background: var(--color-bg-subtle);
 }
 .settings-row {
-  min-height: 46px;
-  box-sizing: border-box;
-  padding: 8px 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: 13px;
-  line-height: 18px;
+    min-height: 46px;
+    box-sizing: border-box;
+    padding: 8px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    font-size: 13px;
+    line-height: 18px;
 }
 .settings-row + .settings-row {
-  border-top: 1px solid var(--color-border);
+    border-top: 1px solid var(--color-border);
 }
 /* Settings 3: a status with a hint under its label. */
 .settings-row.with-hint {
-  padding: 10px 0;
+    padding: 10px 0;
 }
 .settings-label {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
 }
 .settings-hint {
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 14px;
+    color: var(--color-text-tertiary);
+    font-size: 11px;
+    line-height: 14px;
 }
 .settings-control {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 .settings-value {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 16px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 16px;
 }
 .settings-value.problem {
-  color: var(--color-text-primary);
+    color: var(--color-text-primary);
 }
 .settings-value svg {
-  flex: none;
+    flex: none;
 }
 .settings-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-  line-height: 16px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+    line-height: 16px;
 }
 .settings-control.location {
-  flex: 0 1 auto;
-  min-width: 0;
+    flex: 0 1 auto;
+    min-width: 0;
 }
 .status-dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 3px;
-  background: var(--color-status-ok);
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 3px;
+    background: var(--color-status-ok);
 }
 .panel-spinner {
-  animation: ai-spin 1s steps(8) infinite;
+    animation: ai-spin 1s steps(8) infinite;
 }
 
 /* The segmented control (Theme, Model). */
 .segmented {
-  width: 200px;
-  height: 26px;
-  flex: none;
-  box-sizing: border-box;
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-active);
+    width: 200px;
+    height: 26px;
+    flex: none;
+    box-sizing: border-box;
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-active);
 }
 .panel .segmented-option {
-  width: 64px;
-  height: 22px;
-  box-sizing: border-box;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 16px;
+    width: 64px;
+    height: 22px;
+    box-sizing: border-box;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 16px;
 }
 .panel .segmented-option[aria-pressed="true"] {
-  border-color: var(--color-border);
-  background: var(--color-bg-window);
-  color: var(--color-text-primary);
-  font-weight: 500;
+    border-color: var(--color-border);
+    background: var(--color-bg-window);
+    color: var(--color-text-primary);
+    font-weight: 500;
 }
 
 /* UI / Field. */
 .panel .field {
-  width: 280px;
-  height: 28px;
-  flex: none;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-window);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: 12px;
-  line-height: 16px;
-  -webkit-user-select: text;
-  user-select: text;
+    width: 280px;
+    height: 28px;
+    flex: none;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-window);
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    -webkit-user-select: text;
+    user-select: text;
 }
 .panel .field::placeholder {
-  color: var(--color-text-tertiary);
-  opacity: 1;
+    color: var(--color-text-tertiary);
+    opacity: 1;
 }
 /* The key field with, when the shell would refuse what was typed, a line under it (no design:
    T2's look). */
 .field-with-note {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
 }
 .key-field {
-  position: relative;
-  display: flex;
+    position: relative;
+    display: flex;
 }
 /* A saved key: Settings 1's bullets, in the text colour, drawn over the empty field. */
 .key-bullets {
-  position: absolute;
-  inset: 0 9px;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-  color: var(--color-text-primary);
-  font-size: 12px;
-  line-height: 16px;
-  pointer-events: none;
+    position: absolute;
+    inset: 0 9px;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 12px;
+    line-height: 16px;
+    pointer-events: none;
 }
 .key-error {
-  max-width: 280px;
+    max-width: 280px;
 }
 /* The Test row: no label, right aligned; T2's message left of the button. The shell's sentence
    can be long: it wraps, and it can be selected and copied. */
 .settings-actions {
-  justify-content: flex-end;
-  gap: 10px;
+    justify-content: flex-end;
+    gap: 10px;
 }
 .test-result {
-  flex: 0 1 auto;
-  -webkit-user-select: text;
-  user-select: text;
-  cursor: text;
+    flex: 0 1 auto;
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
 }
 
 /* Setup check. */
 .setup-explanation {
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  line-height: 18px;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    line-height: 18px;
 }
 .setup-checks {
-  flex: none;
-  padding: 0 16px;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
+    flex: none;
+    padding: 0 16px;
+    border-radius: var(--radius-md);
+    background: var(--color-bg-subtle);
 }
 .setup-row {
-  height: 46px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+    height: 46px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
 }
 .setup-row + .setup-row {
-  border-top: 1px solid var(--color-border);
+    border-top: 1px solid var(--color-border);
 }
 .setup-row-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
 }
 .setup-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 .setup-label {
-  font-size: 13px;
-  line-height: 18px;
-  white-space: nowrap;
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
 }
 .setup-detail {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-  line-height: 16px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+    line-height: 16px;
 }
 .setup-row.failed .setup-detail,
 .setup-row.warning .setup-detail {
-  color: var(--color-text-secondary);
+    color: var(--color-text-secondary);
 }
 .setup-row.waiting .setup-label {
-  color: var(--color-text-tertiary);
+    color: var(--color-text-tertiary);
 }
 .setup-help {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 .panel .setup-help-heading {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
 }
 .setup-help-intro {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 16px;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 16px;
 }
 /* The command to paste: selectable. JetBrains Mono is not bundled; the system's mono stands in. */
 .setup-command {
-  height: 34px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  padding: 0 16px;
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-  font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12px;
-  line-height: 16px;
-  white-space: pre;
-  -webkit-user-select: text;
-  user-select: text;
-  cursor: text;
+    height: 34px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    overflow-x: auto;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-subtle);
+    color: var(--color-text-primary);
+    font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    line-height: 16px;
+    white-space: pre;
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
 }
 .setup-help-hint {
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 14px;
+    color: var(--color-text-tertiary);
+    font-size: 11px;
+    line-height: 14px;
 }
 /* At the bottom of the panel. */
 .setup-footer {
-  margin-top: auto;
-  min-height: 26px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 16px;
+    margin-top: auto;
+    min-height: 26px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 16px;
 }
 .setup-footer-text {
-  flex: 1;
-  min-width: 0;
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 14px;
+    flex: 1;
+    min-width: 0;
+    color: var(--color-text-tertiary);
+    font-size: 11px;
+    line-height: 14px;
 }
 /* Setup check 2: beside two buttons the two sentences take a line each. */
 .setup-footer-text.stacked span {
-  display: block;
+    display: block;
 }
 .setup-buttons {
-  flex: none;
-  display: flex;
-  gap: 8px;
+    flex: none;
+    display: flex;
+    gap: 8px;
 }

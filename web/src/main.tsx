@@ -9,6 +9,4 @@ import { loadSession } from "./native";
 
 const session = await loadSession();
 // Replaces index.html's startup shell in the same commit (React clears the container).
-createRoot(document.getElementById("root")!).render(
-  <App session={session} />,
-);
+createRoot(document.getElementById("root")!).render(<App session={session} />);

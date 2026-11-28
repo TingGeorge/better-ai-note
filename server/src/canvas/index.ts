@@ -1,6 +1,9 @@
 // The canvas module: the six canvas tools as an in-process MCP server (createSdkMcpServer,
 // type "sdk"), all talking to the Invic app over one shared socket connection.
-import { createSdkMcpServer, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import {
+    createSdkMcpServer,
+    type McpSdkServerConfigWithInstance,
+} from "@anthropic-ai/claude-agent-sdk";
 import { callApp } from "./app-socket.ts";
 import { canvasTools, SERVER_INSTRUCTIONS } from "./tools.ts";
 
@@ -13,7 +16,7 @@ const STATUS_ANSWER_MS = 1_000;
 
 /** The names the agent sees, e.g. "mcp__canvas__get_scene". */
 export const CANVAS_TOOL_NAMES: readonly string[] = canvasTools.map(
-  (canvasTool) => `mcp__${CANVAS_SERVER_NAME}__${canvasTool.name}`,
+    (canvasTool) => `mcp__${CANVAS_SERVER_NAME}__${canvasTool.name}`,
 );
 
 /**
@@ -21,12 +24,12 @@ export const CANVAS_TOOL_NAMES: readonly string[] = canvasTools.map(
  * the same object silently gets no canvas tools). All of them share the one socket connection.
  */
 export function createCanvasMcpServer(): McpSdkServerConfigWithInstance {
-  return createSdkMcpServer({
-    name: CANVAS_SERVER_NAME,
-    version: "1.0.0",
-    instructions: SERVER_INSTRUCTIONS,
-    tools: canvasTools,
-  });
+    return createSdkMcpServer({
+        name: CANVAS_SERVER_NAME,
+        version: "1.0.0",
+        instructions: SERVER_INSTRUCTIONS,
+        tools: canvasTools,
+    });
 }
 
 /**
@@ -36,12 +39,14 @@ export function createCanvasMcpServer(): McpSdkServerConfigWithInstance {
  * 1 s without an answer. Never waits and never throws: without the app there is nobody to tell.
  */
 export function showOrganizingMemory(isOrganizing: boolean): void {
-  statusSent = statusSent
-    .then(() => {
-      const params = { organizing: isOrganizing };
-      return callApp("memory_status", params, AbortSignal.timeout(STATUS_ANSWER_MS));
-    })
-    .catch((error) => {
-      console.error(`The page was not told that the memory is organizing=${isOrganizing}: ${error}`);
-    });
+    statusSent = statusSent
+        .then(() => {
+            const params = { organizing: isOrganizing };
+            return callApp("memory_status", params, AbortSignal.timeout(STATUS_ANSWER_MS));
+        })
+        .catch((error) => {
+            console.error(
+                `The page was not told that the memory is organizing=${isOrganizing}: ${error}`,
+            );
+        });
 }

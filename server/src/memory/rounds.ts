@@ -11,25 +11,25 @@ const LAST_KEPT_FIELD = "invicLastKeptUuid";
 export type Round = SessionStoreEntry[];
 
 export type SplitMemory = {
-  // Everything before the first round: our summary, bookkeeping, or an old SDK compaction
-  head: SessionStoreEntry[];
-  rounds: Round[];
+    // Everything before the first round: our summary, bookkeeping, or an old SDK compaction
+    head: SessionStoreEntry[];
+    rounds: Round[];
 };
 
 type Call = {
-  tokens: number;
-  // Made after the last rewrite, so measured against the file as it is now
-  isFresh: boolean;
+    tokens: number;
+    // Made after the last rewrite, so measured against the file as it is now
+    isFresh: boolean;
 };
 
 // The part of an assistant entry's message this file reads
 type AssistantMessage = {
-  id?: unknown;
-  usage?: {
-    input_tokens?: number;
-    cache_read_input_tokens?: number;
-    cache_creation_input_tokens?: number;
-  };
+    id?: unknown;
+    usage?: {
+        input_tokens?: number;
+        cache_read_input_tokens?: number;
+        cache_creation_input_tokens?: number;
+    };
 };
 
 /**
@@ -42,29 +42,31 @@ type AssistantMessage = {
  * drops it with the old summary.
  */
 export function splitRounds(entries: SessionStoreEntry[]): SplitMemory {
-  const head: SessionStoreEntry[] = [];
-  const rounds: Round[] = [];
-  let promptId: unknown;
-  for (const entry of entries) {
-    const isCompactBoundary = entry.type === "system" && entry.subtype === "compact_boundary";
-    if (isCompactBoundary) {
-      head.push(...rounds.flat(), entry);
-      rounds.length = 0;
-      continue;
+    const head: SessionStoreEntry[] = [];
+    const rounds: Round[] = [];
+    let promptId: unknown;
+    for (const entry of entries) {
+        const isCompactBoundary = entry.type === "system" && entry.subtype === "compact_boundary";
+        if (isCompactBoundary) {
+            head.push(...rounds.flat(), entry);
+            rounds.length = 0;
+            continue;
+        }
+
+        const isNewRequest =
+            entry.type === "user" &&
+            typeof entry.promptId === "string" &&
+            entry.promptId !== promptId;
+        if (isNewRequest) {
+            promptId = entry.promptId;
+            rounds.push([entry]);
+            continue;
+        }
+
+        (rounds.at(-1) ?? head).push(entry);
     }
 
-    const isNewRequest =
-      entry.type === "user" && typeof entry.promptId === "string" && entry.promptId !== promptId;
-    if (isNewRequest) {
-      promptId = entry.promptId;
-      rounds.push([entry]);
-      continue;
-    }
-
-    (rounds.at(-1) ?? head).push(entry);
-  }
-
-  return { head, rounds };
+    return { head, rounds };
 }
 
 /**
@@ -73,8 +75,8 @@ export function splitRounds(entries: SessionStoreEntry[]): SplitMemory {
  * size is read only from calls after it. The kept rounds themselves stay as the SDK wrote them.
  */
 export function rewriteMark(keptRounds: Round[]): Record<string, string> {
-  const lastKept = keptRounds.flat().findLast((entry) => entry.uuid !== undefined)?.uuid;
-  return lastKept === undefined ? {} : { [LAST_KEPT_FIELD]: lastKept };
+    const lastKept = keptRounds.flat().findLast((entry) => entry.uuid !== undefined)?.uuid;
+    return lastKept === undefined ? {} : { [LAST_KEPT_FIELD]: lastKept };
 }
 
 /**
@@ -83,7 +85,7 @@ export function rewriteMark(keptRounds: Round[]): Record<string, string> {
  * every call of a request. 0 when no call was made since the rewrite: the size is not known then.
  */
 export function contextTokens(memory: SplitMemory): number {
-  return freshContext(callsPerRound(memory).flat());
+    return freshContext(callsPerRound(memory).flat());
 }
 
 /**
@@ -92,24 +94,24 @@ export function contextTokens(memory: SplitMemory): number {
  * keep 5, or 4 or 3 when what is kept would still be over; never fewer than 3.
  */
 export function roundsToKeep(memory: SplitMemory): number {
-  const perRound = callsPerRound(memory);
-  const context = freshContext(perRound.flat());
-  const roundCount = memory.rounds.length;
-  if (context <= CONTEXT_LIMIT) {
-    return roundCount >= MAX_ROUNDS ? KEPT_ROUNDS : roundCount;
-  }
-
-  for (let keep = KEPT_ROUNDS; keep > MIN_KEPT_ROUNDS; keep -= 1) {
-    if (keptTokens(perRound, keep, context) <= CONTEXT_LIMIT) {
-      return keep;
+    const perRound = callsPerRound(memory);
+    const context = freshContext(perRound.flat());
+    const roundCount = memory.rounds.length;
+    if (context <= CONTEXT_LIMIT) {
+        return roundCount >= MAX_ROUNDS ? KEPT_ROUNDS : roundCount;
     }
-  }
 
-  return MIN_KEPT_ROUNDS;
+    for (let keep = KEPT_ROUNDS; keep > MIN_KEPT_ROUNDS; keep -= 1) {
+        if (keptTokens(perRound, keep, context) <= CONTEXT_LIMIT) {
+            return keep;
+        }
+    }
+
+    return MIN_KEPT_ROUNDS;
 }
 
 function freshContext(calls: Call[]): number {
-  return calls.findLast((call) => call.isFresh)?.tokens ?? 0;
+    return calls.findLast((call) => call.isFresh)?.tokens ?? 0;
 }
 
 // The prompt size of each API call of each round, in order, and whether it was made after the last
@@ -117,32 +119,32 @@ function freshContext(calls: Call[]): number {
 // message id and usage: counted once. Entries without real usage (all zero: an error or an
 // interruption Claude Code wrote itself) are skipped.
 function callsPerRound(memory: SplitMemory): Call[][] {
-  const markEntry = memory.head.findLast((entry) => typeof entry[LAST_KEPT_FIELD] === "string");
-  const lastKept = markEntry?.[LAST_KEPT_FIELD];
-  let isFresh = lastKept === undefined;
-  return memory.rounds.map((round) => {
-    const byCall = new Map<string, Call>();
-    for (const entry of round) {
-      const message = entry.message as AssistantMessage | undefined;
-      const id = message?.id;
-      const usage = message?.usage;
-      if (entry.type === "assistant" && typeof id === "string" && usage !== undefined) {
-        const tokens =
-          (usage.input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0) +
-          (usage.cache_creation_input_tokens ?? 0);
-        if (tokens > 0) {
-          byCall.set(id, { tokens, isFresh });
+    const markEntry = memory.head.findLast((entry) => typeof entry[LAST_KEPT_FIELD] === "string");
+    const lastKept = markEntry?.[LAST_KEPT_FIELD];
+    let isFresh = lastKept === undefined;
+    return memory.rounds.map((round) => {
+        const byCall = new Map<string, Call>();
+        for (const entry of round) {
+            const message = entry.message as AssistantMessage | undefined;
+            const id = message?.id;
+            const usage = message?.usage;
+            if (entry.type === "assistant" && typeof id === "string" && usage !== undefined) {
+                const tokens =
+                    (usage.input_tokens ?? 0) +
+                    (usage.cache_read_input_tokens ?? 0) +
+                    (usage.cache_creation_input_tokens ?? 0);
+                if (tokens > 0) {
+                    byCall.set(id, { tokens, isFresh });
+                }
+            }
+
+            if (entry.uuid === lastKept) {
+                isFresh = true;
+            }
         }
-      }
 
-      if (entry.uuid === lastKept) {
-        isFresh = true;
-      }
-    }
-
-    return [...byCall.values()];
-  });
+        return [...byCall.values()];
+    });
 }
 
 // What the newest `keep` rounds add to the context: every growth of the context from the last call
@@ -152,20 +154,20 @@ function callsPerRound(memory: SplitMemory): Call[][] {
 // ponytail: misses the prompt of the first round after a rewrite (up to a screenshot, ~1.5K) and
 // leaves out the system prompt, the tools and the new summary (about 5K)
 function keptTokens(perRound: Call[][], keep: number, context: number): number {
-  const callsBefore = perRound.slice(0, -keep).flat().length;
-  if (callsBefore === 0) {
-    return context;
-  }
-
-  const calls = perRound.flat().slice(callsBefore - 1);
-  let total = 0;
-  for (let index = 1; index < calls.length; index += 1) {
-    const growth = calls[index]!.tokens - calls[index - 1]!.tokens;
-    const isSameMeasure = calls[index]!.isFresh === calls[index - 1]!.isFresh;
-    if (isSameMeasure && growth > 0) {
-      total += growth;
+    const callsBefore = perRound.slice(0, -keep).flat().length;
+    if (callsBefore === 0) {
+        return context;
     }
-  }
 
-  return total;
+    const calls = perRound.flat().slice(callsBefore - 1);
+    let total = 0;
+    for (let index = 1; index < calls.length; index += 1) {
+        const growth = calls[index]!.tokens - calls[index - 1]!.tokens;
+        const isSameMeasure = calls[index]!.isFresh === calls[index - 1]!.isFresh;
+        if (isSameMeasure && growth > 0) {
+            total += growth;
+        }
+    }
+
+    return total;
 }

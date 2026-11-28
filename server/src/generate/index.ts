@@ -20,108 +20,108 @@ let isRunning = false;
  * memory in the background when it is due. `run` is runAgent; tests pass a fake.
  */
 export async function generate(request: Request, run = runAgent): Promise<Response> {
-  const startedAt = Date.now();
+    const startedAt = Date.now();
 
-  const parsed = await parseGenerateBody(request);
-  if ("problem" in parsed) {
-    return logAndAnswer({
-      endpoint: ENDPOINT,
-      request: "",
-      selectedCount: 0,
-      hasScreenshot: false,
-      toolsUsed: [],
-      turns: null,
-      durationMs: Date.now() - startedAt,
-      model: "",
-      cacheReadInputTokens: null,
-      outcome: "bad_request",
-      message: parsed.problem,
-    });
-  }
-
-  const { body } = parsed;
-  const asked = {
-    endpoint: ENDPOINT,
-    request: body.request,
-    selectedCount: body.selectedIds.length,
-    hasScreenshot: body.screenshot !== undefined,
-  };
-
-  // No await between the check and the set, so a second request can never slip in
-  if (isRunning) {
-    return logAndAnswer({
-      ...asked,
-      toolsUsed: [],
-      turns: null,
-      durationMs: Date.now() - startedAt,
-      model: body.model,
-      cacheReadInputTokens: null,
-      outcome: "busy",
-      message: "Another AI request is still running",
-    });
-  }
-
-  isRunning = true;
-  let memory: Memory | undefined;
-  let result: AgentResult;
-  try {
-    // Waits while the memory is still being compacted after the last request: the page then
-    // reads "Organizing memory…" instead of its working label
-    memory = await openMemory(body.noteFolder, {
-      signal: request.signal,
-      onCompactionWait: showOrganizingMemory,
-    });
-    const { rules, content } = buildPrompt(body);
-    result = await run({
-      rules,
-      content,
-      sessionStore: memory.sessionStore,
-      resume: memory.resume,
-      model: body.model,
-      signal: request.signal,
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-
-    // runAgent reports failures as outcomes, so a throw from it is a bug (e.g. query() throwing at
-    // once); the shell still gets the usual JSON and the log still gets its line
-    let outcome: AgentResult["outcome"] = "agent_failed";
-    let message = `The agent crashed: ${reason}`;
-    const isCancelledWhileOpening = memory === undefined && request.signal.aborted;
-    if (isCancelledWhileOpening) {
-      outcome = "cancelled";
-      message = reason;
-    } else if (memory === undefined) {
-      message = `The memory of this note could not be opened: ${reason}`;
+    const parsed = await parseGenerateBody(request);
+    if ("problem" in parsed) {
+        return logAndAnswer({
+            endpoint: ENDPOINT,
+            request: "",
+            selectedCount: 0,
+            hasScreenshot: false,
+            toolsUsed: [],
+            turns: null,
+            durationMs: Date.now() - startedAt,
+            model: "",
+            cacheReadInputTokens: null,
+            outcome: "bad_request",
+            message: parsed.problem,
+        });
     }
 
-    result = {
-      outcome,
-      message,
-      toolsUsed: [],
-      turns: null,
-      cacheReadInputTokens: null,
-      model: body.model,
+    const { body } = parsed;
+    const asked = {
+        endpoint: ENDPOINT,
+        request: body.request,
+        selectedCount: body.selectedIds.length,
+        hasScreenshot: body.screenshot !== undefined,
     };
-  } finally {
-    // Only now: runAgent returns after Claude Code has ended and the memory is written
-    isRunning = false;
-  }
 
-  // In the same tick as isRunning = false, so a new request cannot open the memory before the
-  // compaction counts as running. It runs in the background while the answer goes out.
-  if (memory !== undefined) {
-    void compactAfterRound(memory);
-  }
+    // No await between the check and the set, so a second request can never slip in
+    if (isRunning) {
+        return logAndAnswer({
+            ...asked,
+            toolsUsed: [],
+            turns: null,
+            durationMs: Date.now() - startedAt,
+            model: body.model,
+            cacheReadInputTokens: null,
+            outcome: "busy",
+            message: "Another AI request is still running",
+        });
+    }
 
-  return logAndAnswer({
-    ...asked,
-    toolsUsed: result.toolsUsed,
-    turns: result.turns,
-    durationMs: Date.now() - startedAt,
-    model: result.model,
-    cacheReadInputTokens: result.cacheReadInputTokens,
-    outcome: result.outcome,
-    message: result.message,
-  });
+    isRunning = true;
+    let memory: Memory | undefined;
+    let result: AgentResult;
+    try {
+        // Waits while the memory is still being compacted after the last request: the page then
+        // reads "Organizing memory…" instead of its working label
+        memory = await openMemory(body.noteFolder, {
+            signal: request.signal,
+            onCompactionWait: showOrganizingMemory,
+        });
+        const { rules, content } = buildPrompt(body);
+        result = await run({
+            rules,
+            content,
+            sessionStore: memory.sessionStore,
+            resume: memory.resume,
+            model: body.model,
+            signal: request.signal,
+        });
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+
+        // runAgent reports failures as outcomes, so a throw from it is a bug (e.g. query() throwing at
+        // once); the shell still gets the usual JSON and the log still gets its line
+        let outcome: AgentResult["outcome"] = "agent_failed";
+        let message = `The agent crashed: ${reason}`;
+        const isCancelledWhileOpening = memory === undefined && request.signal.aborted;
+        if (isCancelledWhileOpening) {
+            outcome = "cancelled";
+            message = reason;
+        } else if (memory === undefined) {
+            message = `The memory of this note could not be opened: ${reason}`;
+        }
+
+        result = {
+            outcome,
+            message,
+            toolsUsed: [],
+            turns: null,
+            cacheReadInputTokens: null,
+            model: body.model,
+        };
+    } finally {
+        // Only now: runAgent returns after Claude Code has ended and the memory is written
+        isRunning = false;
+    }
+
+    // In the same tick as isRunning = false, so a new request cannot open the memory before the
+    // compaction counts as running. It runs in the background while the answer goes out.
+    if (memory !== undefined) {
+        void compactAfterRound(memory);
+    }
+
+    return logAndAnswer({
+        ...asked,
+        toolsUsed: result.toolsUsed,
+        turns: result.turns,
+        durationMs: Date.now() - startedAt,
+        model: result.model,
+        cacheReadInputTokens: result.cacheReadInputTokens,
+        outcome: result.outcome,
+        message: result.message,
+    });
 }

@@ -5,15 +5,15 @@
 // page sends the user's choices (contract: the comment at the top of CanvasController.swift).
 // States no frame shows are composed from the frames' own pieces; each is marked "No design".
 import {
-  useEffect,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-  useState,
-  type FocusEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
+    useEffect,
+    useLayoutEffect,
+    useReducer,
+    useRef,
+    useState,
+    type FocusEvent,
+    type KeyboardEvent,
+    type MouseEvent,
+    type ReactNode,
 } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { setThemePreference, themeState } from "./bridge";
@@ -30,16 +30,16 @@ type TextField = "sttBaseURL" | "sttModel";
 type CheckStatus = "checking" | "ok" | "failed" | "warning" | "waiting";
 
 type CheckRow = {
-  status: CheckStatus;
-  label: string;
-  detail: string;
+    status: CheckStatus;
+    label: string;
+    detail: string;
 };
 
 type SetupScreen = {
-  title: string;
-  explanation: string;
-  help: { heading: string; intro: string; command: string; hint?: string } | null;
-  buttons: ("chooseLocation" | "checkAgain" | "continue")[];
+    title: string;
+    explanation: string;
+    help: { heading: string; intro: string; command: string; hint?: string } | null;
+    buttons: ("chooseLocation" | "checkAgain" | "continue")[];
 };
 
 const API_KEY_BULLETS = "••••••••••••••••••••";
@@ -57,27 +57,28 @@ let cancelOpenPanel: (() => void) | null = null;
 // it mounts): its command palette (⌘/, ⌘⇧P) would open behind a panel and run commands on the
 // canvas, and its sidebars would take the first Escape.
 window.addEventListener(
-  "keydown",
-  (e) => {
-    if (!isPanelOpen()) {
-      return;
-    }
+    "keydown",
+    (e) => {
+        if (!isPanelOpen()) {
+            return;
+        }
 
-    const isCommand = (e.metaKey || e.ctrlKey) && !e.altKey;
-    const isPaletteShortcut = isCommand && (e.key === "/" || (e.shiftKey && e.key.toLowerCase() === "p"));
-    if (isPaletteShortcut) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      return;
-    }
-    if (e.key === "Escape" && !e.isComposing) {
-      // Not the browser's own cancel: the panel closes the same way on every path.
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      cancelOpenPanel?.();
-    }
-  },
-  true,
+        const isCommand = (e.metaKey || e.ctrlKey) && !e.altKey;
+        const isPaletteShortcut =
+            isCommand && (e.key === "/" || (e.shiftKey && e.key.toLowerCase() === "p"));
+        if (isPaletteShortcut) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
+        if (e.key === "Escape" && !e.isComposing) {
+            // Not the browser's own cancel: the panel closes the same way on every path.
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            cancelOpenPanel?.();
+        }
+    },
+    true,
 );
 
 /**
@@ -87,243 +88,259 @@ window.addEventListener(
  * and stays until Claude Code is found. A problem later on only shows in the status bar.
  */
 export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: ShellState }) {
-  const [open, setOpen] = useState<PanelName | null>(null);
-  /** "swap": the panel replaces one that was up (Settings' Open Setup), so it only fades in (dialogs.css). */
-  const [enter, setEnter] = useState<PanelEnter>("open");
-  const openRef = useRef<PanelName | null>(null);
-  const opener = useRef<Element | null>(null);
-  const api = useRef(props.api);
-  api.current = props.api;
-  /** Opened by the launch check: no closing until Claude Code is found. */
-  const required = useRef(false);
-  const launchChecked = useRef(false);
-  const [testPending, setTestPending] = useState(false);
-  const testPendingRef = useRef(false);
-  /** Settings sent while a Test ran: its answer is about the old ones. */
-  const sentDuringTest = useRef(false);
-  const [testResult, setTestResult] = useState<TestResult | null>(null);
+    const [open, setOpen] = useState<PanelName | null>(null);
+    /** "swap": the panel replaces one that was up (Settings' Open Setup), so it only fades in (dialogs.css). */
+    const [enter, setEnter] = useState<PanelEnter>("open");
+    const openRef = useRef<PanelName | null>(null);
+    const opener = useRef<Element | null>(null);
+    const api = useRef(props.api);
+    api.current = props.api;
+    /** Opened by the launch check: no closing until Claude Code is found. */
+    const required = useRef(false);
+    const launchChecked = useRef(false);
+    const [testPending, setTestPending] = useState(false);
+    const testPendingRef = useRef(false);
+    /** Settings sent while a Test ran: its answer is about the old ones. */
+    const sentDuringTest = useRef(false);
+    const [testResult, setTestResult] = useState<TestResult | null>(null);
 
-  const show = (name: PanelName) => {
-    // The launch check comes first: Settings can wait until Claude Code works.
-    if (required.current && name === "settings") {
-      return;
-    }
+    const show = (name: PanelName) => {
+        // The launch check comes first: Settings can wait until Claude Code works.
+        if (required.current && name === "settings") {
+            return;
+        }
 
-    // Focus goes back to what had it before the first panel opened (Settings' Open Setup
-    // swaps one panel for the other).
-    if (!openRef.current) {
-      opener.current = document.activeElement;
-    }
+        // Focus goes back to what had it before the first panel opened (Settings' Open Setup
+        // swaps one panel for the other).
+        if (!openRef.current) {
+            opener.current = document.activeElement;
+        }
 
-    // An Excalidraw dialog or its command palette would stay up behind the panel.
-    if (api.current?.getAppState().openDialog) {
-      api.current.updateScene({ appState: { openDialog: null } });
-    }
-    setEnter(openRef.current ? "swap" : "open");
-    openRef.current = name;
-    setOpen(name);
-  };
-  const showRef = useRef(show);
-  showRef.current = show;
-
-  useEffect(() => {
-    const onOpen = (e: Event) => showRef.current((e as CustomEvent<PanelName>).detail);
-    const onTestResult = (e: Event) => {
-      testPendingRef.current = false;
-      setTestPending(false);
-      const isStale = sentDuringTest.current;
-      sentDuringTest.current = false;
-      setTestResult(isStale ? null : readTestResult((e as CustomEvent<unknown>).detail));
+        // An Excalidraw dialog or its command palette would stay up behind the panel.
+        if (api.current?.getAppState().openDialog) {
+            api.current.updateScene({ appState: { openDialog: null } });
+        }
+        setEnter(openRef.current ? "swap" : "open");
+        openRef.current = name;
+        setOpen(name);
     };
-    window.addEventListener(OPEN_PANEL_EVENT, onOpen);
-    window.addEventListener("stt-test-result", onTestResult);
-    return () => {
-      window.removeEventListener(OPEN_PANEL_EVENT, onOpen);
-      window.removeEventListener("stt-test-result", onTestResult);
+    const showRef = useRef(show);
+    showRef.current = show;
+
+    useEffect(() => {
+        const onOpen = (e: Event) => showRef.current((e as CustomEvent<PanelName>).detail);
+        const onTestResult = (e: Event) => {
+            testPendingRef.current = false;
+            setTestPending(false);
+            const isStale = sentDuringTest.current;
+            sentDuringTest.current = false;
+            setTestResult(isStale ? null : readTestResult((e as CustomEvent<unknown>).detail));
+        };
+        window.addEventListener(OPEN_PANEL_EVENT, onOpen);
+        window.addEventListener("stt-test-result", onTestResult);
+        return () => {
+            window.removeEventListener(OPEN_PANEL_EVENT, onOpen);
+            window.removeEventListener("stt-test-result", onTestResult);
+        };
+    }, []);
+
+    // The first answer after launch that is not "checking" decides (the session's own state too).
+    const claudeCodeState = props.shell.claudeCode.state;
+    useEffect(() => {
+        if (launchChecked.current || claudeCodeState === "checking") {
+            return;
+        }
+
+        launchChecked.current = true;
+        if (claudeCodeState !== "found") {
+            required.current = true;
+            showRef.current("setup");
+        }
+    }, [claudeCodeState]);
+
+    // After the panel is gone (and the page behind is no longer inert). The opener may be gone too
+    // (the AI toast's button): then the canvas.
+    const wasOpen = useRef(false);
+    useEffect(() => {
+        if (open) {
+            wasOpen.current = true;
+            return;
+        }
+        if (!wasOpen.current) {
+            return;
+        }
+
+        wasOpen.current = false;
+        const target =
+            opener.current instanceof HTMLElement && opener.current.isConnected
+                ? opener.current
+                : null;
+        const fallback = document.querySelector<HTMLElement>(".excalidraw-container");
+        (target ?? fallback)?.focus({ preventScroll: true });
+    }, [open]);
+
+    const close = () => {
+        openRef.current = null;
+        required.current = false;
+        setOpen(null);
+        setTestResult(null);
     };
-  }, []);
 
-  // The first answer after launch that is not "checking" decides (the session's own state too).
-  const claudeCodeState = props.shell.claudeCode.state;
-  useEffect(() => {
-    if (launchChecked.current || claudeCodeState === "checking") {
-      return;
+    const startTest = () => {
+        if (testPendingRef.current) {
+            return;
+        }
+
+        testPendingRef.current = true;
+        setTestPending(true);
+        setTestResult(null);
+        postNative({ type: "testSpeechToText" });
+    };
+
+    const settingsSent = () => {
+        if (testPendingRef.current) {
+            sentDuringTest.current = true;
+        }
+        setTestResult(null);
+    };
+
+    if (open === "settings") {
+        return (
+            <SettingsPanel
+                api={props.api}
+                shell={props.shell}
+                testPending={testPending}
+                testResult={testResult}
+                onTest={startTest}
+                onSettingsSent={settingsSent}
+                onClose={close}
+                enter={enter}
+            />
+        );
     }
-
-    launchChecked.current = true;
-    if (claudeCodeState !== "found") {
-      required.current = true;
-      showRef.current("setup");
+    if (open === "setup") {
+        const mustStay = required.current && claudeCodeState !== "found";
+        return (
+            <SetupPanel
+                claudeCode={props.shell.claudeCode}
+                onClose={mustStay ? undefined : close}
+                enter={enter}
+            />
+        );
     }
-  }, [claudeCodeState]);
-
-  // After the panel is gone (and the page behind is no longer inert). The opener may be gone too
-  // (the AI toast's button): then the canvas.
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (open) {
-      wasOpen.current = true;
-      return;
-    }
-    if (!wasOpen.current) {
-      return;
-    }
-
-    wasOpen.current = false;
-    const target = opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : null;
-    const fallback = document.querySelector<HTMLElement>(".excalidraw-container");
-    (target ?? fallback)?.focus({ preventScroll: true });
-  }, [open]);
-
-  const close = () => {
-    openRef.current = null;
-    required.current = false;
-    setOpen(null);
-    setTestResult(null);
-  };
-
-  const startTest = () => {
-    if (testPendingRef.current) {
-      return;
-    }
-
-    testPendingRef.current = true;
-    setTestPending(true);
-    setTestResult(null);
-    postNative({ type: "testSpeechToText" });
-  };
-
-  const settingsSent = () => {
-    if (testPendingRef.current) {
-      sentDuringTest.current = true;
-    }
-    setTestResult(null);
-  };
-
-  if (open === "settings") {
-    return (
-      <SettingsPanel
-        api={props.api}
-        shell={props.shell}
-        testPending={testPending}
-        testResult={testResult}
-        onTest={startTest}
-        onSettingsSent={settingsSent}
-        onClose={close}
-        enter={enter}
-      />
-    );
-  }
-  if (open === "setup") {
-    const mustStay = required.current && claudeCodeState !== "found";
-    return <SetupPanel claudeCode={props.shell.claudeCode} onClose={mustStay ? undefined : close} enter={enter} />;
-  }
-  return null;
+    return null;
 }
 
 function readTestResult(raw: unknown): TestResult {
-  const fields = (typeof raw === "object" && raw !== null ? raw : {}) as { ok?: unknown; message?: unknown };
-  if (fields.ok === true) {
-    return { ok: true };
-  }
+    const fields = (typeof raw === "object" && raw !== null ? raw : {}) as {
+        ok?: unknown;
+        message?: unknown;
+    };
+    if (fields.ok === true) {
+        return { ok: true };
+    }
 
-  const message = typeof fields.message === "string" && fields.message ? fields.message : "Test failed.";
-  return { ok: false, message };
+    const message =
+        typeof fields.message === "string" && fields.message ? fields.message : "Test failed.";
+    return { ok: false, message };
 }
 
 /** Settings 1–3: Appearance, Claude Code, Voice input. */
 function SettingsPanel(props: {
-  api: ExcalidrawImperativeAPI | null;
-  shell: ShellState;
-  testPending: boolean;
-  testResult: TestResult | null;
-  onTest: () => void;
-  onSettingsSent: () => void;
-  onClose: () => void;
-  enter: PanelEnter;
+    api: ExcalidrawImperativeAPI | null;
+    shell: ShellState;
+    testPending: boolean;
+    testResult: TestResult | null;
+    onTest: () => void;
+    onSettingsSent: () => void;
+    onClose: () => void;
+    enter: PanelEnter;
 }) {
-  const { api } = props;
-  const voice = useVoiceInputDrafts(props.shell.settings, props.onSettingsSent);
-  const [, rerender] = useReducer((n: number) => n + 1, 0);
+    const { api } = props;
+    const voice = useVoiceInputDrafts(props.shell.settings, props.onSettingsSent);
+    const [, rerender] = useReducer((n: number) => n + 1, 0);
 
-  // The theme can also change from the View menu while the panel is up.
-  useEffect(() => {
-    if (!api) {
-      return;
-    }
+    // The theme can also change from the View menu while the panel is up.
+    useEffect(() => {
+        if (!api) {
+            return;
+        }
 
-    let theme = api.getAppState().theme;
-    return api.onChange((_elements, appState) => {
-      if (appState.theme !== theme) {
-        theme = appState.theme;
-        rerender();
-      }
-    });
-  }, [api]);
-
-  const chooseTheme = (value: string) => {
-    if (api) {
-      setThemePreference(api, value);
-    } else {
-      themeState.preference = value;
-    }
-    postNative({ type: "themePreference", value });
-    rerender();
-  };
-
-  // The close button and the scrim keep what was typed (unless the key is refused: then the
-  // panel stays to say so); Escape drops it.
-  const closeKeepingEdits = () => {
-    if (voice.commit()) {
-      props.onClose();
-    }
-  };
-
-  return (
-    <Dialog
-      name="settings"
-      title="Settings"
-      showCloseButton
-      onClose={closeKeepingEdits}
-      onCancel={props.onClose}
-      enter={props.enter}
-    >
-      <SettingsGroup label="Appearance">
-        <SettingsRow label="Theme">
-          <Segmented
-            label="Theme"
-            value={themeState.preference}
-            options={[
-              ["system", "System"],
-              ["light", "Light"],
-              ["dark", "Dark"],
-            ]}
-            onChange={chooseTheme}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-      <SettingsGroup label="Claude Code">
-        <ClaudeCodeRows claudeCode={props.shell.claudeCode} model={props.shell.settings.model} />
-      </SettingsGroup>
-      <SettingsGroup
-        label="Voice input"
-        note="Voice needs its own speech-to-text key."
-        onBlockMouseDown={keepFocusInFields}
-      >
-        <VoiceInputRows
-          settings={props.shell.settings}
-          voice={voice}
-          testPending={props.testPending}
-          testResult={props.testResult}
-          onTest={() => {
-            if (voice.commit()) {
-              props.onTest();
+        let theme = api.getAppState().theme;
+        return api.onChange((_elements, appState) => {
+            if (appState.theme !== theme) {
+                theme = appState.theme;
+                rerender();
             }
-          }}
-        />
-      </SettingsGroup>
-    </Dialog>
-  );
+        });
+    }, [api]);
+
+    const chooseTheme = (value: string) => {
+        if (api) {
+            setThemePreference(api, value);
+        } else {
+            themeState.preference = value;
+        }
+        postNative({ type: "themePreference", value });
+        rerender();
+    };
+
+    // The close button and the scrim keep what was typed (unless the key is refused: then the
+    // panel stays to say so); Escape drops it.
+    const closeKeepingEdits = () => {
+        if (voice.commit()) {
+            props.onClose();
+        }
+    };
+
+    return (
+        <Dialog
+            name="settings"
+            title="Settings"
+            showCloseButton
+            onClose={closeKeepingEdits}
+            onCancel={props.onClose}
+            enter={props.enter}
+        >
+            <SettingsGroup label="Appearance">
+                <SettingsRow label="Theme">
+                    <Segmented
+                        label="Theme"
+                        value={themeState.preference}
+                        options={[
+                            ["system", "System"],
+                            ["light", "Light"],
+                            ["dark", "Dark"],
+                        ]}
+                        onChange={chooseTheme}
+                    />
+                </SettingsRow>
+            </SettingsGroup>
+            <SettingsGroup label="Claude Code">
+                <ClaudeCodeRows
+                    claudeCode={props.shell.claudeCode}
+                    model={props.shell.settings.model}
+                />
+            </SettingsGroup>
+            <SettingsGroup
+                label="Voice input"
+                note="Voice needs its own speech-to-text key."
+                onBlockMouseDown={keepFocusInFields}
+            >
+                <VoiceInputRows
+                    settings={props.shell.settings}
+                    voice={voice}
+                    testPending={props.testPending}
+                    testResult={props.testResult}
+                    onTest={() => {
+                        if (voice.commit()) {
+                            props.onTest();
+                        }
+                    }}
+                />
+            </SettingsGroup>
+        </Dialog>
+    );
 }
 
 /**
@@ -332,70 +349,79 @@ function SettingsPanel(props: {
  * label still focuses its field (that happens on click). Text stays selectable where it matters.
  */
 function keepFocusInFields(e: MouseEvent<HTMLDivElement>) {
-  const target = e.target as HTMLElement;
-  if (target instanceof HTMLInputElement || target.closest(".test-result, .key-error")) {
-    return;
-  }
+    const target = e.target as HTMLElement;
+    if (target instanceof HTMLInputElement || target.closest(".test-result, .key-error")) {
+        return;
+    }
 
-  e.preventDefault();
+    e.preventDefault();
 }
 
 function SettingsGroup(props: {
-  label: string;
-  note?: string;
-  onBlockMouseDown?: (e: MouseEvent<HTMLDivElement>) => void;
-  children: ReactNode;
+    label: string;
+    note?: string;
+    onBlockMouseDown?: (e: MouseEvent<HTMLDivElement>) => void;
+    children: ReactNode;
 }) {
-  return (
-    <section className="settings-group" aria-label={props.label}>
-      <div className="settings-group-label">
-        {props.label}
-        {props.note && <span className="settings-group-note">· {props.note}</span>}
-      </div>
-      <div className="settings-block" onMouseDown={props.onBlockMouseDown}>
-        {props.children}
-      </div>
-    </section>
-  );
+    return (
+        <section className="settings-group" aria-label={props.label}>
+            <div className="settings-group-label">
+                {props.label}
+                {props.note && <span className="settings-group-note">· {props.note}</span>}
+            </div>
+            <div className="settings-block" onMouseDown={props.onBlockMouseDown}>
+                {props.children}
+            </div>
+        </section>
+    );
 }
 
-function SettingsRow(props: { label: ReactNode; hint?: string; htmlFor?: string; children?: ReactNode }) {
-  return (
-    <div className={`settings-row${props.hint ? " with-hint" : ""}`}>
-      <div className="settings-label">
-        {props.htmlFor ? <label htmlFor={props.htmlFor}>{props.label}</label> : <span>{props.label}</span>}
-        {props.hint && <span className="settings-hint">{props.hint}</span>}
-      </div>
-      {props.children}
-    </div>
-  );
+function SettingsRow(props: {
+    label: ReactNode;
+    hint?: string;
+    htmlFor?: string;
+    children?: ReactNode;
+}) {
+    return (
+        <div className={`settings-row${props.hint ? " with-hint" : ""}`}>
+            <div className="settings-label">
+                {props.htmlFor ? (
+                    <label htmlFor={props.htmlFor}>{props.label}</label>
+                ) : (
+                    <span>{props.label}</span>
+                )}
+                {props.hint && <span className="settings-hint">{props.hint}</span>}
+            </div>
+            {props.children}
+        </div>
+    );
 }
 
 function Segmented(props: {
-  label: string;
-  value: string;
-  options: [string, string][];
-  onChange: (value: string) => void;
+    label: string;
+    value: string;
+    options: [string, string][];
+    onChange: (value: string) => void;
 }) {
-  return (
-    <div className="segmented" role="group" aria-label={props.label}>
-      {props.options.map(([value, text]) => (
-        <button
-          key={value}
-          className="segmented-option"
-          aria-pressed={props.value === value}
-          onClick={() => {
-            // The segment already chosen changes nothing.
-            if (props.value !== value) {
-              props.onChange(value);
-            }
-          }}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
+    return (
+        <div className="segmented" role="group" aria-label={props.label}>
+            {props.options.map(([value, text]) => (
+                <button
+                    key={value}
+                    className="segmented-option"
+                    aria-pressed={props.value === value}
+                    onClick={() => {
+                        // The segment already chosen changes nothing.
+                        if (props.value !== value) {
+                            props.onChange(value);
+                        }
+                    }}
+                >
+                    {text}
+                </button>
+            ))}
+        </div>
+    );
 }
 
 /**
@@ -404,94 +430,102 @@ function Segmented(props: {
  * Settings 3's row with its own word, and Location stays (Claude Code was found there).
  */
 function ClaudeCodeRows(props: { claudeCode: ClaudeCode; model: Settings["model"] }) {
-  const { claudeCode } = props;
-  const state = claudeCode.state;
-  const showLocation = state !== "not_found";
-  const showModel = state === "found" || state === "checking";
+    const { claudeCode } = props;
+    const state = claudeCode.state;
+    const showLocation = state !== "not_found";
+    const showModel = state === "found" || state === "checking";
 
-  let status: ReactNode;
-  if (state === "found") {
-    status = (
-      <span className="settings-value">
-        <span className="status-dot" />
-        Found · version {claudeCode.version} · signed in
-      </span>
-    );
-  } else if (state === "checking") {
-    status = (
-      <span className="settings-value">
-        {Spinner12}
-        Checking Claude Code…
-      </span>
-    );
-  } else if (state === "not_claude_code") {
-    status = (
-      <span className="settings-value problem">
-        {alert12("#D97706")}
-        The chosen file is not Claude Code
-      </span>
-    );
-  }
-
-  return (
-    <>
-      {status ? (
-        <SettingsRow label="Status">{status}</SettingsRow>
-      ) : (
-        <SettingsRow label="Status" hint="AI features are off until Claude Code is installed and signed in.">
-          <span className="settings-control">
-            <span className="settings-value problem">
-              {alert12("#D97706")}
-              {notReadyWord(state)}
+    let status: ReactNode;
+    if (state === "found") {
+        status = (
+            <span className="settings-value">
+                <span className="status-dot" />
+                Found · version {claudeCode.version} · signed in
             </span>
-            <button className="button" onClick={openSetup}>
-              Open Setup
-            </button>
-          </span>
-        </SettingsRow>
-      )}
-      {showLocation && (
-        <SettingsRow label="Location">
-          <span className="settings-control location">
-            <span className="settings-path">{claudeCode.displayPath}</span>
-            <button className="button" onClick={() => postNative({ type: "chooseClaudeCode" })}>
-              Choose Location…
-            </button>
-          </span>
-        </SettingsRow>
-      )}
-      {showModel && (
-        <SettingsRow label="Model">
-          <Segmented
-            label="Claude Code model"
-            value={props.model}
-            options={[
-              ["haiku", "Haiku"],
-              ["sonnet", "Sonnet"],
-              ["opus", "Opus"],
-            ]}
-            onChange={(model) => postNative({ type: "settings", model: model as Settings["model"] })}
-          />
-        </SettingsRow>
-      )}
-    </>
-  );
+        );
+    } else if (state === "checking") {
+        status = (
+            <span className="settings-value">
+                {Spinner12}
+                Checking Claude Code…
+            </span>
+        );
+    } else if (state === "not_claude_code") {
+        status = (
+            <span className="settings-value problem">
+                {alert12("#D97706")}
+                The chosen file is not Claude Code
+            </span>
+        );
+    }
+
+    return (
+        <>
+            {status ? (
+                <SettingsRow label="Status">{status}</SettingsRow>
+            ) : (
+                <SettingsRow
+                    label="Status"
+                    hint="AI features are off until Claude Code is installed and signed in."
+                >
+                    <span className="settings-control">
+                        <span className="settings-value problem">
+                            {alert12("#D97706")}
+                            {notReadyWord(state)}
+                        </span>
+                        <button className="button" onClick={openSetup}>
+                            Open Setup
+                        </button>
+                    </span>
+                </SettingsRow>
+            )}
+            {showLocation && (
+                <SettingsRow label="Location">
+                    <span className="settings-control location">
+                        <span className="settings-path">{claudeCode.displayPath}</span>
+                        <button
+                            className="button"
+                            onClick={() => postNative({ type: "chooseClaudeCode" })}
+                        >
+                            Choose Location…
+                        </button>
+                    </span>
+                </SettingsRow>
+            )}
+            {showModel && (
+                <SettingsRow label="Model">
+                    <Segmented
+                        label="Claude Code model"
+                        value={props.model}
+                        options={[
+                            ["haiku", "Haiku"],
+                            ["sonnet", "Sonnet"],
+                            ["opus", "Opus"],
+                        ]}
+                        onChange={(model) =>
+                            postNative({ type: "settings", model: model as Settings["model"] })
+                        }
+                    />
+                </SettingsRow>
+            )}
+        </>
+    );
 }
 
 /** "Not found" is Settings 3's; the others have no design. */
 function notReadyWord(state: string): string {
-  switch (state) {
-    case "not_found":
-      return "Not found";
-    case "not_signed_in":
-      return "Not signed in";
-    case "version_too_old":
-      return "Version too old";
-    case "not_responding":
-      return "Not responding";
-    default:
-      return "Not ready";
-  }
+    switch (state) {
+        case "not_found":
+            return "Not found";
+        case "not_signed_in":
+            return "Not signed in";
+        case "version_too_old":
+            return "Version too old";
+        case "not_responding":
+            return "Not responding";
+        default:
+            return "Not ready";
+    }
 }
 
 type VoiceDrafts = ReturnType<typeof useVoiceInputDrafts>;
@@ -507,231 +541,232 @@ type VoiceDrafts = ReturnType<typeof useVoiceInputDrafts>;
  * Refs, not state: a blur right after Enter (or the panel closing) must not send twice.
  */
 function useVoiceInputDrafts(settings: Settings, onSent: () => void) {
-  const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const typing = useRef<Partial<Record<TextField, string>>>({});
-  const sent = useRef<Partial<Record<TextField, string>>>({});
-  const keyInput = useRef<HTMLInputElement>(null);
-  const [keyError, setKeyError] = useState<string | null>(null);
-  const closed = useRef(false);
+    const [, rerender] = useReducer((n: number) => n + 1, 0);
+    const typing = useRef<Partial<Record<TextField, string>>>({});
+    const sent = useRef<Partial<Record<TextField, string>>>({});
+    const keyInput = useRef<HTMLInputElement>(null);
+    const [keyError, setKeyError] = useState<string | null>(null);
+    const closed = useRef(false);
 
-  // A new state from the shell answers what was sent.
-  useEffect(() => {
-    sent.current = {};
-    rerender();
-  }, [settings]);
+    // A new state from the shell answers what was sent.
+    useEffect(() => {
+        sent.current = {};
+        rerender();
+    }, [settings]);
 
-  // Before the fields go (Escape): a blur while they are removed commits nothing.
-  useLayoutEffect(() => {
-    closed.current = false;
-    return () => {
-      closed.current = true;
+    // Before the fields go (Escape): a blur while they are removed commits nothing.
+    useLayoutEffect(() => {
+        closed.current = false;
+        return () => {
+            closed.current = true;
+        };
+    }, []);
+
+    const shown = (field: TextField): string =>
+        typing.current[field] ?? sent.current[field] ?? settings[field];
+
+    const type = (field: TextField, value: string) => {
+        typing.current[field] = value;
+        rerender();
     };
-  }, []);
 
-  const shown = (field: TextField): string => typing.current[field] ?? sent.current[field] ?? settings[field];
+    const typeKey = () => {
+        setKeyError(null);
+        rerender();
+    };
 
-  const type = (field: TextField, value: string) => {
-    typing.current[field] = value;
-    rerender();
-  };
+    /** Sends what changed. False when the key would be refused: nothing is sent, the text stays. */
+    const commit = (): boolean => {
+        if (closed.current) {
+            return true;
+        }
 
-  const typeKey = () => {
-    setKeyError(null);
-    rerender();
-  };
+        // Checked before anything goes: a new URL sent without its key deletes the saved key.
+        const key = keyInput.current?.value.trim() ?? "";
+        const problem = key ? keyProblem(key) : null;
+        if (problem) {
+            setKeyError(problem);
+            keyInput.current?.focus();
+            return false;
+        }
 
-  /** Sends what changed. False when the key would be refused: nothing is sent, the text stays. */
-  const commit = (): boolean => {
-    if (closed.current) {
-      return true;
-    }
+        const message: SettingsMessage = { type: "settings" };
+        for (const [field, value] of Object.entries(typing.current) as [TextField, string][]) {
+            const trimmed = value.trim();
+            if (trimmed !== settings[field]) {
+                message[field] = trimmed;
+                sent.current[field] = trimmed;
+            }
+        }
+        if (key) {
+            message.sttApiKey = key;
+            keyInput.current!.value = "";
+        }
+        typing.current = {};
+        rerender();
 
-    // Checked before anything goes: a new URL sent without its key deletes the saved key.
-    const key = keyInput.current?.value.trim() ?? "";
-    const problem = key ? keyProblem(key) : null;
-    if (problem) {
-      setKeyError(problem);
-      keyInput.current?.focus();
-      return false;
-    }
+        if (Object.keys(message).length > 1) {
+            postNative(message);
+            onSent();
+        }
+        return true;
+    };
 
-    const message: SettingsMessage = { type: "settings" };
-    for (const [field, value] of Object.entries(typing.current) as [TextField, string][]) {
-      const trimmed = value.trim();
-      if (trimmed !== settings[field]) {
-        message[field] = trimmed;
-        sent.current[field] = trimmed;
-      }
-    }
-    if (key) {
-      message.sttApiKey = key;
-      keyInput.current!.value = "";
-    }
-    typing.current = {};
-    rerender();
+    const keyTyped = () => !!keyInput.current?.value.trim();
+    const hasKey = () => settings.sttApiKey !== "not_set" || keyTyped();
 
-    if (Object.keys(message).length > 1) {
-      postNative(message);
-      onSent();
-    }
-    return true;
-  };
-
-  const keyTyped = () => !!keyInput.current?.value.trim();
-  const hasKey = () => settings.sttApiKey !== "not_set" || keyTyped();
-
-  return { shown, type, typeKey, commit, keyInput, keyTyped, keyError, hasKey };
+    return { shown, type, typeKey, commit, keyInput, keyTyped, keyError, hasKey };
 }
 
 /** The shell's own rule for a key, said before it would silently drop one. No design. */
 function keyProblem(key: string): string | null {
-  if (/\s/.test(key)) {
-    return "A key can’t contain spaces.";
-  }
-  if (!/^[\x21-\x7e]+$/.test(key)) {
-    return "A key can only contain letters, digits and symbols.";
-  }
-  if (key.length > KEY_MAX_LENGTH) {
-    return `A key can’t be longer than ${KEY_MAX_LENGTH} characters.`;
-  }
-  return null;
+    if (/\s/.test(key)) {
+        return "A key can’t contain spaces.";
+    }
+    if (!/^[\x21-\x7e]+$/.test(key)) {
+        return "A key can only contain letters, digits and symbols.";
+    }
+    if (key.length > KEY_MAX_LENGTH) {
+        return `A key can’t be longer than ${KEY_MAX_LENGTH} characters.`;
+    }
+    return null;
 }
 
 /** Settings 1 with T1 (key not set) and T2 (Test failed). */
 function VoiceInputRows(props: {
-  settings: Settings;
-  voice: VoiceDrafts;
-  testPending: boolean;
-  testResult: TestResult | null;
-  onTest: () => void;
+    settings: Settings;
+    voice: VoiceDrafts;
+    testPending: boolean;
+    testResult: TestResult | null;
+    onTest: () => void;
 }) {
-  const { voice } = props;
-  const keyState = props.settings.sttApiKey;
+    const { voice } = props;
+    const keyState = props.settings.sttApiKey;
 
-  // T1: "Not set". "unreadable" has no design: a short plain note in the same place. A saved key's
-  // bullets are drawn over the empty field, hidden from screen readers, which get a description.
-  let keyPlaceholder: string | undefined;
-  let keyDescription = "A key is saved. Type a new one to replace it.";
-  if (keyState === "not_set") {
-    keyPlaceholder = "Not set";
-    keyDescription = "No key is saved.";
-  }
-  if (keyState === "unreadable") {
-    keyPlaceholder = "Saved key can’t be read. Type it again.";
-    keyDescription = "A key is saved but can’t be read. Type it again.";
-  }
-  const showBullets = keyState === "set" && !voice.keyTyped();
-
-  // Moving to another Voice input field is still the same edit: a new URL and its key go to the
-  // shell together.
-  const commitOnLeave = (e: FocusEvent<HTMLInputElement>) => {
-    const next = e.relatedTarget as HTMLElement | null;
-    if (!next?.classList.contains("voice-field")) {
-      voice.commit();
+    // T1: "Not set". "unreadable" has no design: a short plain note in the same place. A saved key's
+    // bullets are drawn over the empty field, hidden from screen readers, which get a description.
+    let keyPlaceholder: string | undefined;
+    let keyDescription = "A key is saved. Type a new one to replace it.";
+    if (keyState === "not_set") {
+        keyPlaceholder = "Not set";
+        keyDescription = "No key is saved.";
     }
-  };
-  const commitOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && !isComposing(e)) {
-      e.preventDefault();
-      voice.commit();
+    if (keyState === "unreadable") {
+        keyPlaceholder = "Saved key can’t be read. Type it again.";
+        keyDescription = "A key is saved but can’t be read. Type it again.";
     }
-  };
-  const textField = (id: TextField, label?: string) => (
-    <input
-      id={`settings-${id}`}
-      className="field voice-field"
-      type="text"
-      aria-label={label}
-      value={voice.shown(id)}
-      autoComplete="off"
-      autoCorrect="off"
-      autoCapitalize="off"
-      spellCheck={false}
-      onChange={(e) => voice.type(id, e.target.value)}
-      onBlur={commitOnLeave}
-      onKeyDown={commitOnEnter}
-    />
-  );
+    const showBullets = keyState === "set" && !voice.keyTyped();
 
-  return (
-    <>
-      <SettingsRow label="API base URL" htmlFor="settings-sttBaseURL">
-        {textField("sttBaseURL")}
-      </SettingsRow>
-      <SettingsRow label="API key" htmlFor="settings-sttApiKey">
-        <span className="field-with-note">
-          <span className="key-field">
-            <input
-              ref={voice.keyInput}
-              id="settings-sttApiKey"
-              className="field voice-field"
-              type="password"
-              defaultValue=""
-              placeholder={keyPlaceholder}
-              aria-describedby="settings-key-state"
-              aria-invalid={voice.keyError ? true : undefined}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              onChange={voice.typeKey}
-              onBlur={commitOnLeave}
-              onKeyDown={commitOnEnter}
-            />
-            {showBullets && (
-              <span className="key-bullets" aria-hidden="true">
-                {API_KEY_BULLETS}
-              </span>
-            )}
-          </span>
-          {voice.keyError && (
-            <span className="settings-value problem key-error" role="alert">
-              {alert12("#E5484D")}
-              {voice.keyError}
-            </span>
-          )}
-        </span>
-        <span id="settings-key-state" hidden>
-          {keyDescription}
-        </span>
-      </SettingsRow>
-      <SettingsRow label="Model" htmlFor="settings-sttModel">
-        {textField("sttModel", "Speech-to-text model")}
-      </SettingsRow>
-      <div className="settings-row settings-actions">
-        <TestResultNote result={props.testResult} />
-        <button
-          className="button"
-          disabled={props.testPending || !voice.hasKey()}
-          aria-busy={props.testPending}
-          onClick={props.onTest}
-        >
-          {props.testPending ? "Testing…" : "Test"}
-        </button>
-      </div>
-    </>
-  );
+    // Moving to another Voice input field is still the same edit: a new URL and its key go to the
+    // shell together.
+    const commitOnLeave = (e: FocusEvent<HTMLInputElement>) => {
+        const next = e.relatedTarget as HTMLElement | null;
+        if (!next?.classList.contains("voice-field")) {
+            voice.commit();
+        }
+    };
+    const commitOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === "Enter" && !isComposing(e)) {
+            e.preventDefault();
+            voice.commit();
+        }
+    };
+    const textField = (id: TextField, label?: string) => (
+        <input
+            id={`settings-${id}`}
+            className="field voice-field"
+            type="text"
+            aria-label={label}
+            value={voice.shown(id)}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            onChange={(e) => voice.type(id, e.target.value)}
+            onBlur={commitOnLeave}
+            onKeyDown={commitOnEnter}
+        />
+    );
+
+    return (
+        <>
+            <SettingsRow label="API base URL" htmlFor="settings-sttBaseURL">
+                {textField("sttBaseURL")}
+            </SettingsRow>
+            <SettingsRow label="API key" htmlFor="settings-sttApiKey">
+                <span className="field-with-note">
+                    <span className="key-field">
+                        <input
+                            ref={voice.keyInput}
+                            id="settings-sttApiKey"
+                            className="field voice-field"
+                            type="password"
+                            defaultValue=""
+                            placeholder={keyPlaceholder}
+                            aria-describedby="settings-key-state"
+                            aria-invalid={voice.keyError ? true : undefined}
+                            autoComplete="off"
+                            autoCorrect="off"
+                            autoCapitalize="off"
+                            spellCheck={false}
+                            onChange={voice.typeKey}
+                            onBlur={commitOnLeave}
+                            onKeyDown={commitOnEnter}
+                        />
+                        {showBullets && (
+                            <span className="key-bullets" aria-hidden="true">
+                                {API_KEY_BULLETS}
+                            </span>
+                        )}
+                    </span>
+                    {voice.keyError && (
+                        <span className="settings-value problem key-error" role="alert">
+                            {alert12("#E5484D")}
+                            {voice.keyError}
+                        </span>
+                    )}
+                </span>
+                <span id="settings-key-state" hidden>
+                    {keyDescription}
+                </span>
+            </SettingsRow>
+            <SettingsRow label="Model" htmlFor="settings-sttModel">
+                {textField("sttModel", "Speech-to-text model")}
+            </SettingsRow>
+            <div className="settings-row settings-actions">
+                <TestResultNote result={props.testResult} />
+                <button
+                    className="button"
+                    disabled={props.testPending || !voice.hasKey()}
+                    aria-busy={props.testPending}
+                    onClick={props.onTest}
+                >
+                    {props.testPending ? "Testing…" : "Test"}
+                </button>
+            </div>
+        </>
+    );
 }
 
 /** T2 for a failure; success has no design: the same place, a check and "Test passed". */
 function TestResultNote(props: { result: TestResult | null }) {
-  const { result } = props;
-  return (
-    <span className="settings-value problem test-result" role="status">
-      {result && !result.ok && (
-        <>
-          {alert12("#E5484D")}
-          <span>{result.message}</span>
-        </>
-      )}
-      {result?.ok && (
-        <>
-          {Check12}
-          Test passed
-        </>
-      )}
-    </span>
-  );
+    const { result } = props;
+    return (
+        <span className="settings-value problem test-result" role="status">
+            {result && !result.ok && (
+                <>
+                    {alert12("#E5484D")}
+                    <span>{result.message}</span>
+                </>
+            )}
+            {result?.ok && (
+                <>
+                    {Check12}
+                    Test passed
+                </>
+            )}
+        </span>
+    );
 }
 
 /**
@@ -739,69 +774,75 @@ function TestResultNote(props: { result: TestResult | null }) {
  * the launch check, which only Continue closes once Claude Code is found.
  */
 function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter: PanelEnter }) {
-  const screen = setupScreen(props.claudeCode.state);
-  const rows = setupRows(props.claudeCode);
-  const twoButtons = screen.buttons.length > 1;
+    const screen = setupScreen(props.claudeCode.state);
+    const rows = setupRows(props.claudeCode);
+    const twoButtons = screen.buttons.length > 1;
 
-  return (
-    <Dialog
-      name="setup"
-      title={screen.title}
-      showCloseButton={false}
-      onClose={props.onClose}
-      onCancel={props.onClose}
-      enter={props.enter}
-    >
-      {/* Announced when Check Again or Choose Location… brings a new state. */}
-      <p className="setup-explanation" role="status">
-        {screen.explanation}
-      </p>
-      <div className="setup-checks" role="list">
-        {rows.map((row) => (
-          <div key={row.label} className={`setup-row ${row.status}`} role="listitem">
-            <span className="setup-row-left">
-              <span className="setup-icon">{CHECK_ICONS[row.status]}</span>
-              <span className="setup-label">{row.label}</span>
-            </span>
-            <span className="setup-detail">{row.detail}</span>
-          </div>
-        ))}
-      </div>
-      {screen.help && (
-        <div className="setup-help">
-          <h3 className="setup-help-heading">{screen.help.heading}</h3>
-          <p className="setup-help-intro">{screen.help.intro}</p>
-          <code className="setup-command">{screen.help.command}</code>
-          {screen.help.hint && <p className="setup-help-hint">{screen.help.hint}</p>}
-        </div>
-      )}
-      <div className="setup-footer">
-        <p className={`setup-footer-text${twoButtons ? " stacked" : ""}`}>
-          <span>This app runs Claude Code. </span>
-          <span>You install it and sign in to it yourself.</span>
-        </p>
-        {screen.buttons.length > 0 && (
-          <div className="setup-buttons">
-            {screen.buttons.includes("chooseLocation") && (
-              <button className="button" onClick={() => postNative({ type: "chooseClaudeCode" })}>
-                Choose Location…
-              </button>
+    return (
+        <Dialog
+            name="setup"
+            title={screen.title}
+            showCloseButton={false}
+            onClose={props.onClose}
+            onCancel={props.onClose}
+            enter={props.enter}
+        >
+            {/* Announced when Check Again or Choose Location… brings a new state. */}
+            <p className="setup-explanation" role="status">
+                {screen.explanation}
+            </p>
+            <div className="setup-checks" role="list">
+                {rows.map((row) => (
+                    <div key={row.label} className={`setup-row ${row.status}`} role="listitem">
+                        <span className="setup-row-left">
+                            <span className="setup-icon">{CHECK_ICONS[row.status]}</span>
+                            <span className="setup-label">{row.label}</span>
+                        </span>
+                        <span className="setup-detail">{row.detail}</span>
+                    </div>
+                ))}
+            </div>
+            {screen.help && (
+                <div className="setup-help">
+                    <h3 className="setup-help-heading">{screen.help.heading}</h3>
+                    <p className="setup-help-intro">{screen.help.intro}</p>
+                    <code className="setup-command">{screen.help.command}</code>
+                    {screen.help.hint && <p className="setup-help-hint">{screen.help.hint}</p>}
+                </div>
             )}
-            {screen.buttons.includes("checkAgain") && (
-              <button className="button primary" onClick={() => postNative({ type: "checkClaudeCode" })}>
-                Check Again
-              </button>
-            )}
-            {screen.buttons.includes("continue") && props.onClose && (
-              <button className="button primary" onClick={props.onClose}>
-                Continue
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </Dialog>
-  );
+            <div className="setup-footer">
+                <p className={`setup-footer-text${twoButtons ? " stacked" : ""}`}>
+                    <span>This app runs Claude Code. </span>
+                    <span>You install it and sign in to it yourself.</span>
+                </p>
+                {screen.buttons.length > 0 && (
+                    <div className="setup-buttons">
+                        {screen.buttons.includes("chooseLocation") && (
+                            <button
+                                className="button"
+                                onClick={() => postNative({ type: "chooseClaudeCode" })}
+                            >
+                                Choose Location…
+                            </button>
+                        )}
+                        {screen.buttons.includes("checkAgain") && (
+                            <button
+                                className="button primary"
+                                onClick={() => postNative({ type: "checkClaudeCode" })}
+                            >
+                                Check Again
+                            </button>
+                        )}
+                        {screen.buttons.includes("continue") && props.onClose && (
+                            <button className="button primary" onClick={props.onClose}>
+                                Continue
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
+        </Dialog>
+    );
 }
 
 /**
@@ -810,321 +851,433 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter
  * panel, and no key typed here reaches the canvas.
  */
 function Dialog(props: {
-  name: PanelName;
-  title: string;
-  /** The close button and a press on the scrim; absent: they do nothing. */
-  onClose?: () => void;
-  /** Escape; absent: it does nothing. */
-  onCancel?: () => void;
-  showCloseButton: boolean;
-  enter: PanelEnter;
-  children: ReactNode;
+    name: PanelName;
+    title: string;
+    /** The close button and a press on the scrim; absent: they do nothing. */
+    onClose?: () => void;
+    /** Escape; absent: it does nothing. */
+    onCancel?: () => void;
+    showCloseButton: boolean;
+    enter: PanelEnter;
+    children: ReactNode;
 }) {
-  const overlay = useRef<HTMLDialogElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const onCancel = useRef(props.onCancel);
-  onCancel.current = props.onCancel;
-  const titleId = `panel-title-${props.name}`;
-  // Fixed when it opens: changing it later would restart the enter.
-  const [enter] = useState(props.enter);
+    const overlay = useRef<HTMLDialogElement>(null);
+    const panel = useRef<HTMLDivElement>(null);
+    const onCancel = useRef(props.onCancel);
+    onCancel.current = props.onCancel;
+    const titleId = `panel-title-${props.name}`;
+    // Fixed when it opens: changing it later would restart the enter.
+    const [enter] = useState(props.enter);
 
-  useLayoutEffect(() => {
-    const dialog = overlay.current!;
-    dialog.showModal();
-    cancelOpenPanel = () => onCancel.current?.();
-    return () => {
-      cancelOpenPanel = null;
-      dialog.close();
+    useLayoutEffect(() => {
+        const dialog = overlay.current!;
+        dialog.showModal();
+        cancelOpenPanel = () => onCancel.current?.();
+        return () => {
+            cancelOpenPanel = null;
+            dialog.close();
+        };
+    }, []);
+
+    // A button that goes away (Check Again turns the panel into "Checking") leaves the focus on the
+    // page's body, where the canvas would take the keys: bring it back into the panel.
+    useEffect(() => {
+        if (!overlay.current?.contains(document.activeElement)) {
+            panel.current?.focus({ preventScroll: true });
+        }
+    });
+
+    useEffect(() => {
+        // Capture on window, ahead of the canvas's own listener on document.
+        const onStrayKey = (e: globalThis.KeyboardEvent) => {
+            if (overlay.current?.contains(e.target as Node)) {
+                return;
+            }
+
+            e.stopPropagation();
+            panel.current?.focus({ preventScroll: true });
+            if (e.key === "Tab") {
+                e.preventDefault();
+            }
+        };
+        window.addEventListener("keydown", onStrayKey, true);
+        return () => window.removeEventListener("keydown", onStrayKey, true);
+    }, []);
+
+    const onKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
+        // The canvas listens on document; keys typed in the panel stop here.
+        e.stopPropagation();
+        if (e.key === "Tab" && !isComposing(e)) {
+            keepTabInside(e, panel.current!);
+        }
     };
-  }, []);
 
-  // A button that goes away (Check Again turns the panel into "Checking") leaves the focus on the
-  // page's body, where the canvas would take the keys: bring it back into the panel.
-  useEffect(() => {
-    if (!overlay.current?.contains(document.activeElement)) {
-      panel.current?.focus({ preventScroll: true });
-    }
-  });
-
-  useEffect(() => {
-    // Capture on window, ahead of the canvas's own listener on document.
-    const onStrayKey = (e: globalThis.KeyboardEvent) => {
-      if (overlay.current?.contains(e.target as Node)) {
-        return;
-      }
-
-      e.stopPropagation();
-      panel.current?.focus({ preventScroll: true });
-      if (e.key === "Tab") {
-        e.preventDefault();
-      }
+    const onScrimMouseDown = (e: MouseEvent<HTMLDialogElement>) => {
+        if (e.target === e.currentTarget) {
+            e.preventDefault();
+            props.onClose?.();
+        }
     };
-    window.addEventListener("keydown", onStrayKey, true);
-    return () => window.removeEventListener("keydown", onStrayKey, true);
-  }, []);
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
-    // The canvas listens on document; keys typed in the panel stop here.
-    e.stopPropagation();
-    if (e.key === "Tab" && !isComposing(e)) {
-      keepTabInside(e, panel.current!);
-    }
-  };
-
-  const onScrimMouseDown = (e: MouseEvent<HTMLDialogElement>) => {
-    if (e.target === e.currentTarget) {
-      e.preventDefault();
-      props.onClose?.();
-    }
-  };
-
-  return (
-    <dialog
-      ref={overlay}
-      className="panel-overlay"
-      data-panel={props.name}
-      data-enter={enter}
-      aria-labelledby={titleId}
-      onKeyDown={onKeyDown}
-      onKeyUp={(e) => e.stopPropagation()}
-      onCancel={(e) => {
-        e.preventDefault();
-        props.onCancel?.();
-      }}
-      onMouseDown={onScrimMouseDown}
-    >
-      <div ref={panel} className="panel" tabIndex={-1}>
-        <div className="panel-header">
-          <h2 id={titleId} className="panel-title">
-            {props.title}
-          </h2>
-          {props.showCloseButton && (
-            <button className="panel-close" aria-label="Close" onClick={props.onClose}>
-              {CloseIcon}
-            </button>
-          )}
-        </div>
-        <div className="panel-body">{props.children}</div>
-      </div>
-    </dialog>
-  );
+    return (
+        <dialog
+            ref={overlay}
+            className="panel-overlay"
+            data-panel={props.name}
+            data-enter={enter}
+            aria-labelledby={titleId}
+            onKeyDown={onKeyDown}
+            onKeyUp={(e) => e.stopPropagation()}
+            onCancel={(e) => {
+                e.preventDefault();
+                props.onCancel?.();
+            }}
+            onMouseDown={onScrimMouseDown}
+        >
+            <div ref={panel} className="panel" tabIndex={-1}>
+                <div className="panel-header">
+                    <h2 id={titleId} className="panel-title">
+                        {props.title}
+                    </h2>
+                    {props.showCloseButton && (
+                        <button className="panel-close" aria-label="Close" onClick={props.onClose}>
+                            {CloseIcon}
+                        </button>
+                    )}
+                </div>
+                <div className="panel-body">{props.children}</div>
+            </div>
+        </dialog>
+    );
 }
 
 function keepTabInside(e: KeyboardEvent, panel: HTMLElement) {
-  const items = [...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")];
-  const first = items[0];
-  const last = items.at(-1);
-  if (!first || !last) {
-    e.preventDefault();
-    return;
-  }
+    const items = [
+        ...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)"),
+    ];
+    const first = items[0];
+    const last = items.at(-1);
+    if (!first || !last) {
+        e.preventDefault();
+        return;
+    }
 
-  const active = document.activeElement;
-  if (e.shiftKey && (active === first || active === panel)) {
-    e.preventDefault();
-    last.focus();
-  }
-  if (!e.shiftKey && active === last) {
-    e.preventDefault();
-    first.focus();
-  }
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === panel)) {
+        e.preventDefault();
+        last.focus();
+    }
+    if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+    }
 }
-
 
 /** Title, explanation, help and buttons. Setup check 1–5; not_claude_code, not_responding and any
     unknown state have no design. */
 function setupScreen(state: string): SetupScreen {
-  const install = {
-    heading: "How to install",
-    intro: "Paste this into Terminal:",
-    command: INSTALL_COMMAND,
-    hint: "Installed somewhere unusual? Choose its location instead.",
-  };
+    const install = {
+        heading: "How to install",
+        intro: "Paste this into Terminal:",
+        command: INSTALL_COMMAND,
+        hint: "Installed somewhere unusual? Choose its location instead.",
+    };
 
-  switch (state) {
-    case "checking":
-      return {
-        title: "Checking Claude Code…",
-        explanation: "The AI features run on Claude Code, which is installed separately on this Mac.",
-        help: null,
-        buttons: [],
-      };
-    case "found":
-      return {
-        title: "Claude Code is ready",
-        explanation: "Everything checks out. AI requests use your own Claude plan.",
-        help: null,
-        buttons: ["continue"],
-      };
-    case "not_found":
-    // No design for not_claude_code: Setup check 2, since the way out is the same (install it, or
-    // choose the right file); row 1 says what is wrong.
-    case "not_claude_code":
-      return {
-        title: "Claude Code not found",
-        explanation: "The AI features run on Claude Code. Install it, then check again.",
-        help: install,
-        buttons: ["chooseLocation", "checkAgain"],
-      };
-    case "not_signed_in":
-      return {
-        title: "Sign in to Claude Code",
-        explanation: "Claude Code is installed, but nobody is signed in yet.",
-        help: {
-          heading: "How to sign in",
-          intro: "Open Claude Code in Terminal, then sign in with your Claude account:",
-          command: "claude   →   /login",
-          hint: "This app never sees your password. Requests use your own Claude plan.",
-        },
-        buttons: ["checkAgain"],
-      };
-    case "version_too_old":
-      return {
-        title: "Update Claude Code",
-        explanation: "The installed version is too old for the AI features.",
-        help: { heading: "How to update", intro: "Paste this into Terminal:", command: "claude update" },
-        buttons: ["checkAgain"],
-      };
-    case "not_responding":
-      return {
-        title: "Claude Code didn’t answer",
-        explanation: "Claude Code did not answer in time. Check again in a moment.",
-        help: null,
-        buttons: ["checkAgain"],
-      };
-    default:
-      return {
-        title: "Claude Code not ready",
-        explanation: "The AI features run on Claude Code, which is installed separately on this Mac.",
-        help: null,
-        buttons: ["checkAgain"],
-      };
-  }
+    switch (state) {
+        case "checking":
+            return {
+                title: "Checking Claude Code…",
+                explanation:
+                    "The AI features run on Claude Code, which is installed separately on this Mac.",
+                help: null,
+                buttons: [],
+            };
+        case "found":
+            return {
+                title: "Claude Code is ready",
+                explanation: "Everything checks out. AI requests use your own Claude plan.",
+                help: null,
+                buttons: ["continue"],
+            };
+        case "not_found":
+        // No design for not_claude_code: Setup check 2, since the way out is the same (install it, or
+        // choose the right file); row 1 says what is wrong.
+        case "not_claude_code":
+            return {
+                title: "Claude Code not found",
+                explanation: "The AI features run on Claude Code. Install it, then check again.",
+                help: install,
+                buttons: ["chooseLocation", "checkAgain"],
+            };
+        case "not_signed_in":
+            return {
+                title: "Sign in to Claude Code",
+                explanation: "Claude Code is installed, but nobody is signed in yet.",
+                help: {
+                    heading: "How to sign in",
+                    intro: "Open Claude Code in Terminal, then sign in with your Claude account:",
+                    command: "claude   →   /login",
+                    hint: "This app never sees your password. Requests use your own Claude plan.",
+                },
+                buttons: ["checkAgain"],
+            };
+        case "version_too_old":
+            return {
+                title: "Update Claude Code",
+                explanation: "The installed version is too old for the AI features.",
+                help: {
+                    heading: "How to update",
+                    intro: "Paste this into Terminal:",
+                    command: "claude update",
+                },
+                buttons: ["checkAgain"],
+            };
+        case "not_responding":
+            return {
+                title: "Claude Code didn’t answer",
+                explanation: "Claude Code did not answer in time. Check again in a moment.",
+                help: null,
+                buttons: ["checkAgain"],
+            };
+        default:
+            return {
+                title: "Claude Code not ready",
+                explanation:
+                    "The AI features run on Claude Code, which is installed separately on this Mac.",
+                help: null,
+                buttons: ["checkAgain"],
+            };
+    }
 }
 
 /** The three checks, from what the shell found. */
 function setupRows(claudeCode: ClaudeCode): CheckRow[] {
-  const { state, displayPath, version, signedIn } = claudeCode;
-  if (state === "checking") {
-    return [
-      { status: "checking", label: "Claude Code installed", detail: "Looking for the claude program…" },
-      { status: "checking", label: "Signed in", detail: "Checking sign-in…" },
-      { status: "checking", label: "Version", detail: "Checking version…" },
-    ];
-  }
+    const { state, displayPath, version, signedIn } = claudeCode;
+    if (state === "checking") {
+        return [
+            {
+                status: "checking",
+                label: "Claude Code installed",
+                detail: "Looking for the claude program…",
+            },
+            { status: "checking", label: "Signed in", detail: "Checking sign-in…" },
+            { status: "checking", label: "Version", detail: "Checking version…" },
+        ];
+    }
 
-  const notChecked = "Not checked yet";
+    const notChecked = "Not checked yet";
 
-  let installed: CheckRow = { status: "ok", label: "Claude Code installed", detail: displayPath ?? "" };
-  if (state === "not_found") {
-    installed = { status: "failed", label: "Claude Code installed", detail: "Not found in the usual locations" };
-  }
-  if (state === "not_claude_code") {
-    installed = { status: "failed", label: "Claude Code installed", detail: "The chosen file is not Claude Code" };
-  }
+    let installed: CheckRow = {
+        status: "ok",
+        label: "Claude Code installed",
+        detail: displayPath ?? "",
+    };
+    if (state === "not_found") {
+        installed = {
+            status: "failed",
+            label: "Claude Code installed",
+            detail: "Not found in the usual locations",
+        };
+    }
+    if (state === "not_claude_code") {
+        installed = {
+            status: "failed",
+            label: "Claude Code installed",
+            detail: "The chosen file is not Claude Code",
+        };
+    }
 
-  // version_too_old: Setup check 4 shows "Using your Claude plan", but the shell does not check
-  // sign-in then (signedIn is null), so the row says so.
-  let signIn: CheckRow = { status: "waiting", label: "Signed in", detail: notChecked };
-  if (signedIn === true) {
-    signIn = { status: "ok", label: "Signed in", detail: "Using your Claude plan" };
-  }
-  if (signedIn === false) {
-    signIn = { status: "failed", label: "Signed in", detail: "Not signed in" };
-  }
-  const versionAnswered = state === "not_responding" && version !== null;
-  if (signedIn === null && versionAnswered) {
-    signIn = { status: "failed", label: "Signed in", detail: "Did not answer" };
-  }
+    // version_too_old: Setup check 4 shows "Using your Claude plan", but the shell does not check
+    // sign-in then (signedIn is null), so the row says so.
+    let signIn: CheckRow = { status: "waiting", label: "Signed in", detail: notChecked };
+    if (signedIn === true) {
+        signIn = { status: "ok", label: "Signed in", detail: "Using your Claude plan" };
+    }
+    if (signedIn === false) {
+        signIn = { status: "failed", label: "Signed in", detail: "Not signed in" };
+    }
+    const versionAnswered = state === "not_responding" && version !== null;
+    if (signedIn === null && versionAnswered) {
+        signIn = { status: "failed", label: "Signed in", detail: "Did not answer" };
+    }
 
-  let versionRow: CheckRow = { status: "waiting", label: "Version", detail: notChecked };
-  if (version) {
-    versionRow = { status: "ok", label: "Version", detail: version };
-  }
-  if (state === "version_too_old") {
-    const detail = `Found ${version} · requires ${claudeCode.minimumVersion} or later`;
-    versionRow = { status: "warning", label: "Version", detail };
-  }
-  if (state === "not_responding" && !version) {
-    versionRow = { status: "failed", label: "Version", detail: "Did not answer" };
-  }
+    let versionRow: CheckRow = { status: "waiting", label: "Version", detail: notChecked };
+    if (version) {
+        versionRow = { status: "ok", label: "Version", detail: version };
+    }
+    if (state === "version_too_old") {
+        const detail = `Found ${version} · requires ${claudeCode.minimumVersion} or later`;
+        versionRow = { status: "warning", label: "Version", detail };
+    }
+    if (state === "not_responding" && !version) {
+        versionRow = { status: "failed", label: "Version", detail: "Did not answer" };
+    }
 
-  return [installed, signIn, versionRow];
+    return [installed, signIn, versionRow];
 }
 
 function isComposing(e: KeyboardEvent) {
-  return e.nativeEvent.isComposing || e.keyCode === 229;
+    return e.nativeEvent.isComposing || e.keyCode === 229;
 }
 
 // Icons from docs/figma/icons, with their Figma colours.
 const CloseIcon = (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#6E6E78" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 4L4 12M4 4L12 12" />
-  </svg>
+    <svg
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="#6E6E78"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+    >
+        <path d="M12 4L4 12M4 4L12 12" />
+    </svg>
 );
 
 /** icon/alert at 12 px: status/warn (Settings 3, T3) or status/danger (T2). */
 function alert12(color: string) {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke={color} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6.00001 4.5V6.5M6.00001 8H6.00501M5.18151 1.7955L1.12851 8.5625C1.04496 8.70719 1.00074 8.87124 1.00026 9.03832C0.999785 9.2054 1.04306 9.3697 1.12578 9.51487C1.2085 9.66003 1.32779 9.78102 1.47178 9.86578C1.61577 9.95054 1.77944 9.99612 1.94651 9.998H10.0535C10.2205 9.99607 10.3841 9.95048 10.528 9.86574C10.6719 9.78101 10.7912 9.66009 10.8739 9.51499C10.9566 9.3699 10.9999 9.20569 10.9995 9.03868C10.9991 8.87167 10.9549 8.70768 10.8715 8.563L6.81851 1.795C6.73324 1.65425 6.61311 1.53787 6.46973 1.4571C6.32636 1.37632 6.16457 1.33389 6.00001 1.33389C5.83544 1.33389 5.67366 1.37632 5.53028 1.4571C5.38691 1.53787 5.26678 1.65425 5.18151 1.795V1.7955Z" />
-    </svg>
-  );
+    return (
+        <svg
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            fill="none"
+            stroke={color}
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            <path d="M6.00001 4.5V6.5M6.00001 8H6.00501M5.18151 1.7955L1.12851 8.5625C1.04496 8.70719 1.00074 8.87124 1.00026 9.03832C0.999785 9.2054 1.04306 9.3697 1.12578 9.51487C1.2085 9.66003 1.32779 9.78102 1.47178 9.86578C1.61577 9.95054 1.77944 9.99612 1.94651 9.998H10.0535C10.2205 9.99607 10.3841 9.95048 10.528 9.86574C10.6719 9.78101 10.7912 9.66009 10.8739 9.51499C10.9566 9.3699 10.9999 9.20569 10.9995 9.03868C10.9991 8.87167 10.9549 8.70768 10.8715 8.563L6.81851 1.795C6.73324 1.65425 6.61311 1.53787 6.46973 1.4571C6.32636 1.37632 6.16457 1.33389 6.00001 1.33389C5.83544 1.33389 5.67366 1.37632 5.53028 1.4571C5.38691 1.53787 5.26678 1.65425 5.18151 1.795V1.7955Z" />
+        </svg>
+    );
 }
 
 /** icon/check at 12 px, status/ok (no design: Test passed). */
 const Check12 = (
-  <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="#30A46C" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M2.91668 7L5.83334 9.91666L11.6667 4.08333" />
-  </svg>
+    <svg
+        width="12"
+        height="12"
+        viewBox="0 0 14 14"
+        fill="none"
+        stroke="#30A46C"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+    >
+        <path d="M2.91668 7L5.83334 9.91666L11.6667 4.08333" />
+    </svg>
 );
 
 /** icon/sfSpinner at 12 px, as in the status bar (no design: Settings while checking). */
 const Spinner12 = (
-  <svg className="panel-spinner" width="12" height="12" viewBox="-0.9 -0.9 12 12" fill="none" stroke="#A0A0AA" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M5.1 0.6V2.6" />
-    <path opacity="0.9" d="M8.3 1.9L6.85 3.35" />
-    <path opacity="0.8" d="M9.6 5.1H7.6" />
-    <path opacity="0.65" d="M8.3 8.3L6.85 6.85" />
-    <path opacity="0.5" d="M5.1 9.6V7.6" />
-    <path opacity="0.4" d="M1.9 8.3L3.35 6.85" />
-    <path opacity="0.3" d="M0.6 5.1H2.6" />
-    <path opacity="0.2" d="M1.9 1.9L3.35 3.35" />
-  </svg>
+    <svg
+        className="panel-spinner"
+        width="12"
+        height="12"
+        viewBox="-0.9 -0.9 12 12"
+        fill="none"
+        stroke="#A0A0AA"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+    >
+        <path d="M5.1 0.6V2.6" />
+        <path opacity="0.9" d="M8.3 1.9L6.85 3.35" />
+        <path opacity="0.8" d="M9.6 5.1H7.6" />
+        <path opacity="0.65" d="M8.3 8.3L6.85 6.85" />
+        <path opacity="0.5" d="M5.1 9.6V7.6" />
+        <path opacity="0.4" d="M1.9 8.3L3.35 6.85" />
+        <path opacity="0.3" d="M0.6 5.1H2.6" />
+        <path opacity="0.2" d="M1.9 1.9L3.35 3.35" />
+    </svg>
 );
 
 /** Setup / Check row status icons: 14 px in a 16 px slot; the waiting ring fills the slot. */
 const CHECK_ICONS: Record<CheckStatus, ReactNode> = {
-  checking: (
-    <svg className="panel-spinner" width="14" height="14" viewBox="-1.15 -1.15 14 14" fill="none" stroke="#6E6E78" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-label="Checking">
-      <path d="M5.85 0.6V2.93333" />
-      <path opacity="0.9" d="M9.58333 2.11666L7.89167 3.80833" />
-      <path opacity="0.8" d="M11.1 5.85H8.76667" />
-      <path opacity="0.65" d="M9.58333 9.58334L7.89167 7.89167" />
-      <path opacity="0.5" d="M5.85 11.1V8.76667" />
-      <path opacity="0.4" d="M2.11667 9.58334L3.80833 7.89167" />
-      <path opacity="0.3" d="M0.6 5.85H2.93333" />
-      <path opacity="0.2" d="M2.11667 2.11666L3.80833 3.80833" />
-    </svg>
-  ),
-  ok: (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#30A46C" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-label="OK">
-      <path d="M2.91668 7L5.83334 9.91666L11.6667 4.08333" />
-    </svg>
-  ),
-  failed: (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#E5484D" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-label="Failed">
-      <path d="M10.5 3.5L3.5 10.5M3.5 3.5L10.5 10.5" />
-    </svg>
-  ),
-  warning: (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#D97706" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-label="Warning">
-      <path d="M7.00001 5.25V7.58333M7.00001 9.33333H7.00584M6.04509 2.09475L1.31659 9.98958C1.21912 10.1584 1.16753 10.3498 1.16697 10.5447C1.16642 10.7396 1.2169 10.9313 1.31341 11.1007C1.40992 11.27 1.54909 11.4112 1.71707 11.5101C1.88506 11.609 2.07601 11.6621 2.27093 11.6643H11.7291C11.9239 11.6621 12.1148 11.6089 12.2827 11.51C12.4506 11.4112 12.5897 11.2701 12.6862 11.1008C12.7827 10.9316 12.8332 10.74 12.8327 10.5451C12.8322 10.3503 12.7808 10.159 12.6834 9.99016L7.95493 2.09417C7.85544 1.92996 7.71529 1.79418 7.54802 1.69995C7.38075 1.60571 7.192 1.5562 7.00001 1.5562C6.80802 1.5562 6.61927 1.60571 6.452 1.69995C6.28472 1.79418 6.14458 1.92996 6.04509 2.09417V2.09475Z" />
-    </svg>
-  ),
-  waiting: (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#A0A0AA" strokeWidth="1.25" aria-label="Not checked">
-      <circle cx="8" cy="8" r="4.375" />
-    </svg>
-  ),
+    checking: (
+        <svg
+            className="panel-spinner"
+            width="14"
+            height="14"
+            viewBox="-1.15 -1.15 14 14"
+            fill="none"
+            stroke="#6E6E78"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-label="Checking"
+        >
+            <path d="M5.85 0.6V2.93333" />
+            <path opacity="0.9" d="M9.58333 2.11666L7.89167 3.80833" />
+            <path opacity="0.8" d="M11.1 5.85H8.76667" />
+            <path opacity="0.65" d="M9.58333 9.58334L7.89167 7.89167" />
+            <path opacity="0.5" d="M5.85 11.1V8.76667" />
+            <path opacity="0.4" d="M2.11667 9.58334L3.80833 7.89167" />
+            <path opacity="0.3" d="M0.6 5.85H2.93333" />
+            <path opacity="0.2" d="M2.11667 2.11666L3.80833 3.80833" />
+        </svg>
+    ),
+    ok: (
+        <svg
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="#30A46C"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-label="OK"
+        >
+            <path d="M2.91668 7L5.83334 9.91666L11.6667 4.08333" />
+        </svg>
+    ),
+    failed: (
+        <svg
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="#E5484D"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-label="Failed"
+        >
+            <path d="M10.5 3.5L3.5 10.5M3.5 3.5L10.5 10.5" />
+        </svg>
+    ),
+    warning: (
+        <svg
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="#D97706"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-label="Warning"
+        >
+            <path d="M7.00001 5.25V7.58333M7.00001 9.33333H7.00584M6.04509 2.09475L1.31659 9.98958C1.21912 10.1584 1.16753 10.3498 1.16697 10.5447C1.16642 10.7396 1.2169 10.9313 1.31341 11.1007C1.40992 11.27 1.54909 11.4112 1.71707 11.5101C1.88506 11.609 2.07601 11.6621 2.27093 11.6643H11.7291C11.9239 11.6621 12.1148 11.6089 12.2827 11.51C12.4506 11.4112 12.5897 11.2701 12.6862 11.1008C12.7827 10.9316 12.8332 10.74 12.8327 10.5451C12.8322 10.3503 12.7808 10.159 12.6834 9.99016L7.95493 2.09417C7.85544 1.92996 7.71529 1.79418 7.54802 1.69995C7.38075 1.60571 7.192 1.5562 7.00001 1.5562C6.80802 1.5562 6.61927 1.60571 6.452 1.69995C6.28472 1.79418 6.14458 1.92996 6.04509 2.09417V2.09475Z" />
+        </svg>
+    ),
+    waiting: (
+        <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="#A0A0AA"
+            strokeWidth="1.25"
+            aria-label="Not checked"
+        >
+            <circle cx="8" cy="8" r="4.375" />
+        </svg>
+    ),
 };

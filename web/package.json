@@ -1,29 +1,29 @@
 {
-  "name": "invic-web",
-  "private": true,
-  "version": "0.1.0",
-  "type": "module",
-  "scripts": {
-    "build": "vite build && node scripts/copy-fonts.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test test/web.test.mjs",
-    "format": "biome format --write .",
-    "lint": "biome lint .",
-    "check": "biome check ."
-  },
-  "dependencies": {
-    "@excalidraw/excalidraw": "0.18.1",
-    "@excalidraw/mermaid-to-excalidraw": "2.2.2",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "5.2.0",
-    "playwright-core": "1.63.0",
-    "typescript": "5.9.3",
-    "vite": "7.3.6"
-  }
+    "name": "invic-web",
+    "private": true,
+    "version": "0.1.0",
+    "type": "module",
+    "scripts": {
+        "build": "vite build && node scripts/copy-fonts.mjs",
+        "typecheck": "tsc --noEmit",
+        "test": "node --test test/web.test.mjs",
+        "format": "biome format --write .",
+        "lint": "biome lint .",
+        "check": "biome check ."
+    },
+    "dependencies": {
+        "@excalidraw/excalidraw": "0.18.1",
+        "@excalidraw/mermaid-to-excalidraw": "2.2.2",
+        "react": "19.3.0",
+        "react-dom": "19.3.0"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.6.9",
+        "@types/react": "19.3.0",
+        "@types/react-dom": "19.3.0",
+        "@vitejs/plugin-react": "5.2.0",
+        "playwright-core": "1.63.0",
+        "typescript": "5.9.3",
+        "vite": "7.3.6"
+    }
 }

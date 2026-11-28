@@ -1,475 +1,527 @@
 import { afterAll, expect, test } from "bun:test";
-import type { Options, Query, SDKUserMessage, SessionStore, query } from "@anthropic-ai/claude-agent-sdk";
+import type {
+    Options,
+    Query,
+    SDKUserMessage,
+    SessionStore,
+    query,
+} from "@anthropic-ai/claude-agent-sdk";
 
 import { CANVAS_TOOL_NAMES } from "../../src/canvas/index.ts";
 import { type AgentInput, runAgent } from "../../src/generate/agent.ts";
 
 // What the fake Claude Code does, in order, once the user message has arrived
 type Script = {
-  canvasStatus?: "connected" | "failed";
-  // initializationResult() and the message stream both fail with this, like a missing binary
-  startError?: string;
-  messages?: object[];
-  // After `messages`, wait for interrupt() or abort(), then play `afterStop`
-  pauseUntilStopped?: boolean;
-  afterStop?: object[];
-  // Thrown last, as the SDK does after every error result
-  thenThrow?: string;
+    canvasStatus?: "connected" | "failed";
+    // initializationResult() and the message stream both fail with this, like a missing binary
+    startError?: string;
+    messages?: object[];
+    // After `messages`, wait for interrupt() or abort(), then play `afterStop`
+    pauseUntilStopped?: boolean;
+    afterStop?: object[];
+    // Thrown last, as the SDK does after every error result
+    thenThrow?: string;
 };
 
 const SIX_TOOLS = [...CANVAS_TOOL_NAMES];
 
 // Stands in for the note's memory (memory/index.ts); these tests never write to it
 const FAKE_STORE: SessionStore = {
-  append: async () => {},
-  load: async () => null,
+    append: async () => {},
+    load: async () => null,
 };
 
 const originalClaudeCodePath = Bun.env.CLAUDE_CODE_PATH;
 Bun.env.CLAUDE_CODE_PATH = "/fake/claude";
 
 afterAll(() => {
-  restoreEnv("CLAUDE_CODE_PATH", originalClaudeCodePath);
+    restoreEnv("CLAUDE_CODE_PATH", originalClaudeCodePath);
 });
 
 // Assigning undefined to Bun.env stores the string "undefined", so an unset variable is deleted
 function restoreEnv(name: string, value: string | undefined): void {
-  if (value === undefined) {
-    delete Bun.env[name];
-  } else {
-    Bun.env[name] = value;
-  }
+    if (value === undefined) {
+        delete Bun.env[name];
+    } else {
+        Bun.env[name] = value;
+    }
 }
 
 test("returns_done_with_the_final_message_tools_turns_and_cache_tokens", async () => {
-  const fake = fakeClaudeCode({
-    messages: [
-      initMessage(SIX_TOOLS),
-      toolUseMessage("mcp__canvas__get_scene"),
-      toolUseMessage("mcp__canvas__add_elements"),
-      resultMessage({ result: "I added a bar chart on the right.", num_turns: 3 }),
-    ],
-  });
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            toolUseMessage("mcp__canvas__get_scene"),
+            toolUseMessage("mcp__canvas__add_elements"),
+            resultMessage({ result: "I added a bar chart on the right.", num_turns: 3 }),
+        ],
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result).toEqual({
-    outcome: "done",
-    message: "I added a bar chart on the right.",
-    toolsUsed: ["mcp__canvas__get_scene", "mcp__canvas__add_elements"],
-    turns: 3,
-    cacheReadInputTokens: 1200,
-    model: "claude-sonnet-5-5",
-  });
+    expect(result).toEqual({
+        outcome: "done",
+        message: "I added a bar chart on the right.",
+        toolsUsed: ["mcp__canvas__get_scene", "mcp__canvas__add_elements"],
+        turns: 3,
+        cacheReadInputTokens: 1200,
+        model: "claude-sonnet-5-5",
+    });
 });
 
 test("passes_only_the_canvas_tools_and_every_option_explicitly", async () => {
-  const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
+    const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
 
-  await runAgent(agentInput(), fake.runQuery);
+    await runAgent(agentInput(), fake.runQuery);
 
-  expect(fake.options()).toEqual({
-    pathToClaudeCodeExecutable: "/fake/claude",
-    cwd: process.cwd(),
-    settingSources: [],
-    settings: { autoMemoryEnabled: false, autoCompactEnabled: false, idleCompaction: false },
-    systemPrompt: "the rules",
-    model: "sonnet",
-    maxTurns: 12,
-    tools: [],
-    mcpServers: { canvas: expect.objectContaining({ type: "sdk", name: "canvas" }) },
-    mcpServersDelivery: "initialize",
-    strictMcpConfig: true,
-    allowedTools: SIX_TOOLS,
-    permissionMode: "dontAsk",
-    abortController: expect.any(AbortController),
-    persistSession: true,
-    sessionStore: agentInput().sessionStore,
-    resume: undefined,
-    env: expect.objectContaining({ PATH: Bun.env.PATH }),
-  });
+    expect(fake.options()).toEqual({
+        pathToClaudeCodeExecutable: "/fake/claude",
+        cwd: process.cwd(),
+        settingSources: [],
+        settings: { autoMemoryEnabled: false, autoCompactEnabled: false, idleCompaction: false },
+        systemPrompt: "the rules",
+        model: "sonnet",
+        maxTurns: 12,
+        tools: [],
+        mcpServers: { canvas: expect.objectContaining({ type: "sdk", name: "canvas" }) },
+        mcpServersDelivery: "initialize",
+        strictMcpConfig: true,
+        allowedTools: SIX_TOOLS,
+        permissionMode: "dontAsk",
+        abortController: expect.any(AbortController),
+        persistSession: true,
+        sessionStore: agentInput().sessionStore,
+        resume: undefined,
+        env: expect.objectContaining({ PATH: Bun.env.PATH }),
+    });
 });
 
 test("resumes_the_notes_conversation_through_the_memory_store_it_is_given", async () => {
-  const input = { ...agentInput(), resume: "s-1" };
-  const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
+    const input = { ...agentInput(), resume: "s-1" };
+    const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
 
-  await runAgent(input, fake.runQuery);
+    await runAgent(input, fake.runQuery);
 
-  expect(fake.options()?.resume).toBe("s-1");
-  expect(fake.options()?.sessionStore).toBe(input.sessionStore);
+    expect(fake.options()?.resume).toBe("s-1");
+    expect(fake.options()?.sessionStore).toBe(input.sessionStore);
 });
 
 test("keeps_the_access_token_and_stt_settings_out_of_claude_codes_environment", async () => {
-  const original = { ACCESS_TOKEN: Bun.env.ACCESS_TOKEN, STT_API_KEY: Bun.env.STT_API_KEY };
-  Bun.env.ACCESS_TOKEN = "secret-token";
-  Bun.env.STT_API_KEY = "secret-key";
-  const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
+    const original = { ACCESS_TOKEN: Bun.env.ACCESS_TOKEN, STT_API_KEY: Bun.env.STT_API_KEY };
+    Bun.env.ACCESS_TOKEN = "secret-token";
+    Bun.env.STT_API_KEY = "secret-key";
+    const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
 
-  await runAgent(agentInput(), fake.runQuery);
-  restoreEnv("ACCESS_TOKEN", original.ACCESS_TOKEN);
-  restoreEnv("STT_API_KEY", original.STT_API_KEY);
+    await runAgent(agentInput(), fake.runQuery);
+    restoreEnv("ACCESS_TOKEN", original.ACCESS_TOKEN);
+    restoreEnv("STT_API_KEY", original.STT_API_KEY);
 
-  const env = fake.options()?.env ?? {};
-  expect(env).not.toHaveProperty("ACCESS_TOKEN");
-  expect(env).not.toHaveProperty("STT_API_KEY");
-  expect(env.HOME).toBe(Bun.env.HOME);
+    const env = fake.options()?.env ?? {};
+    expect(env).not.toHaveProperty("ACCESS_TOKEN");
+    expect(env).not.toHaveProperty("STT_API_KEY");
+    expect(env.HOME).toBe(Bun.env.HOME);
 });
 
 test("reports_agent_failed_when_the_memory_rejects_an_append_even_after_the_result", async () => {
-  const fake = fakeClaudeCode({
-    messages: [
-      initMessage(SIX_TOOLS),
-      resultMessage({ result: "Done." }),
-      { type: "system", subtype: "mirror_error", error: "disk full", key: { projectKey: "p", sessionId: "s" } },
-    ],
-  });
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            resultMessage({ result: "Done." }),
+            {
+                type: "system",
+                subtype: "mirror_error",
+                error: "disk full",
+                key: { projectKey: "p", sessionId: "s" },
+            },
+        ],
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("agent_failed");
-  expect(result.message).toContain("disk full");
+    expect(result.outcome).toBe("agent_failed");
+    expect(result.message).toContain("disk full");
 });
 
 test("sends_the_content_only_after_the_canvas_is_connected_and_closes_input_after_the_result", async () => {
-  const input = agentInput();
-  const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
+    const input = agentInput();
+    const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
 
-  await runAgent(input, fake.runQuery);
+    await runAgent(input, fake.runQuery);
 
-  expect(fake.sentContent()).toEqual(input.content);
-  expect(fake.events).toEqual(["initialization", "mcp status", "sent", "input closed"]);
+    expect(fake.sentContent()).toEqual(input.content);
+    expect(fake.events).toEqual(["initialization", "mcp status", "sent", "input closed"]);
 });
 
 test("stops_with_unexpected_tools_when_init_lists_other_tools", async () => {
-  const fake = fakeClaudeCode({
-    messages: [initMessage([...SIX_TOOLS, "Bash"])],
-    pauseUntilStopped: true,
-    afterStop: [resultMessage({ subtype: "error_during_execution", is_error: true, errors: ["aborted"] })],
-    thenThrow: "Claude Code returned an error result: aborted",
-  });
+    const fake = fakeClaudeCode({
+        messages: [initMessage([...SIX_TOOLS, "Bash"])],
+        pauseUntilStopped: true,
+        afterStop: [
+            resultMessage({
+                subtype: "error_during_execution",
+                is_error: true,
+                errors: ["aborted"],
+            }),
+        ],
+        thenThrow: "Claude Code returned an error result: aborted",
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("unexpected_tools");
-  expect(result.message).toContain("Bash");
-  expect(fake.events).toContain("interrupt");
-  expect(fake.events.indexOf("interrupt")).toBeLessThan(fake.events.indexOf("abort"));
+    expect(result.outcome).toBe("unexpected_tools");
+    expect(result.message).toContain("Bash");
+    expect(fake.events).toContain("interrupt");
+    expect(fake.events.indexOf("interrupt")).toBeLessThan(fake.events.indexOf("abort"));
 });
 
 test("stops_with_unexpected_tools_when_init_lacks_canvas_tools", async () => {
-  const fake = fakeClaudeCode({
-    messages: [initMessage(SIX_TOOLS.slice(0, 5))],
-    pauseUntilStopped: true,
-    afterStop: [resultMessage({ subtype: "error_during_execution", is_error: true, errors: ["aborted"] })],
-    thenThrow: "Claude Code returned an error result: aborted",
-  });
+    const fake = fakeClaudeCode({
+        messages: [initMessage(SIX_TOOLS.slice(0, 5))],
+        pauseUntilStopped: true,
+        afterStop: [
+            resultMessage({
+                subtype: "error_during_execution",
+                is_error: true,
+                errors: ["aborted"],
+            }),
+        ],
+        thenThrow: "Claude Code returned an error result: aborted",
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("unexpected_tools");
+    expect(result.outcome).toBe("unexpected_tools");
 });
 
 test("stops_with_unexpected_tools_without_sending_when_the_canvas_does_not_connect", async () => {
-  const fake = fakeClaudeCode({ canvasStatus: "failed" });
+    const fake = fakeClaudeCode({ canvasStatus: "failed" });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("unexpected_tools");
-  expect(result.message).toBe("The canvas tools did not connect");
-  expect(fake.events).not.toContain("sent");
+    expect(result.outcome).toBe("unexpected_tools");
+    expect(result.message).toBe("The canvas tools did not connect");
+    expect(fake.events).not.toContain("sent");
 });
 
 test("reports_agent_failed_after_max_turns", async () => {
-  const fake = fakeClaudeCode({
-    messages: [
-      initMessage(SIX_TOOLS),
-      toolUseMessage("mcp__canvas__get_scene"),
-      resultMessage({ subtype: "error_max_turns", is_error: true, num_turns: 12, errors: [] }),
-    ],
-    thenThrow: "Claude Code returned an error result: max turns",
-  });
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            toolUseMessage("mcp__canvas__get_scene"),
+            resultMessage({
+                subtype: "error_max_turns",
+                is_error: true,
+                num_turns: 12,
+                errors: [],
+            }),
+        ],
+        thenThrow: "Claude Code returned an error result: max turns",
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("agent_failed");
-  expect(result.message).toBe("The agent stopped after 12 steps.");
-  expect(result.turns).toBe(12);
+    expect(result.outcome).toBe("agent_failed");
+    expect(result.message).toBe("The agent stopped after 12 steps.");
+    expect(result.turns).toBe(12);
 });
 
 test("treats_a_success_subtype_with_is_error_as_a_failure", async () => {
-  const fake = fakeClaudeCode({
-    messages: [
-      initMessage(SIX_TOOLS),
-      assistantErrorMessage("model_not_found"),
-      resultMessage({ is_error: true, result: "There's an issue with the selected model" }),
-    ],
-    thenThrow: "Claude Code returned an error result: model",
-  });
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            assistantErrorMessage("model_not_found"),
+            resultMessage({ is_error: true, result: "There's an issue with the selected model" }),
+        ],
+        thenThrow: "Claude Code returned an error result: model",
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("agent_failed");
-  expect(result.message).toBe("There's an issue with the selected model");
+    expect(result.outcome).toBe("agent_failed");
+    expect(result.message).toBe("There's an issue with the selected model");
 });
 
 test("judges_by_the_result_read_before_the_thrown_error", async () => {
-  const fake = fakeClaudeCode({
-    messages: [
-      initMessage(SIX_TOOLS),
-      resultMessage({ subtype: "error_during_execution", is_error: true, num_turns: 2, errors: ["tool crashed"] }),
-    ],
-    thenThrow: "Claude Code returned an error result: tool crashed",
-  });
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            resultMessage({
+                subtype: "error_during_execution",
+                is_error: true,
+                num_turns: 2,
+                errors: ["tool crashed"],
+            }),
+        ],
+        thenThrow: "Claude Code returned an error result: tool crashed",
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("agent_failed");
-  expect(result.message).toBe("tool crashed");
-  expect(result.turns).toBe(2);
+    expect(result.outcome).toBe("agent_failed");
+    expect(result.message).toBe("tool crashed");
+    expect(result.turns).toBe(2);
 });
 
 test("reports_usage_limit_after_a_rejected_rate_limit_event", async () => {
-  const fake = fakeClaudeCode({
-    messages: [
-      initMessage(SIX_TOOLS),
-      { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
-      resultMessage({ is_error: true, result: "Usage limit reached" }),
-    ],
-    thenThrow: "Claude Code returned an error result: limit",
-  });
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
+            resultMessage({ is_error: true, result: "Usage limit reached" }),
+        ],
+        thenThrow: "Claude Code returned an error result: limit",
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("usage_limit");
+    expect(result.outcome).toBe("usage_limit");
 });
 
 test("reports_claude_code_unavailable_when_not_logged_in", async () => {
-  const fake = fakeClaudeCode({
-    messages: [
-      initMessage(SIX_TOOLS),
-      assistantErrorMessage("authentication_failed"),
-      resultMessage({ is_error: true, result: "Not logged in" }),
-    ],
-    thenThrow: "Claude Code returned an error result: login",
-  });
-
-  const result = await runAgent(agentInput(), fake.runQuery);
-
-  expect(result.outcome).toBe("claude_code_unavailable");
-});
-
-test.each(["oauth_org_not_allowed", "account_on_hold", "verification_required", "cloud_credential_error"])(
-  "reports_claude_code_unavailable_for_the_account_problem_%s",
-  async (error) => {
     const fake = fakeClaudeCode({
-      messages: [
-        initMessage(SIX_TOOLS),
-        assistantErrorMessage(error),
-        resultMessage({ is_error: true, result: "Account problem" }),
-      ],
-      thenThrow: "Claude Code returned an error result: account",
+        messages: [
+            initMessage(SIX_TOOLS),
+            assistantErrorMessage("authentication_failed"),
+            resultMessage({ is_error: true, result: "Not logged in" }),
+        ],
+        thenThrow: "Claude Code returned an error result: login",
     });
 
     const result = await runAgent(agentInput(), fake.runQuery);
 
     expect(result.outcome).toBe("claude_code_unavailable");
-  },
-);
+});
+
+test.each([
+    "oauth_org_not_allowed",
+    "account_on_hold",
+    "verification_required",
+    "cloud_credential_error",
+])("reports_claude_code_unavailable_for_the_account_problem_%s", async (error) => {
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            assistantErrorMessage(error),
+            resultMessage({ is_error: true, result: "Account problem" }),
+        ],
+        thenThrow: "Claude Code returned an error result: account",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result.outcome).toBe("claude_code_unavailable");
+});
 
 test("a_rejected_memory_append_does_not_hide_a_usage_limit", async () => {
-  const fake = fakeClaudeCode({
-    messages: [
-      initMessage(SIX_TOOLS),
-      { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
-      resultMessage({ is_error: true, result: "Usage limit reached" }),
-      { type: "system", subtype: "mirror_error", error: "disk full", key: { projectKey: "p", sessionId: "s" } },
-    ],
-    thenThrow: "Claude Code returned an error result: limit",
-  });
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
+            resultMessage({ is_error: true, result: "Usage limit reached" }),
+            {
+                type: "system",
+                subtype: "mirror_error",
+                error: "disk full",
+                key: { projectKey: "p", sessionId: "s" },
+            },
+        ],
+        thenThrow: "Claude Code returned an error result: limit",
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("usage_limit");
+    expect(result.outcome).toBe("usage_limit");
 });
 
 test("reports_claude_code_unavailable_when_claude_code_does_not_start", async () => {
-  const fake = fakeClaudeCode({ startError: "Claude Code native binary not found at /fake/claude" });
+    const fake = fakeClaudeCode({
+        startError: "Claude Code native binary not found at /fake/claude",
+    });
 
-  const result = await runAgent(agentInput(), fake.runQuery);
+    const result = await runAgent(agentInput(), fake.runQuery);
 
-  expect(result.outcome).toBe("claude_code_unavailable");
-  expect(result.message).toContain("native binary not found");
+    expect(result.outcome).toBe("claude_code_unavailable");
+    expect(result.message).toContain("native binary not found");
 });
 
 test("reports_claude_code_unavailable_without_starting_when_the_path_is_not_set", async () => {
-  const fake = fakeClaudeCode({});
-  delete Bun.env.CLAUDE_CODE_PATH;
+    const fake = fakeClaudeCode({});
+    delete Bun.env.CLAUDE_CODE_PATH;
 
-  const result = await runAgent(agentInput(), fake.runQuery);
-  Bun.env.CLAUDE_CODE_PATH = "/fake/claude";
+    const result = await runAgent(agentInput(), fake.runQuery);
+    Bun.env.CLAUDE_CODE_PATH = "/fake/claude";
 
-  expect(result.outcome).toBe("claude_code_unavailable");
-  expect(result.message).toContain("CLAUDE_CODE_PATH");
-  expect(fake.options()).toBeUndefined();
+    expect(result.outcome).toBe("claude_code_unavailable");
+    expect(result.message).toContain("CLAUDE_CODE_PATH");
+    expect(fake.options()).toBeUndefined();
 });
 
 test("interrupts_then_aborts_when_cancelled_mid_run", async () => {
-  const fake = fakeClaudeCode({
-    messages: [initMessage(SIX_TOOLS), toolUseMessage("mcp__canvas__get_scene")],
-    pauseUntilStopped: true,
-    afterStop: [resultMessage({ subtype: "error_during_execution", is_error: true, num_turns: 1, errors: [] })],
-    thenThrow: "Claude Code returned an error result: aborted",
-  });
-  const request = new AbortController();
+    const fake = fakeClaudeCode({
+        messages: [initMessage(SIX_TOOLS), toolUseMessage("mcp__canvas__get_scene")],
+        pauseUntilStopped: true,
+        afterStop: [
+            resultMessage({
+                subtype: "error_during_execution",
+                is_error: true,
+                num_turns: 1,
+                errors: [],
+            }),
+        ],
+        thenThrow: "Claude Code returned an error result: aborted",
+    });
+    const request = new AbortController();
 
-  const running = runAgent({ ...agentInput(), signal: request.signal }, fake.runQuery);
-  await fake.paused;
-  request.abort();
-  const result = await running;
+    const running = runAgent({ ...agentInput(), signal: request.signal }, fake.runQuery);
+    await fake.paused;
+    request.abort();
+    const result = await running;
 
-  expect(result.outcome).toBe("cancelled");
-  expect(result.toolsUsed).toEqual(["mcp__canvas__get_scene"]);
-  expect(result.turns).toBe(1);
-  expect(fake.events.indexOf("interrupt")).toBeLessThan(fake.events.indexOf("abort"));
+    expect(result.outcome).toBe("cancelled");
+    expect(result.toolsUsed).toEqual(["mcp__canvas__get_scene"]);
+    expect(result.turns).toBe(1);
+    expect(fake.events.indexOf("interrupt")).toBeLessThan(fake.events.indexOf("abort"));
 });
 
 test("reports_cancelled_without_starting_when_cancelled_before_the_start", async () => {
-  const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
-  const request = new AbortController();
-  request.abort();
+    const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
+    const request = new AbortController();
+    request.abort();
 
-  const result = await runAgent({ ...agentInput(), signal: request.signal }, fake.runQuery);
+    const result = await runAgent({ ...agentInput(), signal: request.signal }, fake.runQuery);
 
-  expect(result.outcome).toBe("cancelled");
-  expect(fake.options()).toBeUndefined();
+    expect(result.outcome).toBe("cancelled");
+    expect(fake.options()).toBeUndefined();
 });
 
 function agentInput(): AgentInput {
-  return {
-    rules: "the rules",
-    content: [
-      { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } },
-      { type: "text", text: "make a bar chart" },
-    ],
-    sessionStore: FAKE_STORE,
-    resume: undefined,
-    model: "sonnet",
-    signal: new AbortController().signal,
-  };
+    return {
+        rules: "the rules",
+        content: [
+            {
+                type: "image",
+                source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" },
+            },
+            { type: "text", text: "make a bar chart" },
+        ],
+        sessionStore: FAKE_STORE,
+        resume: undefined,
+        model: "sonnet",
+        signal: new AbortController().signal,
+    };
 }
 
 function initMessage(tools: string[]): object {
-  return { type: "system", subtype: "init", model: "claude-sonnet-5-5", tools };
+    return { type: "system", subtype: "init", model: "claude-sonnet-5-5", tools };
 }
 
 function toolUseMessage(name: string): object {
-  return {
-    type: "assistant",
-    parent_tool_use_id: null,
-    message: { content: [{ type: "tool_use", id: `call-${name}`, name, input: {} }] },
-  };
+    return {
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: { content: [{ type: "tool_use", id: `call-${name}`, name, input: {} }] },
+    };
 }
 
 function assistantErrorMessage(error: string): object {
-  return {
-    type: "assistant",
-    parent_tool_use_id: null,
-    error,
-    message: { content: [{ type: "text", text: "API error" }] },
-  };
+    return {
+        type: "assistant",
+        parent_tool_use_id: null,
+        error,
+        message: { content: [{ type: "text", text: "API error" }] },
+    };
 }
 
 function resultMessage(fields: object): object {
-  return {
-    type: "result",
-    subtype: "success",
-    is_error: false,
-    num_turns: 1,
-    result: "ok",
-    usage: { cache_read_input_tokens: 1200 },
-    ...fields,
-  };
+    return {
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        num_turns: 1,
+        result: "ok",
+        usage: { cache_read_input_tokens: 1200 },
+        ...fields,
+    };
 }
 
 // Plays the SDK's side of a query: reads the prompt stream on its own like the SDK does, and
 // starts the messages only once the user message has arrived
 function fakeClaudeCode(script: Script) {
-  const events: string[] = [];
-  const paused = Promise.withResolvers<void>();
-  const stopped = Promise.withResolvers<void>();
-  let options: Options | undefined;
-  let sentMessage: SDKUserMessage | undefined;
+    const events: string[] = [];
+    const paused = Promise.withResolvers<void>();
+    const stopped = Promise.withResolvers<void>();
+    let options: Options | undefined;
+    let sentMessage: SDKUserMessage | undefined;
 
-  const runQuery = ((params: Parameters<typeof query>[0]) => {
-    options = params.options;
-    const abortSignal = params.options?.abortController?.signal;
-    abortSignal?.addEventListener("abort", () => {
-      events.push("abort");
-      stopped.resolve();
-    });
+    const runQuery = ((params: Parameters<typeof query>[0]) => {
+        options = params.options;
+        const abortSignal = params.options?.abortController?.signal;
+        abortSignal?.addEventListener("abort", () => {
+            events.push("abort");
+            stopped.resolve();
+        });
 
-    const messageArrived = Promise.withResolvers<boolean>();
-    const promptRead = (async () => {
-      for await (const message of params.prompt as AsyncIterable<SDKUserMessage>) {
-        events.push("sent");
-        sentMessage = message;
-        messageArrived.resolve(true);
-      }
-      events.push("input closed");
-      messageArrived.resolve(false);
-    })();
+        const messageArrived = Promise.withResolvers<boolean>();
+        const promptRead = (async () => {
+            for await (const message of params.prompt as AsyncIterable<SDKUserMessage>) {
+                events.push("sent");
+                sentMessage = message;
+                messageArrived.resolve(true);
+            }
+            events.push("input closed");
+            messageArrived.resolve(false);
+        })();
 
-    async function* stream() {
-      if (script.startError) {
-        throw new Error(script.startError);
-      }
+        async function* stream() {
+            if (script.startError) {
+                throw new Error(script.startError);
+            }
 
-      const hasMessage = await messageArrived.promise;
-      if (!hasMessage) {
-        return;
-      }
+            const hasMessage = await messageArrived.promise;
+            if (!hasMessage) {
+                return;
+            }
 
-      yield* script.messages ?? [];
-      if (script.pauseUntilStopped) {
-        paused.resolve();
-        await stopped.promise;
-        yield* script.afterStop ?? [];
-      }
+            yield* script.messages ?? [];
+            if (script.pauseUntilStopped) {
+                paused.resolve();
+                await stopped.promise;
+                yield* script.afterStop ?? [];
+            }
 
-      if (script.thenThrow) {
-        throw new Error(script.thenThrow);
-      }
+            if (script.thenThrow) {
+                throw new Error(script.thenThrow);
+            }
 
-      // The real stream ends only after the input closes
-      await promptRead;
-    }
-
-    return Object.assign(stream(), {
-      async initializationResult() {
-        events.push("initialization");
-        if (script.startError) {
-          throw new Error(script.startError);
+            // The real stream ends only after the input closes
+            await promptRead;
         }
-        return {};
-      },
-      async mcpServerStatus() {
-        events.push("mcp status");
-        return [{ name: "canvas", status: script.canvasStatus ?? "connected" }];
-      },
-      async interrupt() {
-        events.push("interrupt");
-        stopped.resolve();
-        return undefined;
-      },
-    }) as unknown as Query;
-  }) as typeof query;
 
-  return {
-    runQuery,
-    events,
-    paused: paused.promise,
-    options: () => options,
-    sentContent: () => sentMessage?.message.content,
-  };
+        return Object.assign(stream(), {
+            async initializationResult() {
+                events.push("initialization");
+                if (script.startError) {
+                    throw new Error(script.startError);
+                }
+                return {};
+            },
+            async mcpServerStatus() {
+                events.push("mcp status");
+                return [{ name: "canvas", status: script.canvasStatus ?? "connected" }];
+            },
+            async interrupt() {
+                events.push("interrupt");
+                stopped.resolve();
+                return undefined;
+            },
+        }) as unknown as Query;
+    }) as typeof query;
+
+    return {
+        runQuery,
+        events,
+        paused: paused.promise,
+        options: () => options,
+        sentContent: () => sentMessage?.message.content,
+    };
 }

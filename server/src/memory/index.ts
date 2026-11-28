@@ -10,11 +10,11 @@ import { writeSummary } from "./summarizer.ts";
 export type { Memory } from "./store.ts";
 
 export type OpenOptions = {
-  // The request's: a cancel ends the wait for a running compaction
-  signal: AbortSignal;
-  // Called with true when the request has to wait for a running compaction, and with false when
-  // that wait is over (also when it ends by a cancel)
-  onCompactionWait: (isWaiting: boolean) => void;
+    // The request's: a cancel ends the wait for a running compaction
+    signal: AbortSignal;
+    // Called with true when the request has to wait for a running compaction, and with false when
+    // that wait is over (also when it ends by a cancel)
+    onCompactionWait: (isWaiting: boolean) => void;
 };
 
 // The compaction that is running, if any: `checked` once it knows whether anything is due (then
@@ -23,11 +23,11 @@ export type OpenOptions = {
 // ponytail: one for the whole server, like generate's isRunning: a request on another note waits
 // for it too (seconds)
 let compaction:
-  | {
-      checked: Promise<void>;
-      done: Promise<void>;
-    }
-  | undefined;
+    | {
+          checked: Promise<void>;
+          done: Promise<void>;
+      }
+    | undefined;
 
 // Notes whose file has messages but no rounds were logged once already (see compactAfterRound)
 const loggedWithoutRounds = new Set<string>();
@@ -40,37 +40,37 @@ const loggedWithoutRounds = new Set<string>();
  * it is), or when the request is cancelled during the wait.
  */
 export async function openMemory(noteFolder: string, options: OpenOptions): Promise<Memory> {
-  const running = compaction;
-  if (running !== undefined) {
-    const cancelled = Promise.withResolvers<never>();
-    const onAbort = () => {
-      const message = "The request was cancelled while the note's memory was being organized";
-      cancelled.reject(new Error(message));
-    };
+    const running = compaction;
+    if (running !== undefined) {
+        const cancelled = Promise.withResolvers<never>();
+        const onAbort = () => {
+            const message = "The request was cancelled while the note's memory was being organized";
+            cancelled.reject(new Error(message));
+        };
 
-    options.signal.addEventListener("abort", onAbort, { once: true });
-    if (options.signal.aborted) {
-      onAbort();
+        options.signal.addEventListener("abort", onAbort, { once: true });
+        if (options.signal.aborted) {
+            onAbort();
+        }
+
+        let isWaitShown = false;
+        try {
+            await Promise.race([running.checked, cancelled.promise]);
+            const isSummarizing = compaction === running;
+            if (isSummarizing) {
+                isWaitShown = true;
+                options.onCompactionWait(true);
+                await Promise.race([running.done, cancelled.promise]);
+            }
+        } finally {
+            options.signal.removeEventListener("abort", onAbort);
+            if (isWaitShown) {
+                options.onCompactionWait(false);
+            }
+        }
     }
 
-    let isWaitShown = false;
-    try {
-      await Promise.race([running.checked, cancelled.promise]);
-      const isSummarizing = compaction === running;
-      if (isSummarizing) {
-        isWaitShown = true;
-        options.onCompactionWait(true);
-        await Promise.race([running.done, cancelled.promise]);
-      }
-    } finally {
-      options.signal.removeEventListener("abort", onAbort);
-      if (isWaitShown) {
-        options.onCompactionWait(false);
-      }
-    }
-  }
-
-  return openStore(noteFolder);
+    return openStore(noteFolder);
 }
 
 /**
@@ -81,78 +81,80 @@ export async function openMemory(noteFolder: string, options: OpenOptions): Prom
  * tests pass a fake.
  */
 export async function compactAfterRound(memory: Memory, summarize = writeSummary): Promise<void> {
-  if (memory.hasFailedWrite()) {
-    return;
-  }
-
-  // Set before the first await, so a request that comes in now already waits for it
-  const checked = Promise.withResolvers<void>();
-  const done = Promise.withResolvers<void>();
-  compaction = {
-    checked: checked.promise,
-    done: done.promise,
-  };
-
-  const startedAt = Date.now();
-  const folderName = basename(memory.noteFolder);
-  let entry = {
-    outcome: "compacted",
-    roundsBefore: 0,
-    roundsAfter: 0,
-    contextTokens: 0,
-    message: "",
-  };
-  try {
-    const file = await readMemoryFile(memory.noteFolder);
-    const split = splitRounds(file.entries);
-    const { head, rounds } = split;
-
-    // A Claude Code that marks requests differently (no promptId) would leave every message in
-    // the head: say so once per note instead of never compacting in silence
-    const hasMessages = file.entries.some((line) => line.type === "user" && line.uuid !== undefined);
-    if (rounds.length === 0 && hasMessages && !loggedWithoutRounds.has(memory.noteFolder)) {
-      loggedWithoutRounds.add(memory.noteFolder);
-      throw new Error(`The memory of ${folderName} has messages but no rounds (no promptId)`);
+    if (memory.hasFailedWrite()) {
+        return;
     }
 
-    const keep = roundsToKeep(split);
-    if (keep >= rounds.length) {
-      return;
+    // Set before the first await, so a request that comes in now already waits for it
+    const checked = Promise.withResolvers<void>();
+    const done = Promise.withResolvers<void>();
+    compaction = {
+        checked: checked.promise,
+        done: done.promise,
+    };
+
+    const startedAt = Date.now();
+    const folderName = basename(memory.noteFolder);
+    let entry = {
+        outcome: "compacted",
+        roundsBefore: 0,
+        roundsAfter: 0,
+        contextTokens: 0,
+        message: "",
+    };
+    try {
+        const file = await readMemoryFile(memory.noteFolder);
+        const split = splitRounds(file.entries);
+        const { head, rounds } = split;
+
+        // A Claude Code that marks requests differently (no promptId) would leave every message in
+        // the head: say so once per note instead of never compacting in silence
+        const hasMessages = file.entries.some(
+            (line) => line.type === "user" && line.uuid !== undefined,
+        );
+        if (rounds.length === 0 && hasMessages && !loggedWithoutRounds.has(memory.noteFolder)) {
+            loggedWithoutRounds.add(memory.noteFolder);
+            throw new Error(`The memory of ${folderName} has messages but no rounds (no promptId)`);
+        }
+
+        const keep = roundsToKeep(split);
+        if (keep >= rounds.length) {
+            return;
+        }
+
+        entry = {
+            ...entry,
+            roundsBefore: rounds.length,
+            roundsAfter: keep,
+            contextTokens: contextTokens(split),
+        };
+        checked.resolve();
+        const keptRounds = rounds.slice(-keep);
+        const summary = await summarize(head, rounds.slice(0, -keep));
+        await rewriteMemoryFile(memory.noteFolder, {
+            before: file,
+            summary,
+            keptRounds,
+            mark: rewriteMark(keptRounds),
+        });
+    } catch (error) {
+        // The log is for developers: no conversation, and the note by its folder name only
+        const reason = error instanceof Error ? error.message : String(error);
+        entry = {
+            ...entry,
+            outcome: "compaction_failed",
+            message: reason.replaceAll(memory.noteFolder, folderName),
+        };
+    } finally {
+        compaction = undefined;
+        checked.resolve();
+        done.resolve();
     }
 
-    entry = {
-      ...entry,
-      roundsBefore: rounds.length,
-      roundsAfter: keep,
-      contextTokens: contextTokens(split),
-    };
-    checked.resolve();
-    const keptRounds = rounds.slice(-keep);
-    const summary = await summarize(head, rounds.slice(0, -keep));
-    await rewriteMemoryFile(memory.noteFolder, {
-      before: file,
-      summary,
-      keptRounds,
-      mark: rewriteMark(keptRounds),
-    });
-  } catch (error) {
-    // The log is for developers: no conversation, and the note by its folder name only
-    const reason = error instanceof Error ? error.message : String(error);
-    entry = {
-      ...entry,
-      outcome: "compaction_failed",
-      message: reason.replaceAll(memory.noteFolder, folderName),
-    };
-  } finally {
-    compaction = undefined;
-    checked.resolve();
-    done.resolve();
-  }
-
-  // A lost log line must not turn into an unhandled rejection: nobody awaits this function
-  try {
-    await logCompaction({ ...entry, durationMs: Date.now() - startedAt });
-  } catch (error) {
-    console.error(`The log line for a compaction (${entry.outcome}) was not written: ${error}`);
-  }
+    // A lost log line must not turn into an unhandled rejection: nobody awaits this function
+    try {
+        await logCompaction({ ...entry, durationMs: Date.now() - startedAt });
+    } catch (error) {
+        console.error(`The log line for a compaction (${entry.outcome}) was not written: ${error}`);
+    }
 }

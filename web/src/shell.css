@@ -6,23 +6,23 @@
    no room from the content, like Figma's inside strokes. Weights: Figma's Medium 510 and Semibold 590
    are SF Pro's own axis values; in CSS those faces are 500 and 600 (510 would round up to Semibold). */
 :root {
-  --color-bg-subtle: #f4f4f6;
-  --color-bg-active: #ececf0;
-  --color-bg-selected: #e9f0ff;
-  --color-border-subtle: #f0f0f3;
-  --color-text-secondary: #6e6e78;
-  --color-text-tertiary: #a0a0aa;
-  --color-status-ok: #30a46c;
-  --sidebar-width: 220px;
-  /* Motion (not in Figma): small reveals, every exit and the press release; floating surfaces
+    --color-bg-subtle: #f4f4f6;
+    --color-bg-active: #ececf0;
+    --color-bg-selected: #e9f0ff;
+    --color-border-subtle: #f0f0f3;
+    --color-text-secondary: #6e6e78;
+    --color-text-tertiary: #a0a0aa;
+    --color-status-ok: #30a46c;
+    --sidebar-width: 220px;
+    /* Motion (not in Figma): small reveals, every exit and the press release; floating surfaces
      (input, pill, toast, the placeholder's dissolve); a panel opened for the first time. One strong
      ease-out stands in for a spring with no bounce over these small distances. */
-  --dur-fast: 120ms;
-  --dur-base: 180ms;
-  --dur-panel: 220ms;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-ambient: ease-in-out;
+    --dur-fast: 120ms;
+    --dur-base: 180ms;
+    --dur-panel: 220ms;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-ambient: ease-in-out;
 }
 
 /* Every enter and exit animates only opacity, transform and filter, from @keyframes on mount.
@@ -30,387 +30,387 @@
    (an animation beats normal declarations, not important ones). Spinners keep turning (they are
    children of these, not these), and buttons keep their press background. */
 @keyframes invic-fade-in {
-  from {
-    opacity: 0;
-  }
+    from {
+        opacity: 0;
+    }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ai-input,
-  .ai-pill,
-  .ai-toast,
-  .ai-placeholder,
-  .panel,
-  .ai-floating-button:active,
-  .ai-send:active,
-  .home .home-card:active,
-  .panel .button:active {
-    transform: none !important;
-  }
-  .ai-toast,
-  .ai-placeholder {
-    filter: none !important;
-  }
-  .ai-placeholder::after {
-    display: none;
-  }
+    .ai-input,
+    .ai-pill,
+    .ai-toast,
+    .ai-placeholder,
+    .panel,
+    .ai-floating-button:active,
+    .ai-send:active,
+    .home .home-card:active,
+    .panel .button:active {
+        transform: none !important;
+    }
+    .ai-toast,
+    .ai-placeholder {
+        filter: none !important;
+    }
+    .ai-placeholder::after {
+        display: none;
+    }
 }
 
 .shell {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-bg-window);
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-bg-window);
 }
 /* Only the shell's own parts: Excalidraw, inside .shell, keeps its own look. */
 .titlebar,
 .statusbar,
 .shell-sidebar,
 .home {
-  color-scheme: light;
-  color: var(--color-text-primary);
-  font-family: var(--font-ui);
+    color-scheme: light;
+    color: var(--color-text-primary);
+    font-family: var(--font-ui);
 }
 .titlebar button,
 .statusbar button,
 .shell-sidebar button,
 .home button {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: default;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: default;
 }
 
 /* Above the canvas's floating islands, which can reach past the canvas's edges. */
 .titlebar,
 .statusbar,
 .shell-sidebar {
-  position: relative;
-  z-index: 5;
-  background: var(--color-bg-window);
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: default;
+    position: relative;
+    z-index: 5;
+    background: var(--color-bg-window);
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: default;
 }
 
 /* App / Title bar: 40 px. The shell puts the traffic lights at x 14 and sets where they end
    (--mac-traffic-lights-end, see mac.css); the sidebar toggle comes 14 after them. */
 .titlebar {
-  flex: none;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  box-shadow: inset 0 -1px 0 var(--color-border-subtle);
+    flex: none;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    box-shadow: inset 0 -1px 0 var(--color-border-subtle);
 }
 .titlebar-left,
 .titlebar-right {
-  width: 240px;
-  height: 100%;
-  flex: none;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
+    width: 240px;
+    height: 100%;
+    flex: none;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
 }
 .titlebar-left {
-  padding-left: calc(var(--mac-traffic-lights-end) + 14px);
+    padding-left: calc(var(--mac-traffic-lights-end) + 14px);
 }
 :root.mac-fullscreen .titlebar-left {
-  padding-left: 14px;
+    padding-left: 14px;
 }
 .titlebar-right {
-  justify-content: flex-end;
-  padding-right: 10px;
+    justify-content: flex-end;
+    padding-right: 10px;
 }
 .titlebar-title-group {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 18px;
-  white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
 }
 .titlebar-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
 }
 .titlebar-edited {
-  flex: none;
-  color: var(--color-text-tertiary);
+    flex: none;
+    color: var(--color-text-tertiary);
 }
 .titlebar .titlebar-button {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
+    width: 28px;
+    height: 28px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary);
 }
 .titlebar .titlebar-button.active {
-  background: var(--color-bg-active);
-  color: var(--color-text-primary);
+    background: var(--color-bg-active);
+    color: var(--color-text-primary);
 }
 
 /* App / Status bar: 26 px. */
 .statusbar {
-  flex: none;
-  height: 26px;
-  box-sizing: border-box;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 0 12px;
-  box-shadow: inset 0 1px 0 var(--color-border-subtle);
-  font-size: 11px;
-  line-height: 14px;
+    flex: none;
+    height: 26px;
+    box-sizing: border-box;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 0 12px;
+    box-shadow: inset 0 1px 0 var(--color-border-subtle);
+    font-size: 11px;
+    line-height: 14px;
 }
 .statusbar-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-tertiary);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-tertiary);
 }
 .statusbar .statusbar-claude-code {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  color: var(--color-text-secondary);
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    color: var(--color-text-secondary);
 }
 .statusbar-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--color-status-ok);
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--color-status-ok);
 }
 .statusbar-spinner {
-  animation: ai-spin 1s steps(8) infinite;
+    animation: ai-spin 1s steps(8) infinite;
 }
 
 /* The canvas, with the sidebar beside it. Home covers both while no note is open; underneath, the
    canvas keeps the size it will have beside the note (the shell loads the drawing, which is fitted
    to the view, before it names the note), so with the sidebar remembered open there is room for it. */
 .shell-main {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
 }
 .shell-sidebar-room {
-  width: var(--sidebar-width);
-  flex: none;
+    width: var(--sidebar-width);
+    flex: none;
 }
 .shell-content {
-  flex: 1;
-  min-width: 0;
-  position: relative;
+    flex: 1;
+    min-width: 0;
+    position: relative;
 }
 .shell-canvas {
-  position: absolute;
-  inset: 0;
-  isolation: isolate;
-  /* Where the canvas starts, for the AI's bottom-centre islands (ai.css). */
-  --canvas-left: 0px;
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    /* Where the canvas starts, for the AI's bottom-centre islands (ai.css). */
+    --canvas-left: 0px;
 }
 .with-sidebar .shell-canvas {
-  --canvas-left: var(--sidebar-width);
+    --canvas-left: var(--sidebar-width);
 }
 /* Launched into a note with the dark theme: until Excalidraw is ready the canvas frame is its
    dark canvas (displayedBackground in bridge.ts of its default white), not the window's white.
    index.html sets the attribute, App.tsx takes it away. */
 :root[data-startup-canvas="dark"] .shell-canvas {
-  background: #121212;
+    background: #121212;
 }
 /* Excalidraw's "Loading scene…" while it starts: the startup shell already shows the screen. */
 .shell-canvas .LoadingMessage {
-  display: none;
+    display: none;
 }
 
 /* App / Sidebar: 220 wide, the note rows (Sidebar / Note row), then "Open Other…". */
 .shell-sidebar {
-  width: var(--sidebar-width);
-  flex: none;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px;
-  overflow-y: auto;
-  box-shadow: inset -1px 0 0 var(--color-border-subtle);
+    width: var(--sidebar-width);
+    flex: none;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px;
+    overflow-y: auto;
+    box-shadow: inset -1px 0 0 var(--color-border-subtle);
 }
 .shell-sidebar-label {
-  height: 24px;
-  flex: none;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  padding: 0 0 4px 8px;
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 500;
+    height: 24px;
+    flex: none;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0 0 4px 8px;
+    color: var(--color-text-tertiary);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
 }
 .shell-sidebar .shell-sidebar-row,
 .shell-sidebar .shell-sidebar-open-other {
-  height: 28px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  line-height: 18px;
-  white-space: nowrap;
+    height: 28px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
 }
 .shell-sidebar .shell-sidebar-row {
-  justify-content: space-between;
-  gap: 8px;
+    justify-content: space-between;
+    gap: 8px;
 }
 .shell-sidebar .shell-sidebar-row.selected {
-  background: var(--color-bg-selected);
+    background: var(--color-bg-selected);
 }
 .shell-sidebar-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .selected .shell-sidebar-name {
-  font-weight: 500;
+    font-weight: 500;
 }
 .shell-sidebar-date {
-  flex: none;
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 14px;
+    flex: none;
+    color: var(--color-text-tertiary);
+    font-size: 11px;
+    line-height: 14px;
 }
 .shell-sidebar .shell-sidebar-open-other {
-  gap: 8px;
-  color: var(--color-text-secondary);
+    gap: 8px;
+    color: var(--color-text-secondary);
 }
 
 /* Home: a 400 px column, 300 from the window's top (260 under the title bar) as in Home 1–2,
    not centred vertically; it scrolls when the window is too short for it. */
 .home {
-  position: absolute;
-  inset: 0;
-  /* above the sidebar's room and the canvas's islands */
-  z-index: 6;
-  /* it takes the keyboard when a note closes (App.tsx); its buttons show their own focus */
-  outline: none;
-  overflow-y: auto;
-  background: var(--color-bg-window);
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: default;
+    position: absolute;
+    inset: 0;
+    /* above the sidebar's room and the canvas's islands */
+    z-index: 6;
+    /* it takes the keyboard when a note closes (App.tsx); its buttons show their own focus */
+    outline: none;
+    overflow-y: auto;
+    background: var(--color-bg-window);
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: default;
 }
 .home-column {
-  width: 400px;
-  margin: 0 auto;
-  padding: 260px 0 40px;
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
+    width: 400px;
+    margin: 0 auto;
+    padding: 260px 0 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
 }
 .home-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 20px;
-  line-height: 26px;
-  font-weight: 600;
-  letter-spacing: -0.3px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 20px;
+    line-height: 26px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
 }
 .home-actions {
-  display: flex;
-  gap: 12px;
+    display: flex;
+    gap: 12px;
 }
 .home .home-card {
-  width: 194px;
-  height: 76px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 14px 14px 12px;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
+    width: 194px;
+    height: 76px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 14px 14px 12px;
+    border-radius: var(--radius-md);
+    background: var(--color-bg-subtle);
 }
 .home-card-label {
-  align-self: stretch;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 500;
-  letter-spacing: -0.1px;
+    align-self: stretch;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: -0.1px;
 }
 .home-card-shortcut {
-  color: var(--color-text-tertiary);
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 400;
-  letter-spacing: 0;
+    color: var(--color-text-tertiary);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 400;
+    letter-spacing: 0;
 }
 .home-recent {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 }
 .home-recent-header {
-  display: flex;
-  justify-content: space-between;
-  padding-bottom: 4px;
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-  line-height: 16px;
+    display: flex;
+    justify-content: space-between;
+    padding-bottom: 4px;
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+    line-height: 16px;
 }
 .home .home-view-all {
-  color: var(--color-text-tertiary);
+    color: var(--color-text-tertiary);
 }
 .home-recent-empty {
-  height: 28px;
-  display: flex;
-  align-items: center;
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-  line-height: 16px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+    line-height: 16px;
 }
 .home .home-recent-row {
-  height: 28px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  white-space: nowrap;
+    height: 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    white-space: nowrap;
 }
 .home-recent-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 13px;
-  line-height: 18px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    line-height: 18px;
 }
 .home-recent-path {
-  flex: none;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-  line-height: 16px;
+    flex: none;
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+    line-height: 16px;
 }
 
 /* Press feedback (not in Figma): the background changes on mouse-down at once (no transition on
@@ -420,29 +420,29 @@
    fade their pressed (.active) and selected looks, which change on note switch and toggles. */
 .shell-sidebar .shell-sidebar-open-other,
 .home .home-recent-row {
-  transition: background-color var(--dur-fast) var(--ease-out);
+    transition: background-color var(--dur-fast) var(--ease-out);
 }
 .titlebar .titlebar-button:active,
 .shell-sidebar .shell-sidebar-row:active,
 .shell-sidebar .shell-sidebar-open-other:active,
 .home .home-recent-row:active,
 .home .home-recent-row.pending {
-  background: var(--color-bg-active);
-  transition: none;
+    background: var(--color-bg-active);
+    transition: none;
 }
 /* The row's background reaches 8 px past its text, which stays where the design has it. */
 .home .home-recent-row {
-  margin: 0 -8px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
+    margin: 0 -8px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
 }
 .home .home-card {
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+    transition:
+        background-color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
 }
 .home .home-card:active {
-  background: var(--color-bg-active);
-  transform: scale(0.97);
-  transition: none;
+    background: var(--color-bg-active);
+    transform: scale(0.97);
+    transition: none;
 }

@@ -3,35 +3,35 @@
    (docs/figma/README.md). Colours Figma has as variables are tokens here; the others are
    written as Figma has them. */
 :root {
-  --color-bg-window: #ffffff;
-  --color-text-primary: #1b1b1f;
-  --color-accent: #3c69fd;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --shadow-float: 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.08);
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  /* Where the canvas's bottom controls (zoom, undo, help) end: 16 above the 26 px status bar
+    --color-bg-window: #ffffff;
+    --color-text-primary: #1b1b1f;
+    --color-accent: #3c69fd;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --shadow-float: 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.08);
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    /* Where the canvas's bottom controls (zoom, undo, help) end: 16 above the 26 px status bar
      (shell.css). The pill and toast line up with them. */
-  --canvas-bottom-inset: 42px;
+    --canvas-bottom-inset: 42px;
 }
 
 /* AI Button: the last tool in the toolbar, after a divider like Excalidraw's own. */
 .excalidraw .ai-button {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-accent);
-  background: transparent;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-accent);
+    background: transparent;
 }
 .excalidraw .ai-button:hover {
-  background: #ecf2ff;
+    background: #ecf2ff;
 }
 
 /* Press feedback (not in Figma, see shell.css): the background at once on mouse-down, back over
@@ -40,47 +40,47 @@
 .ai-icon-button,
 .ai-pill-cancel,
 .ai-toast-action {
-  transition: background-color var(--dur-fast) var(--ease-out);
+    transition: background-color var(--dur-fast) var(--ease-out);
 }
 .ai-floating-button,
 .ai-send,
 .ai-stop {
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    filter var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+    transition:
+        background-color var(--dur-fast) var(--ease-out),
+        filter var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
 }
 .excalidraw .ai-button:active,
 .ai-icon-button:not(.ai-send, .ai-stop):active,
 .ai-pill-cancel:active,
 .ai-toast-action:active,
 .ai-floating-button:active {
-  background: var(--color-bg-active);
-  transition: none;
+    background: var(--color-bg-active);
+    transition: none;
 }
 .ai-send:active,
 .ai-stop:active {
-  filter: brightness(0.92);
-  transition: none;
+    filter: brightness(0.92);
+    transition: none;
 }
 .ai-floating-button:active,
 .ai-send:active {
-  transform: scale(0.97);
+    transform: scale(0.97);
 }
 
 /* Enters, on mount only (exits: [data-leaving] copies, ai.tsx useExitCopy). One animation name per
    element: the direction is a custom property, so a class that changes later (the input centred,
    the toast moving) never restarts it. */
 @keyframes ai-rise {
-  from {
-    opacity: 0;
-    transform: translateY(var(--enter-y));
-  }
+    from {
+        opacity: 0;
+        transform: translateY(var(--enter-y));
+    }
 }
 @keyframes ai-fade-out {
-  to {
-    opacity: 0;
-  }
+    to {
+        opacity: 0;
+    }
 }
 
 /* Floating islands: white, rounded, Shadow/Float, no border. Above the canvas but under
@@ -89,169 +89,169 @@
 .ai-input,
 .ai-pill,
 .ai-toast {
-  position: fixed;
-  z-index: 3;
-  box-sizing: border-box;
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-window);
-  box-shadow: var(--shadow-float);
-  font-family: var(--font-ui);
-  font-variation-settings: "wdth" 100;
+    position: fixed;
+    z-index: 3;
+    box-sizing: border-box;
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-window);
+    box-shadow: var(--shadow-float);
+    font-family: var(--font-ui);
+    font-variation-settings: "wdth" 100;
 }
 
 /* AI Floating Button: next to the selection's top-right corner. */
 .ai-floating-button {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-accent);
-  /* Opacity only: it follows the selection, and moves with it after each drag. */
-  animation: invic-fade-in var(--dur-fast) var(--ease-out);
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-accent);
+    /* Opacity only: it follows the selection, and moves with it after each drag. */
+    animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 
 /* AI Input. It opens out of the selection (from 4 px higher), or rises from the bottom edge when
    centred; it closes at once (Escape, the AI button, Send: the key acted on it). */
 .ai-input {
-  width: 460px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 10px;
-  --enter-y: -4px;
-  animation: ai-rise var(--dur-base) var(--ease-out);
+    width: 460px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 10px;
+    --enter-y: -4px;
+    animation: ai-rise var(--dur-base) var(--ease-out);
 }
 .ai-input.centred {
-  left: var(--canvas-left, 0px);
-  right: 0;
-  bottom: calc(var(--canvas-bottom-inset) - 4px);
-  margin: 0 auto;
-  --enter-y: 4px;
+    left: var(--canvas-left, 0px);
+    right: 0;
+    bottom: calc(var(--canvas-bottom-inset) - 4px);
+    margin: 0 auto;
+    --enter-y: 4px;
 }
 .ai-chip {
-  height: 24px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  background: #d6e3ff;
-  color: #001352;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 510;
-  white-space: nowrap;
+    height: 24px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    background: #d6e3ff;
+    color: #001352;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 510;
+    white-space: nowrap;
 }
 .ai-input input {
-  flex: 1;
-  min-width: 1px;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: #1d1d1f;
-  caret-color: var(--color-accent);
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 400;
+    flex: 1;
+    min-width: 1px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: #1d1d1f;
+    caret-color: var(--color-accent);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
 }
 .ai-input input::placeholder {
-  color: #8e8e93;
+    color: #8e8e93;
 }
 .ai-icon-button {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-primary);
-  background: transparent;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-primary);
+    background: transparent;
 }
 .ai-send {
-  color: #ffffff;
-  background: var(--color-accent);
+    color: #ffffff;
+    background: var(--color-accent);
 }
 /* No pointer events: a click on a disabled button would otherwise take the focus off the field. */
 .ai-icon-button:disabled {
-  opacity: 0.35;
-  pointer-events: none;
+    opacity: 0.35;
+    pointer-events: none;
 }
 /* The microphone while the recording starts (until voice_started): still pressed, not dimmed,
    which would look broken. It stays disabled, so it cannot start a second one. */
 .ai-icon-button.starting:disabled {
-  opacity: 1;
-  background: var(--color-bg-active);
+    opacity: 1;
+    background: var(--color-bg-active);
 }
 
 /* Voice input. Recording: Figma Canvas 5. */
 .ai-recording-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: #ff3b30;
-  animation: invic-fade-in var(--dur-fast) var(--ease-out);
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 50%;
+    background: #ff3b30;
+    animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 .ai-waveform {
-  flex: 1;
-  min-width: 1px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  overflow: hidden;
+    flex: 1;
+    min-width: 1px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    overflow: hidden;
 }
 .ai-waveform > span {
-  width: 2px;
-  flex: none;
-  border-radius: 1px;
-  background: var(--color-accent);
+    width: 2px;
+    flex: none;
+    border-radius: 1px;
+    background: var(--color-accent);
 }
 .ai-waveform > span.idle {
-  height: 3px;
-  background: rgba(60, 105, 253, 0.3);
+    height: 3px;
+    background: rgba(60, 105, 253, 0.3);
 }
 /* Same-width digits: otherwise the waveform loses or gains a bar as the seconds tick. */
 .ai-timer {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-  color: #1d1d1f;
-  font-size: 13px;
-  line-height: 18px;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    color: #1d1d1f;
+    font-size: 13px;
+    line-height: 18px;
 }
 .ai-stop {
-  background: #ff3b30;
+    background: #ff3b30;
 }
 .ai-input.by-pointer .ai-stop:focus-visible {
-  outline: none;
+    outline: none;
 }
 .ai-stop-square {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background: #ffffff;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: #ffffff;
 }
 /* The dictated text, announced through the live region. */
 .ai-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 /* Transcribing (agent-drawn V1): the field shows the wait in the placeholder's colour, no caret. */
 .ai-input.transcribing input {
-  caret-color: transparent;
+    caret-color: transparent;
 }
 
 /* AI Working Pill and AI Toast: centred at the bottom of the canvas (--canvas-left: beside the
@@ -260,234 +260,234 @@
    ponytail: the width cap assumes those buttons end 231 px from the canvas's left edge (Excalidraw's layout). */
 .ai-pill,
 .ai-toast {
-  left: var(--canvas-left, 0px);
-  right: 0;
-  bottom: var(--canvas-bottom-inset);
-  width: fit-content;
-  max-width: calc(100vw - var(--canvas-left, 0px) - 2 * 248px);
-  margin: 0 auto;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 4px 0 12px;
+    left: var(--canvas-left, 0px);
+    right: 0;
+    bottom: var(--canvas-bottom-inset);
+    width: fit-content;
+    max-width: calc(100vw - var(--canvas-left, 0px) - 2 * 248px);
+    margin: 0 auto;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px 0 12px;
 }
 .ai-toast.no-action {
-  padding-right: 12px;
+    padding-right: 12px;
 }
 /* The pill rises in after Send (the input goes at once). The toast takes the pill's place, which
    goes at once (two shadows must not overlap): it settles in, the blur hiding the change of width.
    Beside the open input it comes out of the input instead, just after it. Filled backwards only
    (hidden through the delay): a transform or filter kept after the end leaves WebKit's text blurry. */
 .ai-pill {
-  --enter-y: 4px;
-  animation: ai-rise var(--dur-base) var(--ease-out);
+    --enter-y: 4px;
+    animation: ai-rise var(--dur-base) var(--ease-out);
 }
 .ai-toast {
-  --enter-y: 0px;
-  --enter-scale: 0.96;
-  --enter-blur: 2px;
-  --exit-y: 4px;
-  transform-origin: bottom center;
-  animation: ai-toast-in var(--dur-base) var(--ease-out) backwards;
+    --enter-y: 0px;
+    --enter-scale: 0.96;
+    --enter-blur: 2px;
+    --exit-y: 4px;
+    transform-origin: bottom center;
+    animation: ai-toast-in var(--dur-base) var(--ease-out) backwards;
 }
 .ai-toast.above-input,
 .ai-toast.below-input {
-  --enter-y: 4px;
-  --enter-scale: 1;
-  --enter-blur: 0px;
-  animation-delay: 40ms;
+    --enter-y: 4px;
+    --enter-scale: 1;
+    --enter-blur: 0px;
+    animation-delay: 40ms;
 }
 .ai-toast.below-input {
-  --enter-y: -4px;
-  --exit-y: -4px;
+    --enter-y: -4px;
+    --exit-y: -4px;
 }
 /* The copy left behind when a toast goes (Undo, Try Again, Open Setup, the input opened): back
    the way it came. */
 .ai-toast[data-leaving] {
-  animation: ai-toast-out var(--dur-fast) var(--ease-out) forwards;
+    animation: ai-toast-out var(--dur-fast) var(--ease-out) forwards;
 }
 @keyframes ai-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--enter-y)) scale(var(--enter-scale));
-    filter: blur(var(--enter-blur));
-  }
+    from {
+        opacity: 0;
+        transform: translateY(var(--enter-y)) scale(var(--enter-scale));
+        filter: blur(var(--enter-blur));
+    }
 }
 @keyframes ai-toast-out {
-  to {
-    opacity: 0;
-    transform: translateY(var(--exit-y));
-  }
+    to {
+        opacity: 0;
+        transform: translateY(var(--exit-y));
+    }
 }
 /* Never in the way: the toast's copy, the placeholder's and the locked veil's. */
 [data-leaving] {
-  pointer-events: none;
+    pointer-events: none;
 }
 .ai-pill svg,
 .ai-toast svg {
-  flex: none;
+    flex: none;
 }
 .ai-spinner {
-  color: var(--color-accent);
-  animation: ai-spin 1s steps(8) infinite;
+    color: var(--color-accent);
+    animation: ai-spin 1s steps(8) infinite;
 }
 @keyframes ai-spin {
-  to {
-    transform: rotate(360deg);
-  }
+    to {
+        transform: rotate(360deg);
+    }
 }
 .ai-toast > svg:first-child {
-  color: var(--color-accent);
+    color: var(--color-accent);
 }
 .ai-pill-label {
-  color: #3a3a3c;
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
+    color: #3a3a3c;
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
 }
 .ai-divider {
-  width: 1px;
-  height: 16px;
-  flex: none;
-  background: rgba(0, 0, 0, 0.1);
+    width: 1px;
+    height: 16px;
+    flex: none;
+    background: rgba(0, 0, 0, 0.1);
 }
 .ai-pill-cancel,
 .ai-toast-action {
-  height: 28px;
-  flex: none;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  font-family: inherit;
-  font-weight: 510;
-  white-space: nowrap;
+    height: 28px;
+    flex: none;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-weight: 510;
+    white-space: nowrap;
 }
 .ai-pill-cancel {
-  color: var(--color-text-primary);
-  background: rgba(0, 0, 0, 0.05);
-  font-size: 12px;
-  line-height: 16px;
+    color: var(--color-text-primary);
+    background: rgba(0, 0, 0, 0.05);
+    font-size: 12px;
+    line-height: 16px;
 }
 .ai-toast-action {
-  color: var(--color-accent);
-  background: transparent;
-  font-size: 13px;
-  line-height: 18px;
+    color: var(--color-accent);
+    background: transparent;
+    font-size: 13px;
+    line-height: 18px;
 }
 .ai-toast-message {
-  min-width: 0;
-  padding: 9px 0;
-  color: #1d1d1f;
-  font-size: 13px;
-  line-height: 18px;
+    min-width: 0;
+    padding: 9px 0;
+    color: #1d1d1f;
+    font-size: 13px;
+    line-height: 18px;
 }
 
 /* AI Loading Placeholder: where the result is expected (under the handed-over elements). */
 .ai-placeholder {
-  position: fixed;
-  z-index: 3;
-  width: 362px;
-  height: 180px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  /* 14 + the 1.5 px outline, which Figma's layout counts */
-  padding: 15.5px;
-  border-radius: var(--radius-lg);
-  /* 1.5 px dashed #3c69fd at 70%. CSS `dashed` draws much shorter dashes than Figma's
+    position: fixed;
+    z-index: 3;
+    width: 362px;
+    height: 180px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    /* 14 + the 1.5 px outline, which Figma's layout counts */
+    padding: 15.5px;
+    border-radius: var(--radius-lg);
+    /* 1.5 px dashed #3c69fd at 70%. CSS `dashed` draws much shorter dashes than Figma's
      (6 on, 5 off, measured from the Figma PNG), so the outline is an SVG sized to the box. */
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='362' height='180'%3E%3Crect x='0.75' y='0.75' width='360.5' height='178.5' rx='9.25' fill='none' stroke='%233c69fd' stroke-opacity='0.7' stroke-width='1.5' stroke-dasharray='6 5'/%3E%3C/svg%3E"),
-    rgba(60, 105, 253, 0.05);
-  pointer-events: none;
-  overflow: hidden;
-  animation: invic-fade-in var(--dur-fast) var(--ease-out);
+    background:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='362' height='180'%3E%3Crect x='0.75' y='0.75' width='360.5' height='178.5' rx='9.25' fill='none' stroke='%233c69fd' stroke-opacity='0.7' stroke-width='1.5' stroke-dasharray='6 5'/%3E%3C/svg%3E"),
+        rgba(60, 105, 253, 0.05);
+    pointer-events: none;
+    overflow: hidden;
+    animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 .ai-placeholder > svg {
-  flex: none;
+    flex: none;
 }
 /* The one sign of work besides the pill's spinner: a soft band runs down the placeholder
    (docs/figma/README.md: the shimmer runs top to bottom; the values are ours). */
 .ai-placeholder::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 50%;
-  background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.55), transparent);
-  transform: translateY(-100%);
-  animation: ai-shimmer 1.6s var(--ease-ambient) 300ms infinite;
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 50%;
+    background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.55), transparent);
+    transform: translateY(-100%);
+    animation: ai-shimmer 1.6s var(--ease-ambient) 300ms infinite;
 }
 @keyframes ai-shimmer {
-  to {
-    transform: translateY(300%);
-  }
+    to {
+        transform: translateY(300%);
+    }
 }
 /* The request is over: the dashed box dissolves off the result Excalidraw has already drawn. */
 .ai-placeholder[data-leaving] {
-  animation: ai-dissolve var(--dur-base) var(--ease-out) forwards;
+    animation: ai-dissolve var(--dur-base) var(--ease-out) forwards;
 }
 @keyframes ai-dissolve {
-  to {
-    opacity: 0;
-    filter: blur(2px);
-  }
+    to {
+        opacity: 0;
+        filter: blur(2px);
+    }
 }
 .ai-placeholder-row {
-  height: 22px;
-  flex: none;
-  border-radius: 5px;
-  background: rgba(60, 105, 253, 0.16);
+    height: 22px;
+    flex: none;
+    border-radius: 5px;
+    background: rgba(60, 105, 253, 0.16);
 }
 .ai-placeholder-row:nth-of-type(2) {
-  background: rgba(60, 105, 253, 0.1);
+    background: rgba(60, 105, 253, 0.1);
 }
 .ai-placeholder-row:nth-of-type(3) {
-  background: rgba(60, 105, 253, 0.07);
+    background: rgba(60, 105, 253, 0.07);
 }
 .ai-placeholder-row:nth-of-type(4) {
-  background: rgba(60, 105, 253, 0.05);
+    background: rgba(60, 105, 253, 0.05);
 }
 
 /* Canvas / Locked selection: the elements handed to the AI while it works. Excalidraw's own
    `locked` flag keeps the user off them (lock.ts); this only draws the look, 4 px outside the
    elements like Excalidraw's selection outline. */
 .ai-locked {
-  position: fixed;
-  z-index: 3;
-  /* "Dimmed" has no value in the design (docs/figma/README.md): the 35% white veil under the
+    position: fixed;
+    z-index: 3;
+    /* "Dimmed" has no value in the design (docs/figma/README.md): the 35% white veil under the
      Figma tint is our choice, not the design's. Light theme only, like the rest of the page. */
-  background:
-    linear-gradient(rgba(60, 105, 253, 0.04), rgba(60, 105, 253, 0.04)),
-    rgba(255, 255, 255, 0.35);
-  pointer-events: none;
-  animation: invic-fade-in var(--dur-fast) var(--ease-out);
+    background:
+        linear-gradient(rgba(60, 105, 253, 0.04), rgba(60, 105, 253, 0.04)),
+        rgba(255, 255, 255, 0.35);
+    pointer-events: none;
+    animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 /* The veil lifts off the elements, with the placeholder. */
 .ai-locked[data-leaving] {
-  animation: ai-fade-out var(--dur-base) var(--ease-out) forwards;
+    animation: ai-fade-out var(--dur-base) var(--ease-out) forwards;
 }
 .ai-locked > svg {
-  position: absolute;
-  inset: 0;
+    position: absolute;
+    inset: 0;
 }
 .ai-locked rect {
-  fill: none;
-  stroke: rgba(60, 105, 253, 0.6);
-  stroke-dasharray: 4 4;
+    fill: none;
+    stroke: rgba(60, 105, 253, 0.6);
+    stroke-dasharray: 4 4;
 }
 .ai-lock-badge {
-  position: absolute;
-  top: -11px;
-  right: -11px;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 11px;
-  background: var(--color-accent);
+    position: absolute;
+    top: -11px;
+    right: -11px;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 11px;
+    background: var(--color-accent);
 }

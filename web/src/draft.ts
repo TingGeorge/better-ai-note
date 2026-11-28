@@ -10,14 +10,14 @@ type Api = ExcalidrawImperativeAPI;
 type El = any;
 
 export type Draft = {
-  /** The scene the tools work on, deleted elements included (like getSceneElementsIncludingDeleted). */
-  elements: El[];
-  /** Images the tools added (mermaid); they go to the canvas with the elements. */
-  files: Record<string, BinaryFileData>;
-  /** The canvas when the request started: element object and versionNonce by id. */
-  base: Map<string, { element: El; versionNonce: number }>;
-  /** Another drawing replaced the canvas after the request ended: never apply it. */
-  discarded: boolean;
+    /** The scene the tools work on, deleted elements included (like getSceneElementsIncludingDeleted). */
+    elements: El[];
+    /** Images the tools added (mermaid); they go to the canvas with the elements. */
+    files: Record<string, BinaryFileData>;
+    /** The canvas when the request started: element object and versionNonce by id. */
+    base: Map<string, { element: El; versionNonce: number }>;
+    /** Another drawing replaced the canvas after the request ended: never apply it. */
+    discarded: boolean;
 };
 
 /** Bookkeeping fields that change without the element looking any different. */
@@ -30,9 +30,9 @@ let current: Draft | null = null;
 let waiting: Draft | null = null;
 
 export function openDraft(api: Api) {
-  const elements = [...api.getSceneElementsIncludingDeleted()];
-  const base = new Map(elements.map((e) => [e.id, { element: e, versionNonce: e.versionNonce }]));
-  current = { elements, files: {}, base, discarded: false };
+    const elements = [...api.getSceneElementsIncludingDeleted()];
+    const base = new Map(elements.map((e) => [e.id, { element: e, versionNonce: e.versionNonce }]));
+    current = { elements, files: {}, base, discarded: false };
 }
 
 /**
@@ -40,27 +40,29 @@ export function openDraft(api: Api) {
  * tool that finishes after the request ended writes into a draft nobody applies.
  */
 export function requireDraft(): Draft {
-  if (!current) {
-    throw new Error("No AI request is running: the canvas tools only work while the AI answers a request.");
-  }
-  return current;
+    if (!current) {
+        throw new Error(
+            "No AI request is running: the canvas tools only work while the AI answers a request.",
+        );
+    }
+    return current;
 }
 
 /** Ends the request's draft and returns it (null if none was open). */
 export function closeDraft(): Draft | null {
-  const draft = current;
-  current = null;
-  waiting = draft;
-  return draft;
+    const draft = current;
+    current = null;
+    waiting = draft;
+    return draft;
 }
 
 /** Another drawing replaces the canvas: the running draft and one still waiting to apply are dropped. */
 export function discardDrafts() {
-  current = null;
-  if (waiting) {
-    waiting.discarded = true;
-  }
-  waiting = null;
+    current = null;
+    if (waiting) {
+        waiting.discarded = true;
+    }
+    waiting = null;
 }
 
 /**
@@ -83,65 +85,72 @@ export function discardDrafts() {
  * Returns whether anything landed on the canvas.
  */
 export function applyDraft(api: Api, draft: Draft, stillLocked: string[]): boolean {
-  if (waiting === draft) {
-    waiting = null;
-  }
-  if (draft.discarded) {
-    return false;
-  }
-
-  const live = api.getSceneElementsIncludingDeleted();
-  const liveNonce = new Map(live.map((e) => [e.id, e.versionNonce]));
-  const trusted = new Set(stillLocked);
-
-  // The tools replace the objects they change; untouched elements are still the canvas's own.
-  const accepted = new Map<string, El>();
-  const dropped = new Set<string>();
-  for (const element of draft.elements) {
-    const before = draft.base.get(element.id);
-    if (before?.element === element) {
-      continue;
+    if (waiting === draft) {
+        waiting = null;
+    }
+    if (draft.discarded) {
+        return false;
     }
 
-    const addedAndDeleted = !before && element.isDeleted;
-    const looksTheSame = !!before && sameContent(before.element, element);
-    if (addedAndDeleted || looksTheSame) {
-      continue;
+    const live = api.getSceneElementsIncludingDeleted();
+    const liveNonce = new Map(live.map((e) => [e.id, e.versionNonce]));
+    const trusted = new Set(stillLocked);
+
+    // The tools replace the objects they change; untouched elements are still the canvas's own.
+    const accepted = new Map<string, El>();
+    const dropped = new Set<string>();
+    for (const element of draft.elements) {
+        const before = draft.base.get(element.id);
+        if (before?.element === element) {
+            continue;
+        }
+
+        const addedAndDeleted = !before && element.isDeleted;
+        const looksTheSame = !!before && sameContent(before.element, element);
+        if (addedAndDeleted || looksTheSame) {
+            continue;
+        }
+
+        const userChangedIt =
+            !trusted.has(element.id) && before?.versionNonce !== liveNonce.get(element.id);
+        if (userChangedIt) {
+            dropped.add(element.id);
+            continue;
+        }
+
+        accepted.set(element.id, element);
+    }
+    dropPartners(accepted, dropped, [...live, ...draft.elements]);
+    if (!accepted.size) {
+        return false;
     }
 
-    const userChangedIt = !trusted.has(element.id) && before?.versionNonce !== liveNonce.get(element.id);
-    if (userChangedIt) {
-      dropped.add(element.id);
-      continue;
+    const updated = live.map((e) => accepted.get(e.id) ?? e);
+    const added = [...accepted.values()].filter((e) => !liveNonce.has(e.id));
+    const files = Object.values(draft.files);
+    if (files.length) {
+        api.addFiles(files);
     }
 
-    accepted.set(element.id, element);
-  }
-  dropPartners(accepted, dropped, [...live, ...draft.elements]);
-  if (!accepted.size) {
-    return false;
-  }
-
-  const updated = live.map((e) => accepted.get(e.id) ?? e);
-  const added = [...accepted.values()].filter((e) => !liveNonce.has(e.id));
-  const files = Object.values(draft.files);
-  if (files.length) {
-    api.addFiles(files);
-  }
-
-  api.updateScene({ elements: [...updated, ...added], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-  showIfOffScreen(api, [...accepted.values()].filter((e) => !e.isDeleted));
-  return true;
+    api.updateScene({
+        elements: [...updated, ...added],
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    showIfOffScreen(
+        api,
+        [...accepted.values()].filter((e) => !e.isDeleted),
+    );
+    return true;
 }
 
 function sameContent(a: El, b: El): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const key of keys) {
-    if (!BOOKKEEPING.has(key) && JSON.stringify(a[key]) !== JSON.stringify(b[key])) {
-      return false;
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const key of keys) {
+        if (!BOOKKEEPING.has(key) && JSON.stringify(a[key]) !== JSON.stringify(b[key])) {
+            return false;
+        }
     }
-  }
-  return true;
+    return true;
 }
 
 /**
@@ -152,46 +161,49 @@ function sameContent(a: El, b: El): boolean {
  * that frame only in the canvas's version, and a frame has no pointer back to its children.
  */
 function dropPartners(accepted: Map<string, El>, dropped: Set<string>, versions: readonly El[]) {
-  const pointersById = new Map<string, string[]>();
-  for (const element of versions) {
-    pointersById.set(element.id, [...(pointersById.get(element.id) ?? []), ...pointersOf(element)]);
-  }
-
-  let more = dropped.size > 0;
-  while (more) {
-    more = false;
-    for (const id of accepted.keys()) {
-      const pointsAtDropped = pointersById.get(id)!.some((target) => dropped.has(target));
-      const droppedPointsAtIt = [...dropped].some((d) => pointersById.get(d)?.includes(id));
-      if (pointsAtDropped || droppedPointsAtIt) {
-        accepted.delete(id);
-        dropped.add(id);
-        more = true;
-      }
+    const pointersById = new Map<string, string[]>();
+    for (const element of versions) {
+        pointersById.set(element.id, [
+            ...(pointersById.get(element.id) ?? []),
+            ...pointersOf(element),
+        ]);
     }
-  }
+
+    let more = dropped.size > 0;
+    while (more) {
+        more = false;
+        for (const id of accepted.keys()) {
+            const pointsAtDropped = pointersById.get(id)!.some((target) => dropped.has(target));
+            const droppedPointsAtIt = [...dropped].some((d) => pointersById.get(d)?.includes(id));
+            if (pointsAtDropped || droppedPointsAtIt) {
+                accepted.delete(id);
+                dropped.add(id);
+                more = true;
+            }
+        }
+    }
 }
 
 function pointersOf(element: El | undefined): string[] {
-  if (!element) {
-    return [];
-  }
+    if (!element) {
+        return [];
+    }
 
-  const ids: string[] = [];
-  for (const key of POINTERS) {
-    if (element[key]) {
-      ids.push(element[key]);
+    const ids: string[] = [];
+    for (const key of POINTERS) {
+        if (element[key]) {
+            ids.push(element[key]);
+        }
     }
-  }
-  for (const binding of [element.startBinding, element.endBinding]) {
-    if (binding?.elementId) {
-      ids.push(binding.elementId);
+    for (const binding of [element.startBinding, element.endBinding]) {
+        if (binding?.elementId) {
+            ids.push(binding.elementId);
+        }
     }
-  }
-  for (const bound of element.boundElements ?? []) {
-    ids.push(bound.id);
-  }
-  return ids;
+    for (const bound of element.boundElements ?? []) {
+        ids.push(bound.id);
+    }
+    return ids;
 }
 
 /**
@@ -200,22 +212,22 @@ function pointersOf(element: El | undefined): string[] {
  * cut off rather than zoomed out.
  */
 function showIfOffScreen(api: Api, changed: El[]) {
-  if (!changed.length) {
-    return;
-  }
+    if (!changed.length) {
+        return;
+    }
 
-  const { scrollX, scrollY, width, height, zoom } = api.getAppState();
-  const view = {
-    left: -scrollX,
-    top: -scrollY,
-    right: -scrollX + width / zoom.value,
-    bottom: -scrollY + height / zoom.value,
-  };
-  const anyVisible = changed.some((element) => {
-    const [x1, y1, x2, y2] = getCommonBounds([element]);
-    return x2 >= view.left && x1 <= view.right && y2 >= view.top && y1 <= view.bottom;
-  });
-  if (!anyVisible) {
-    api.scrollToContent(changed, { animate: false });
-  }
+    const { scrollX, scrollY, width, height, zoom } = api.getAppState();
+    const view = {
+        left: -scrollX,
+        top: -scrollY,
+        right: -scrollX + width / zoom.value,
+        bottom: -scrollY + height / zoom.value,
+    };
+    const anyVisible = changed.some((element) => {
+        const [x1, y1, x2, y2] = getCommonBounds([element]);
+        return x2 >= view.left && x1 <= view.right && y2 >= view.top && y1 <= view.bottom;
+    });
+    if (!anyVisible) {
+        api.scrollToContent(changed, { animate: false });
+    }
 }

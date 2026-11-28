@@ -10,43 +10,54 @@
 //                big library does not delay the first paint).
 
 export type NativeMessage =
-  | { type: "ready" }
-  | { type: "dirty"; value: boolean }
-  /** The drawing changed and editing paused for 2 s: the shell saves it (bridge.ts). */
-  | { type: "autosave" }
-  | { type: "library"; items: string }
-  /** The canvas colour as displayed, so the window's title bar can match it. */
-  | { type: "appearance"; theme: string; background: string }
-  | { type: "menu"; action: "new" | "open" | "save" }
-  /** Opens one of the shell's recent notes (Home row, sidebar row). See shell.tsx. */
-  | { type: "openRecentNote"; path: string }
-  /** Places in the title bar row that are buttons (everything else drags the window). */
-  | { type: "titlebarHoles"; rects: number[][] }
-  /** The user picked a theme in Excalidraw's menu / the View menu. */
-  | { type: "themePreference"; value: string }
-  /** What the Edit menu can do right now (see watchEditState in bridge.ts). */
-  | { type: "editState"; textEditing: boolean; canUndo: boolean; canRedo: boolean; hasSelection: boolean }
-  | AiSend
-  | { type: "aiCancel" }
-  /** Settings and Setup check (dialogs.tsx); see the comment at the top of CanvasController.swift. */
-  | SettingsMessage
-  | { type: "chooseClaudeCode" }
-  | { type: "checkClaudeCode" }
-  | { type: "testSpeechToText" }
-  /** Voice input (ai.tsx); the rules, ids included, are at the top of CanvasController.swift. */
-  | { type: "voiceStart" | "voiceStop" | "voiceCancel"; id: number }
-  | { type: "openMicrophoneSettings" };
+    | { type: "ready" }
+    | { type: "dirty"; value: boolean }
+    /** The drawing changed and editing paused for 2 s: the shell saves it (bridge.ts). */
+    | { type: "autosave" }
+    | { type: "library"; items: string }
+    /** The canvas colour as displayed, so the window's title bar can match it. */
+    | { type: "appearance"; theme: string; background: string }
+    | { type: "menu"; action: "new" | "open" | "save" }
+    /** Opens one of the shell's recent notes (Home row, sidebar row). See shell.tsx. */
+    | { type: "openRecentNote"; path: string }
+    /** Places in the title bar row that are buttons (everything else drags the window). */
+    | { type: "titlebarHoles"; rects: number[][] }
+    /** The user picked a theme in Excalidraw's menu / the View menu. */
+    | { type: "themePreference"; value: string }
+    /** What the Edit menu can do right now (see watchEditState in bridge.ts). */
+    | {
+          type: "editState";
+          textEditing: boolean;
+          canUndo: boolean;
+          canRedo: boolean;
+          hasSelection: boolean;
+      }
+    | AiSend
+    | { type: "aiCancel" }
+    /** Settings and Setup check (dialogs.tsx); see the comment at the top of CanvasController.swift. */
+    | SettingsMessage
+    | { type: "chooseClaudeCode" }
+    | { type: "checkClaudeCode" }
+    | { type: "testSpeechToText" }
+    /** Voice input (ai.tsx); the rules, ids included, are at the top of CanvasController.swift. */
+    | { type: "voiceStart" | "voiceStop" | "voiceCancel"; id: number }
+    | { type: "openMicrophoneSettings" };
 
 /** voice_result's error kinds (CanvasController.swift). */
-export type VoiceError = "microphone_denied" | "recording_failed" | "stt_not_configured" | "stt_failed" | "cancelled";
+export type VoiceError =
+    | "microphone_denied"
+    | "recording_failed"
+    | "stt_not_configured"
+    | "stt_failed"
+    | "cancelled";
 
 /** Any subset of the fields. sttApiKey is a new key, never "" (absent leaves the saved key). */
 export type SettingsMessage = {
-  type: "settings";
-  model?: "haiku" | "sonnet" | "opus";
-  sttBaseURL?: string;
-  sttModel?: string;
-  sttApiKey?: string;
+    type: "settings";
+    model?: "haiku" | "sonnet" | "opus";
+    sttBaseURL?: string;
+    sttModel?: string;
+    sttApiKey?: string;
 };
 
 // AI requests (ai.tsx). The page never talks to the server and never sees the token.
@@ -81,65 +92,67 @@ export type SettingsMessage = {
 export type AiSend = { type: "aiSend"; request: string; selectedIds: string[]; screenshot: string };
 
 export type AiErrorKind =
-  | "bad_request"
-  | "busy"
-  | "claude_code_unavailable"
-  | "unexpected_tools"
-  | "usage_limit"
-  | "agent_failed"
-  | "cancelled";
+    | "bad_request"
+    | "busy"
+    | "claude_code_unavailable"
+    | "unexpected_tools"
+    | "usage_limit"
+    | "agent_failed"
+    | "cancelled";
 
-export type AiResult = { status: "done"; message: string } | { error: AiErrorKind; message?: string };
+export type AiResult =
+    | { status: "done"; message: string }
+    | { error: AiErrorKind; message?: string };
 
 export type Session = {
-  /** Parsed .excalidraw JSON of the last autosave, or null. */
-  scene: any | null;
-  /** "system", "light" or "dark" (null: follow the system). */
-  theme: "light" | "dark" | "system" | null;
-  /** True when the restored scene has changes not yet saved to its file. */
-  dirty: boolean;
-  /** The shell's state for the screens around the canvas (read by shell.tsx), or absent. */
-  shellState?: unknown;
+    /** Parsed .excalidraw JSON of the last autosave, or null. */
+    scene: any | null;
+    /** "system", "light" or "dark" (null: follow the system). */
+    theme: "light" | "dark" | "system" | null;
+    /** True when the restored scene has changes not yet saved to its file. */
+    dirty: boolean;
+    /** The shell's state for the screens around the canvas (read by shell.tsx), or absent. */
+    shellState?: unknown;
 };
 
 declare global {
-  interface Window {
-    webkit?: {
-      messageHandlers?: {
-        native?: { postMessage: (msg: unknown) => void };
-      };
-    };
-    excalidrawBridge?: {
-      handle: (method: string, params: string) => Promise<string>;
-    };
-    EXCALIDRAW_ASSET_PATH?: string | string[];
-    /** The session, set by the app at document start (see the top of this file). */
-    __invicSession?: unknown;
-  }
+    interface Window {
+        webkit?: {
+            messageHandlers?: {
+                native?: { postMessage: (msg: unknown) => void };
+            };
+        };
+        excalidrawBridge?: {
+            handle: (method: string, params: string) => Promise<string>;
+        };
+        EXCALIDRAW_ASSET_PATH?: string | string[];
+        /** The session, set by the app at document start (see the top of this file). */
+        __invicSession?: unknown;
+    }
 }
 
 export function postNative(msg: NativeMessage) {
-  window.webkit?.messageHandlers?.native?.postMessage(msg);
+    window.webkit?.messageHandlers?.native?.postMessage(msg);
 }
 
 export async function loadSession(): Promise<Session> {
-  const empty: Session = { scene: null, theme: null, dirty: false };
-  const injected = window.__invicSession;
-  if (typeof injected === "object" && injected !== null) {
-    // Read once: nothing else in the page should rely on it
-    delete window.__invicSession;
-    return { ...empty, ...injected };
-  }
+    const empty: Session = { scene: null, theme: null, dirty: false };
+    const injected = window.__invicSession;
+    if (typeof injected === "object" && injected !== null) {
+        // Read once: nothing else in the page should rely on it
+        delete window.__invicSession;
+        return { ...empty, ...injected };
+    }
 
-  try {
-    const res = await fetch(new URL("__native__/session", location.href), {
-      cache: "no-store",
-    });
-    if (!res.ok) return empty;
-    return { ...empty, ...(await res.json()) };
-  } catch {
-    return empty;
-  }
+    try {
+        const res = await fetch(new URL("__native__/session", location.href), {
+            cache: "no-store",
+        });
+        if (!res.ok) return empty;
+        return { ...empty, ...(await res.json()) };
+    } catch {
+        return empty;
+    }
 }
 
 /**
@@ -147,12 +160,12 @@ export async function loadSession(): Promise<Session> {
  * Outside the app there is none (the page's own server has no such path).
  */
 export async function loadLibrary(): Promise<{ libraryItems: any[] } | null> {
-  const res = await fetch(new URL("__native__/library", location.href), { cache: "no-store" });
-  if (!res.ok) {
-    return null;
-  }
+    const res = await fetch(new URL("__native__/library", location.href), { cache: "no-store" });
+    if (!res.ok) {
+        return null;
+    }
 
-  // null: no library saved yet
-  const items = await res.json();
-  return { libraryItems: items ?? [] };
+    // null: no library saved yet
+    const items = await res.json();
+    return { libraryItems: items ?? [] };
 }

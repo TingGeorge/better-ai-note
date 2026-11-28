@@ -24,24 +24,26 @@ let idsAtLock = new Set<string>();
 let stopGuard: (() => void) | undefined;
 
 export function lockForRequest(api: Api, ids: string[]) {
-  const wanted = new Set(ids);
-  const lockable = api.getSceneElements().filter((e) => wanted.has(e.id) && !e.locked);
-  if (!lockable.length) {
-    return;
-  }
+    const wanted = new Set(ids);
+    const lockable = api.getSceneElements().filter((e) => wanted.has(e.id) && !e.locked);
+    if (!lockable.length) {
+        return;
+    }
 
-  // They were the selection: deselected, so no handles and no properties panel for them.
-  api.updateScene({
-    appState: { selectedElementIds: {}, selectedGroupIds: {} },
-    captureUpdate: CaptureUpdateAction.NEVER,
-  });
-  for (const element of lockable) {
-    locked.set(element.id, element.versionNonce);
-  }
-  idsAtLock = new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id));
-  relock(api);
+    // They were the selection: deselected, so no handles and no properties panel for them.
+    api.updateScene({
+        appState: { selectedElementIds: {}, selectedGroupIds: {} },
+        captureUpdate: CaptureUpdateAction.NEVER,
+    });
+    for (const element of lockable) {
+        locked.set(element.id, element.versionNonce);
+    }
+    idsAtLock = new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id));
+    relock(api);
 
-  stopGuard = api.onChange((elements, appState) => guard(api, elements, appState.selectedElementIds));
+    stopGuard = api.onChange((elements, appState) =>
+        guard(api, elements, appState.selectedElementIds),
+    );
 }
 
 /**
@@ -49,47 +51,47 @@ export function lockForRequest(api: Api, ids: string[]) {
  * that stayed locked the whole request (the user could not change them; see applyDraft).
  */
 export function unlockAfterRequest(api: Api): string[] {
-  stopGuard?.();
-  stopGuard = undefined;
-  const stillLocked = [...locked.keys()];
-  if (!locked.size) {
-    return stillLocked;
-  }
+    stopGuard?.();
+    stopGuard = undefined;
+    const stillLocked = [...locked.keys()];
+    if (!locked.size) {
+        return stillLocked;
+    }
 
-  const elements = api
-    .getSceneElementsIncludingDeleted()
-    .map((e) => (locked.has(e.id) ? { ...e, locked: false } : e));
-  locked.clear();
-  api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
-  return stillLocked;
+    const elements = api
+        .getSceneElementsIncludingDeleted()
+        .map((e) => (locked.has(e.id) ? { ...e, locked: false } : e));
+    locked.clear();
+    api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+    return stillLocked;
 }
 
 /** Another drawing replaced the canvas: its elements were never locked by this request. */
 export function forgetRequestLock() {
-  stopGuard?.();
-  stopGuard = undefined;
-  locked.clear();
+    stopGuard?.();
+    stopGuard = undefined;
+    locked.clear();
 }
 
 /** The lock is not part of the drawing: this is what gets saved (autosave, ⌘S, the recovery copy). */
 export function withoutRequestLock(elements: readonly El[]): El[] {
-  return elements.map((e) => (locked.has(e.id) ? { ...e, locked: false } : e));
+    return elements.map((e) => (locked.has(e.id) ? { ...e, locked: false } : e));
 }
 
 /** Excalidraw's clipboard text (⌘C, ⌘X) without the request's lock; any other text as it is. */
 export function clipboardWithoutRequestLock(text: string): string {
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    // Plain text, not Excalidraw's clipboard JSON: nothing to strip.
-    return text;
-  }
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch {
+        // Plain text, not Excalidraw's clipboard JSON: nothing to strip.
+        return text;
+    }
 
-  if (data?.type !== "excalidraw/clipboard" || !Array.isArray(data.elements)) {
-    return text;
-  }
-  return JSON.stringify({ ...data, elements: withoutRequestLock(data.elements) });
+    if (data?.type !== "excalidraw/clipboard" || !Array.isArray(data.elements)) {
+        return text;
+    }
+    return JSON.stringify({ ...data, elements: withoutRequestLock(data.elements) });
 }
 
 /**
@@ -105,41 +107,45 @@ export function clipboardWithoutRequestLock(text: string): string {
  *   themselves (made during a request); telling them apart would need the copy's source.
  */
 function guard(api: Api, elements: readonly El[], selectedElementIds: Record<string, true>) {
-  const touched = elements.filter((e) => {
-    const changedWhileLocked = locked.has(e.id) && e.versionNonce !== locked.get(e.id);
-    const copyWithTheLock = !idsAtLock.has(e.id);
-    return e.locked && (changedWhileLocked || copyWithTheLock);
-  });
-  if (touched.length) {
-    const released = new Set(touched.map((e) => e.id));
-    for (const id of released) {
-      locked.delete(id);
+    const touched = elements.filter((e) => {
+        const changedWhileLocked = locked.has(e.id) && e.versionNonce !== locked.get(e.id);
+        const copyWithTheLock = !idsAtLock.has(e.id);
+        return e.locked && (changedWhileLocked || copyWithTheLock);
+    });
+    if (touched.length) {
+        const released = new Set(touched.map((e) => e.id));
+        for (const id of released) {
+            locked.delete(id);
+        }
+        const next = api
+            .getSceneElementsIncludingDeleted()
+            .map((e) => (released.has(e.id) ? newElementWith(e, { locked: false }) : e));
+        api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
     }
-    const next = api
-      .getSceneElementsIncludingDeleted()
-      .map((e) => (released.has(e.id) ? newElementWith(e, { locked: false }) : e));
-    api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
-  }
 
-  const unlocked = elements.some((e) => locked.has(e.id) && !e.locked);
-  const selected = [...locked.keys()].some((id) => selectedElementIds[id]);
-  if (unlocked || selected) {
-    relock(api);
-  }
+    const unlocked = elements.some((e) => locked.has(e.id) && !e.locked);
+    const selected = [...locked.keys()].some((id) => selectedElementIds[id]);
+    if (unlocked || selected) {
+        relock(api);
+    }
 }
 
 function relock(api: Api) {
-  const elements = api.getSceneElementsIncludingDeleted().map((e) => {
-    if (!locked.has(e.id) || e.locked) {
-      return e;
+    const elements = api.getSceneElementsIncludingDeleted().map((e) => {
+        if (!locked.has(e.id) || e.locked) {
+            return e;
+        }
+        locked.set(e.id, e.versionNonce);
+        return { ...e, locked: true };
+    });
+    const selectedElementIds = { ...api.getAppState().selectedElementIds };
+    for (const id of locked.keys()) {
+        delete selectedElementIds[id];
     }
-    locked.set(e.id, e.versionNonce);
-    return { ...e, locked: true };
-  });
-  const selectedElementIds = { ...api.getAppState().selectedElementIds };
-  for (const id of locked.keys()) {
-    delete selectedElementIds[id];
-  }
 
-  api.updateScene({ elements, appState: { selectedElementIds }, captureUpdate: CaptureUpdateAction.NEVER });
+    api.updateScene({
+        elements,
+        appState: { selectedElementIds },
+        captureUpdate: CaptureUpdateAction.NEVER,
+    });
 }
