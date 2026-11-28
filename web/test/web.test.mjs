@@ -3481,10 +3481,10 @@ test("AI requests", async (t) => {
             const sentBefore = sends().length;
             const failed = await answer({
                 error: "agent_failed",
-                message: "The agent stopped after 12 steps.",
+                message: "The agent crashed: boom",
             });
             assert.deepEqual(failed, {
-                message: "The AI stopped after too many steps.",
+                message: "The AI stopped unexpectedly.",
                 action: "Try Again",
             });
             await p.click(".ai-toast-action");
@@ -3959,7 +3959,7 @@ test("AI requests", async (t) => {
         "every failure kind has its toast; a malformed answer counts as agent_failed",
         async () => {
             const expected = [
-                [{ error: "bad_request", message: "x" }, "The AI request failed", null],
+                [{ error: "bad_request", message: "x" }, "The AI request failed.", null],
                 [
                     { error: "claude_code_unavailable", message: "x" },
                     "Claude Code isn’t ready",
@@ -3975,10 +3975,10 @@ test("AI requests", async (t) => {
                     "The AI was given tools Invic doesn’t allow. Update Invic.",
                     null,
                 ],
-                [null, "The AI request failed", "Try Again"],
-                [5, "The AI request failed", "Try Again"],
+                [null, "The AI request failed.", "Try Again"],
+                [5, "The AI request failed.", "Try Again"],
                 [{ status: "done" }, "Done.", null],
-                [{ error: "no_such_kind" }, "The AI request failed", "Try Again"],
+                [{ error: "no_such_kind" }, "The AI request failed.", "Try Again"],
             ];
             for (const [result, message, action] of expected) {
                 await ask(`request ${JSON.stringify(result)}`);
@@ -7646,27 +7646,49 @@ test("agent_failed shows a short reason per known cause, never the raw message",
                 : null;
         });
     const cases = [
-        ["The AI server is not running", "Couldn’t reach the AI."],
+        ["The AI server is not running", "Couldn’t reach the AI.", "Try Again"],
         [
             "The request to the AI server failed: Could not connect to the server.",
             "Couldn’t reach the AI.",
+            "Try Again",
         ],
-        ["The AI server answered HTTP 401: unauthorized", "Couldn’t reach the AI."],
-        ["The agent crashed: TypeError: x is undefined", "The AI stopped unexpectedly."],
-        ["The agent ended without a result: exit code 1", "The AI stopped unexpectedly."],
-        ["The agent stopped after 40 steps.", "The AI stopped after too many steps."],
+        // What URLSession gives for URLError.timedOut (measured, English)
+        [
+            "The request to the AI server failed: The request timed out.",
+            "The AI took too long.",
+            "Try Again",
+        ],
+        [
+            "The AI server answered HTTP 401: unauthorized",
+            "The AI server had a problem.",
+            "Try Again",
+        ],
+        [
+            "The agent crashed: TypeError: x is undefined",
+            "The AI stopped unexpectedly.",
+            "Try Again",
+        ],
+        [
+            "The agent ended without a result: exit code 1",
+            "The AI stopped unexpectedly.",
+            "Try Again",
+        ],
+        // It would stop at the same step cap again
+        ["The agent stopped after 40 steps.", "The AI stopped after too many steps.", null],
         [
             "The memory of this note could not be opened: EACCES",
             "Couldn’t open this note’s memory.",
+            "Try Again",
         ],
         [
             "Part of this request could not be saved to the note's memory: ENOSPC",
             "Couldn’t save this request to the note’s memory.",
+            "Try Again",
         ],
-        ['API Error: 500 {"type":"error"}', "The AI request failed"],
+        ['API Error: 500 {"type":"error"}', "The AI request failed.", "Try Again"],
     ];
 
-    for (const [message, reason] of cases) {
+    for (const [message, reason, action] of cases) {
         await p.click(".ai-button");
         await p.keyboard.press("ControlOrMeta+a");
         await p.keyboard.type("Draw a cat");
@@ -7675,7 +7697,7 @@ test("agent_failed shows a short reason per known cause, never the raw message",
         await waitFor(() => sends() === before + 1, 5000, "aiSend");
         ok(await h.call("ai_result", { error: "agent_failed", message }));
         await waitFor(async () => (await shown()) !== null, 3000, "toast");
-        assert.deepEqual(await shown(), [reason, "Try Again"], message);
+        assert.deepEqual(await shown(), [reason, action], message);
         await p.keyboard.press("Escape");
     }
 });

@@ -74,6 +74,13 @@ type Toast = {
     isStatus?: boolean;
 };
 
+/** One known cause of agent_failed (AGENT_FAILED_REASONS). */
+type FailureReason = {
+    messageStart: string;
+    message: string;
+    noTryAgain?: boolean;
+};
+
 type Phase =
     | { name: "idle" }
     /** toast: the last request's result, shown under the input that stays open for the next one. */
@@ -202,9 +209,9 @@ const VOICE_FAILURES: Record<Exclude<VoiceError, "cancelled">, VoiceToast> = {
 
 /** Failed requests. busy, usage_limit, unexpected_tools and cancelled are the agent-drawn A1–A4. */
 const FAILURES: Record<AiErrorKind, Toast> = {
-    agent_failed: { icon: "error", message: "The AI request failed", action: "retry" },
+    agent_failed: { icon: "error", message: "The AI request failed.", action: "retry" },
     // No design of its own: shown like agent_failed, without Try Again (it would fail the same way).
-    bad_request: { icon: "error", message: "The AI request failed" },
+    bad_request: { icon: "error", message: "The AI request failed." },
     claude_code_unavailable: { icon: "error", message: "Claude Code isn’t ready", action: "setup" },
     busy: { icon: "error", message: "The AI is still working on another request.", isStatus: true },
     usage_limit: {
@@ -226,21 +233,36 @@ const FAILURES: Record<AiErrorKind, Toast> = {
  * agent_failed's known causes, by how the shell's or the server's message starts (AIRequest.swift,
  * server/src/generate): a short reason in plain words. The message itself, which can hold raw
  * error text, is never shown; anything else keeps FAILURES.agent_failed's text.
+ * The first match wins. server/test/generate checks the server's starts.
  * ponytail: matched on our own English messages; a reworded one falls back to the generic text.
+ * The timeout is Foundation's localizedDescription after AIRequest.swift's text, English only.
  * Upgrade: a reason code next to the message in the answer.
  */
-const AGENT_FAILED_REASONS: [messageStart: string, reason: string][] = [
-    ["The AI server is not running", "Couldn’t reach the AI."],
-    ["The request to the AI server failed", "Couldn’t reach the AI."],
-    ["The AI server answered HTTP", "Couldn’t reach the AI."],
-    ["The agent crashed", "The AI stopped unexpectedly."],
-    ["The agent ended without a result", "The AI stopped unexpectedly."],
-    ["The agent stopped after", "The AI stopped after too many steps."],
-    ["The memory of this note could not be opened", "Couldn’t open this note’s memory."],
-    [
-        "Part of this request could not be saved to the note's memory",
-        "Couldn’t save this request to the note’s memory.",
-    ],
+const AGENT_FAILED_REASONS: FailureReason[] = [
+    { messageStart: "The AI server is not running", message: "Couldn’t reach the AI." },
+    {
+        messageStart: "The request to the AI server failed: The request timed out",
+        message: "The AI took too long.",
+    },
+    { messageStart: "The request to the AI server failed", message: "Couldn’t reach the AI." },
+    // The server was reached; it answered with something the shell doesn't take.
+    { messageStart: "The AI server answered HTTP", message: "The AI server had a problem." },
+    { messageStart: "The agent crashed", message: "The AI stopped unexpectedly." },
+    { messageStart: "The agent ended without a result", message: "The AI stopped unexpectedly." },
+    // Try Again would stop at the same step cap.
+    {
+        messageStart: "The agent stopped after",
+        message: "The AI stopped after too many steps.",
+        noTryAgain: true,
+    },
+    {
+        messageStart: "The memory of this note could not be opened",
+        message: "Couldn’t open this note’s memory.",
+    },
+    {
+        messageStart: "Part of this request could not be saved to the note's memory",
+        message: "Couldn’t save this request to the note’s memory.",
+    },
 ];
 
 /** The page's own failure: the picture of the canvas sent with the request. */
@@ -1447,9 +1469,12 @@ function toastFor(result: unknown): Toast {
     const kind = typeof fields.error === "string" ? fields.error : "";
     const toast = kind in FAILURES ? FAILURES[kind as AiErrorKind] : FAILURES.agent_failed;
     const message = typeof fields.message === "string" ? fields.message : "";
-    const known = AGENT_FAILED_REASONS.find(([start]) => message.startsWith(start));
+    const known = AGENT_FAILED_REASONS.find((reason) => message.startsWith(reason.messageStart));
+    if (kind === "agent_failed" && known?.noTryAgain) {
+        return { icon: "error", message: known.message };
+    }
     if (kind === "agent_failed" && known) {
-        return { ...toast, message: known[1] };
+        return { ...toast, message: known.message };
     }
     return { ...toast };
 }
