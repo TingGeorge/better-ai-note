@@ -191,7 +191,8 @@
 //       | "stt_not_configured"  // no usable speech-to-text key: none set, or one is saved but the
 //                               // Keychain would not give it (settings.sttApiKey "unreadable").
 //                               // Proposal V3, "Open Settings" opens the page's own Settings
-//                               // panel. Answered at once, before recording
+//                               // panel. Answered at once, before recording (once a key the
+//                               // last "settings" message sent is saved, or refused)
 //       | "stt_failed"          // the service or Invic's AI server failed: proposal V4. "Try Again"
 //                               // means record again: the audio is gone
 //       | "cancelled";          // after voiceCancel, or the note was closed or replaced: just
@@ -320,7 +321,10 @@
 // ORDER the page can rely on
 //   - Opening a note: load_scene_json (the drawing) comes first, then set_document_info, then the
 //     set_shell_state that names the note. A note that fails to load leaves the open note as it
-//     was, except that an AI request running on it is cancelled.
+//     was, except that an AI request running on it is cancelled. A note Invic opens by itself (at
+//     launch, after the page's process ended) that load_scene_json has not answered within 30 s of
+//     the page being ready ends in Home with an error; if that load succeeds later, new_scene
+//     follows it.
 //   - On "ready", set_shell_state and set_document_info come before anything queued while the
 //     page loaded. After the page's process ends and it reloads, they say note: null, then the
 //     note that was open is opened again (load_scene_json, then set_shell_state naming it).
@@ -346,7 +350,7 @@
 // the result); opening the Settings and Setup check panels (the shell closes one only through
 // close_panel), and when the Setup check shows (the page decides from claudeCode.state). The
 // shell checks Claude Code again, without "checking", when Invic becomes active while the check
-// shows a problem.
+// shows a problem, at most every 30 s.
 
 #if os(macOS)
 import AppKit
