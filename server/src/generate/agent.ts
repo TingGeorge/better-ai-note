@@ -371,9 +371,12 @@ function judgeRun(facts: RunFacts, requestedModel: Model): AgentResult {
         return { ...counts, outcome: "claude_code_unavailable", message };
     }
 
+    // Like the usage limit, a frame's tag counts when no result came: trying again cannot help
     if (result === undefined) {
         const message = `The agent ended without a result: ${facts.thrownError ?? "no error was reported"}`;
-        return { ...counts, ...failure(facts, message, "crashed") };
+        const needsCredits = facts.apiError === "long_context_credits_required";
+        const reason = needsCredits ? "needs_credits" : "crashed";
+        return { ...counts, ...failure(facts, message, reason) };
     }
 
     // Judge by is_error: a wrong model name ends as subtype "success" with is_error true
