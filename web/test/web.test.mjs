@@ -605,6 +605,12 @@ test("the screens around the canvas", async (t) => {
     assert.equal(sent("openRecentNote").length, opened, "the open note is already shown");
     await p.click(".shell-sidebar-row:nth-of-type(2)");
     assert.deepEqual(sent("openRecentNote").at(-1), { type: "openRecentNote", path: "/Users/me/Trip plan" });
+    // the clicked row is marked at once, before the shell answers; the open note stays the current page
+    assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), ["Trip plan"]);
+    assert.deepEqual(await texts('.shell-sidebar-row[aria-current="page"] .shell-sidebar-name'), ["ai-note-test"]);
+    // no answer (the shell ignored the click): the mark goes back after 1.5 s
+    await waitFor(async () => (await texts(".shell-sidebar-row.selected .shell-sidebar-name")).join() === "ai-note-test",
+      2500, "the mark back on the open note");
     const opens = sent("menu").filter((m) => m.action === "open").length;
     await p.click(".shell-sidebar-open-other");
     assert.equal(sent("menu").filter((m) => m.action === "open").length, opens + 1);
@@ -1183,7 +1189,8 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-pill"), true, "still working until the app answers");
     const cancelled = await answer({ error: "cancelled" });
     assert.deepEqual(cancelled, { message: "Cancelled. Nothing on the canvas was changed.", action: null });
-    // it dissolves (ai.css, 180 ms)
+    assert.equal(await exists(".ai-placeholder:not([data-leaving])"), false);
+    // its copy dissolves (ai.css, 180 ms)
     await waitFor(async () => !(await exists(".ai-placeholder")), 1000, "the placeholder gone");
   });
 
@@ -1230,7 +1237,8 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-floating-button"), false);
     await p.click(".ai-toast-action");
     await waitFor(async () => (await count()) === 1, 3000, "undone");
-    // it leaves (ai.css, 120 ms)
+    assert.equal(await exists(".ai-toast:not([data-leaving])"), false);
+    // its copy leaves (ai.css, 120 ms)
     await waitFor(async () => !(await exists(".ai-toast")), 1000, "the toast gone");
   });
 
@@ -1494,8 +1502,9 @@ test("AI requests", async (t) => {
     await waitFor(async () => !(await exists(".ai-input")), 3000, "the AI button closes the input");
     assert.equal(await exists(".ai-toast"), true, "the toast stays");
     await p.click(".ai-button");
-    // it leaves (ai.css, 120 ms)
-    await waitFor(async () => !(await exists(".ai-toast")), 1000, "opening the input again clears the toast");
+    assert.equal(await exists(".ai-toast:not([data-leaving])"), false, "opening the input again clears the toast");
+    // its copy leaves (ai.css, 120 ms)
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the toast's copy gone");
     await p.keyboard.press("Escape");
   });
 
@@ -2296,7 +2305,8 @@ test("AI draft and lock", async (t) => {
     });
     assert.equal(cancelled, true);
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
-    // the veil lifts (ai.css, 180 ms)
+    assert.equal(await exists(".ai-locked:not([data-leaving])"), false);
+    // its copy lifts (ai.css, 180 ms)
     await waitFor(async () => !(await exists(".ai-locked")), 1000, "the veil gone");
     assert.equal(await showsSelection(), true, "the selection is back");
     assert.equal((await saved()).json, before.json);
@@ -2368,7 +2378,8 @@ test("AI draft and lock", async (t) => {
       await ask(`release on ${JSON.stringify(result)}`);
       assert.equal(await exists(".ai-locked"), true);
       await answer(result);
-      // the veil lifts (ai.css, 180 ms)
+      assert.equal(await exists(".ai-locked:not([data-leaving])"), false, JSON.stringify(result));
+      // its copy lifts (ai.css, 180 ms)
       await waitFor(async () => !(await exists(".ai-locked")), 1000, `the veil gone ${JSON.stringify(result)}`);
       assert.equal((await saved()).byId.a.locked, false, JSON.stringify(result));
       await click(900, 650);

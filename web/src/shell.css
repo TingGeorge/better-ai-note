@@ -29,7 +29,7 @@
    Reduce Motion keeps the fades: the !important transform and filter outrank the keyframes' own
    (an animation beats normal declarations, not important ones). Spinners keep turning (they are
    children of these, not these), and buttons keep their press background. */
-@keyframes fade-in {
+@keyframes invic-fade-in {
   from {
     opacity: 0;
   }

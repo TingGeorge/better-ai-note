@@ -110,7 +110,7 @@
   justify-content: center;
   color: var(--color-accent);
   /* Opacity only: it follows the selection, and moves with it after each drag. */
-  animation: fade-in var(--dur-fast) var(--ease-out);
+  animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 
 /* AI Input. It opens out of the selection (from 4 px higher), or rises from the bottom edge when
@@ -199,7 +199,7 @@
   flex: none;
   border-radius: 50%;
   background: #ff3b30;
-  animation: fade-in var(--dur-fast) var(--ease-out);
+  animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 .ai-waveform {
   flex: 1;
@@ -402,7 +402,7 @@
     rgba(60, 105, 253, 0.05);
   pointer-events: none;
   overflow: hidden;
-  animation: fade-in var(--dur-fast) var(--ease-out);
+  animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 .ai-placeholder > svg {
   flex: none;
@@ -463,7 +463,7 @@
     linear-gradient(rgba(60, 105, 253, 0.04), rgba(60, 105, 253, 0.04)),
     rgba(255, 255, 255, 0.35);
   pointer-events: none;
-  animation: fade-in var(--dur-fast) var(--ease-out);
+  animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 /* The veil lifts off the elements, with the placeholder. */
 .ai-locked[data-leaving] {

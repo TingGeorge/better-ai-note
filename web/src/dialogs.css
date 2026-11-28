@@ -48,13 +48,13 @@
    the centre, a modal having no button to grow from. Swapped for the other panel: the scrim stays,
    the panel only fades in. Closed at once: a closing copy would keep the page inert. */
 .panel-overlay[open][data-enter="open"] {
-  animation: fade-in var(--dur-base) var(--ease-out);
+  animation: invic-fade-in var(--dur-base) var(--ease-out);
 }
 .panel-overlay[data-enter="open"] .panel {
   animation: panel-in var(--dur-panel) var(--ease-panel);
 }
 .panel-overlay[data-enter="swap"] .panel {
-  animation: fade-in var(--dur-fast) var(--ease-out);
+  animation: invic-fade-in var(--dur-fast) var(--ease-out);
 }
 @keyframes panel-in {
   from {
