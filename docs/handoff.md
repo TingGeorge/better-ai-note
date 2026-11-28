@@ -13,6 +13,19 @@
 
 - Biome（2026-11-28）：`web/`、`server/` 用 Biome 排版和檢查（根目錄 `biome.json`，4 空白縮排）；`bun run check`。改縮排的那次 commit 記在 `.git-blame-ignore-revs`，要在 blame 裡略過它：`git config blame.ignoreRevsFile .git-blame-ignore-revs`。要人判斷的 lint 規則（`useBlockStatements`、`noExplicitAny` 等）先設成 warn，還沒清。
 
+## 網頁的使用體驗修正：做好了（2026-11-28，只改 `web/`）
+
+- **AI 失敗或取消時，打的字不會丟**：送出後字留著，失敗／取消時輸入框打開、整段選取（Enter 再送、打字取代）；做完才清空。Try Again 之後改過的字，做完也不清。
+- **沒有按鈕的提示（busy、取消、用量上限、「Done.」等）4.5 秒後自己消失**，用原本的離場動畫；滑鼠或鍵盤在上面時、視窗不在前面時不計時（重新開始算 4.5 秒）。Undo／Try Again／Open Setup 照舊留著；Undo 被畫布的下一個改動拿掉後，就變成沒有按鈕的提示，也會消失。
+- **⌘. 取消正在跑的 AI 請求**（Escape 不動，給 Excalidraw）。不算「使用者在畫布上動了」，所以取消後輸入框照常帶著原本的字打開。
+- **外殼選單用的 bridge 方法**（Swift 那邊加選單）：`toggle_ai_input`（Ask AI…，⌘J；請求中、有面板時不做事）、`cancel_ai_request`（Stop AI Request，⌘.；沒在跑就不做事）、`close_panel`（回 `{ closed }`：File > Close 先問它，`true` 就不要關筆記）。工具列 AI 按鈕的提示改成「Ask AI (⌘J)」。
+- **⌘W 有 Settings／Setup check 時只關面板**：網頁先收到按鍵，關掉面板就 `preventDefault`，選單收不到。啟動時一定要的 Setup check 關不掉，⌘W 照常交給選單。
+- **VoiceOver**：「More tools」按鈕有名字了（`adoptTitles` 把 `title` 搬走時，沒有名字的按鈕留下 `aria-label`）。
+- **AI 失敗的原因**：`agent_failed` 依 `message` 的開頭顯示短句（Couldn’t reach the AI.／The AI stopped unexpectedly.／The AI stopped after too many steps.／Couldn’t open this note’s memory.／Couldn’t save this request to the note’s memory.），截圖失敗是 Couldn’t take a picture of the canvas.，其他照舊 The AI request failed。原始訊息不顯示。比對的是伺服器和 `AIRequest.swift` 的英文字，改了字就會退回通用的那句（`ai.tsx` 的 `AGENT_FAILED_REASONS`）。
+- **Setup check 的指令旁加「Copy」**（只有要貼進 Terminal 的；`claude → /login` 沒有）：按了 1.5 秒顯示「Copied」、寬度不變。用選取 + `execCommand("copy")`，失敗時指令保持選取讓人按 ⌘C。
+- 測試：`web.test.mjs` 最後 8 個（每個拿掉對應改動都會失敗）；原本 AI 測試的 `openInput` 改成先全選（失敗的請求還在框裡）、「Try Again」那項的字改成新的原因。
+- **沒驗證**（沒開 App）：WKWebView 裡 ⌘W／⌘. 是否真的先到網頁（⌃⌘F 打開搜尋側欄的現象說明是）；`execCommand("copy")` 在 `excalidraw://` 頁面能不能寫進剪貼簿；VoiceOver 實際念出的內容；Figma 沒有這幾個畫面（失敗原因、Copy），要補。
+
 ## 自動存檔：做好了（2026-11-28，使用者決定拿掉「要不要儲存」）
 
 以前只有 ⌘S 會寫畫布檔，AI 每做完一次筆記就變「Edited」，切換筆記、⌘W、結束幾乎每次都問要不要儲存。現在像 Apple 的 App 一樣自己存：
