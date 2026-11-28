@@ -25,6 +25,14 @@ type Script = {
 
 const SIX_TOOLS = [...CANVAS_TOOL_NAMES];
 
+// web/src/ai.tsx (AGENT_FAILED_REASONS) shows agent_failed as a plain reason picked by how the
+// message starts; a reworded start falls back to the page's generic text
+const PAGE_REASON_STARTS = {
+    endedWithoutResult: "The agent ended without a result",
+    stepCap: "The agent stopped after",
+    memoryNotSaved: "Part of this request could not be saved to the note's memory",
+};
+
 // Stands in for the note's memory (memory/index.ts); these tests never write to it
 const FAKE_STORE: SessionStore = {
     append: async () => {},
@@ -139,6 +147,7 @@ test("reports_agent_failed_when_the_memory_rejects_an_append_even_after_the_resu
     const result = await runAgent(agentInput(), fake.runQuery);
 
     expect(result.outcome).toBe("agent_failed");
+    expect(result.message).toStartWith(PAGE_REASON_STARTS.memoryNotSaved);
     expect(result.message).toContain("disk full");
 });
 
@@ -221,8 +230,21 @@ test("reports_agent_failed_after_max_turns", async () => {
     const result = await runAgent(agentInput(), fake.runQuery);
 
     expect(result.outcome).toBe("agent_failed");
+    expect(result.message).toStartWith(PAGE_REASON_STARTS.stepCap);
     expect(result.message).toBe("The agent stopped after 12 steps.");
     expect(result.turns).toBe(12);
+});
+
+test("reports_agent_failed_when_claude_code_ends_without_a_result", async () => {
+    const fake = fakeClaudeCode({
+        messages: [initMessage(SIX_TOOLS)],
+        thenThrow: "Claude Code process exited with code 1",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result.outcome).toBe("agent_failed");
+    expect(result.message).toStartWith(PAGE_REASON_STARTS.endedWithoutResult);
 });
 
 test("treats_a_success_subtype_with_is_error_as_a_failure", async () => {

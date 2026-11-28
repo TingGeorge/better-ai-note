@@ -68,7 +68,8 @@ test("answers_agent_failed_without_running_the_agent_when_the_memory_file_is_bro
     expect(response.status).toBe(500);
     expect(await response.json()).toMatchObject({
         error: "agent_failed",
-        message: expect.stringContaining("The memory of this note could not be opened"),
+        // web/src/ai.tsx (AGENT_FAILED_REASONS) picks its plain reason by this start
+        message: expect.stringMatching(/^The memory of this note could not be opened/),
     });
     expect(fake.inputs).toEqual([]);
 });
@@ -196,6 +197,7 @@ test("answers_agent_failed_in_json_and_logs_it_when_the_run_throws", async () =>
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
         error: "agent_failed",
+        // The start is what web/src/ai.tsx (AGENT_FAILED_REASONS) maps to a plain reason
         message: "The agent crashed: query() threw at once",
     });
     expect(afterCrash.status).toBe(200);
