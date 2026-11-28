@@ -174,9 +174,9 @@
 //
 //   { type: "menu"; action: "new" }   New note (Home card "New note", ⌘N): the system save panel
 //                                     asks for a name and a place; the shell makes the empty folder,
-//                                     adds it to the recent notes, then opens it, asking about unsaved
-//                                     changes in the open note at that point and only then writing the
-//                                     blank drawing (Cancel there keeps the open note; the new one
+//                                     adds it to the recent notes, then opens it, saving the open note
+//                                     at that point and only then writing the blank drawing (if that
+//                                     save fails and the user cancels, the open note stays; the new one
 //                                     stays listed). A name taken by a file or by a folder that is not
 //                                     a note: an alert asks for another name.
 //   { type: "menu"; action: "open" }  Open (Home card "Open…", sidebar "Open Other…", ⌘O): the
@@ -186,7 +186,8 @@
 //                                     or a drawing in a note folder that is not the note's drawing:
 //                                     an alert says so and nothing opens. A loose drawing: an alert
 //                                     offers to move it into a new note folder.
-//   { type: "menu"; action: "save" }  Saves the open note's drawing (⌘S).
+//   { type: "menu"; action: "save" }  Saves the open note's drawing now (⌘S), if it changed; a
+//                                     failure is always shown.
 //   { type: "openRecentNote"; path: string }
 //                                     Opens a recent note (Home row, sidebar row). `path` must be one
 //                                     of recentNotes[].path, anything else is ignored. A folder that
@@ -200,8 +201,15 @@
 //                                     the top-left. The row is the top 40 px; every other point of
 //                                     it drags the window and a double-click zooms it. Send again
 //                                     whenever they change.
-//   { type: "dirty"; value: boolean } (Kept.) Unsaved changes; the page shows "— Edited" itself.
-//   ready, autosave, library, appearance, themePreference, editState, aiSend, aiCancel: as in
+//   { type: "dirty"; value: boolean } (Kept.) The drawing has changes its file does not have yet:
+//                                     a save is pending (about 2 s), or saving failed. The page shows
+//                                     "— Edited" itself.
+//   { type: "autosave" }              The drawing changed and editing paused for 2 s: the shell saves
+//                                     it (get_scene_json, the file, mark_saved with the key). Also
+//                                     saved without asking: before another note opens, ⌘W, quitting,
+//                                     when Invic stops being the active app and before the Mac sleeps.
+//                                     Opening a note without changing it writes nothing.
+//   ready, library, appearance, themePreference, editState, aiSend, aiCancel: as in
 //   web/src/native.ts. "menu" "saveAs" is gone (a note is a folder); it is ignored.
 //
 //   Settings and Setup check. The page learns the outcome from the next set_shell_state (and
@@ -282,7 +290,8 @@
 //     an answer. The audio file is deleted then, and right after it is read for the upload; it is
 //     never kept.
 //   - The shell keeps calling these existing page methods: load_scene_json, new_scene,
-//     get_scene_json, mark_saved, get_autosave, edit, view, open_export_dialog, ai_result (and
+//     get_scene_json ({ json, key }), mark_saved ({ key }: what was saved; later edits keep the
+//     note edited), edit, view, open_export_dialog, ai_result (and
 //     the canvas tools for the AI). Home must keep Excalidraw mounted (hidden is fine):
 //     load_scene_json and the rest need its bridge. set_theme_preference is no longer called
 //     (it was for the old AppKit Settings window).
@@ -346,6 +355,17 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             store.sessionJSON(shellState: self?.shellState() ?? .null)
         }
         config.userContentController.add(self, name: "native")
+        // Saved when the user leaves Invic or the Mac goes to sleep, without waiting for the pause
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.autosave() }
+        }
+        _ = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.autosave() }
+        }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         if #available(macOS 13.3, *) { webView.isInspectable = true }
@@ -574,10 +594,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             reopenAfterReload()
         case "dirty":
             dirty = body["value"] as? Bool ?? false
-            if let file { store.setDirty(dirty, for: file) }
             updateTitle()
         case "autosave":
-            if let scene = body["scene"] as? String, let file { store.saveAutosave(scene: scene, for: file) }
+            autosave()
         case "library":
             if let items = body["items"] as? String { store.saveLibrary(items) }
         case "titlebarHoles":
@@ -698,7 +717,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     // MARK: Note commands
     //
-    // Every note is a folder the user chose (see NoteFolder.swift); only ⌘S writes its drawing.
+    // Every note is a folder the user chose (see NoteFolder.swift). Its drawing is saved on its
+    // own: after a pause in editing, and before the note is left (see "autosave" at the top).
     // Agents edit the canvas but never save or open notes.
 
     /// New note / Open / a recent note, asked for by the page (AppDelegate does them).
@@ -827,8 +847,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         "appState":{"gridSize":20,"viewBackgroundColor":"#ffffff"},"files":{}}
         """
 
-    /// A note is being opened or closed (from the unsaved-changes question to the loaded scene):
-    /// nothing else may open, close or save meanwhile.
+    /// A note is being opened or closed (from saving the one shown to the loaded scene): nothing
+    /// else may open, close or save meanwhile.
     private(set) var isSwitching = false
 
     /// Open, New, Close, Save and Quit wait while a note switches or a sheet is up.
@@ -837,11 +857,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     /// Shows the note whose drawing is `url` (inside its note folder) in place of the one shown,
-    /// after asking about unsaved changes there; Cancel keeps it. `blankScene`: the drawing does
-    /// not exist yet and is written with this, only once that question is answered. If the app
-    /// lost unsaved changes in this drawing (killed, or the page's process ended), they come
-    /// back, still unsaved. `completion` gets nil when opened, cancelled or ignored (another
-    /// switch is running), the error otherwise (the open note then stays).
+    /// after saving that one (only if the save fails can the user cancel, keeping it).
+    /// `blankScene`: the drawing does not exist yet and is written with this, only once that save
+    /// is done. If the app lost changes in this drawing that it could not save (killed, or the
+    /// page's process ended), they come back and are saved after the pause. `completion` gets nil
+    /// when opened, cancelled or ignored (another switch is running), the error otherwise (the
+    /// open note then stays).
     func open(_ url: URL, writingFirst blankScene: String? = nil, completion: @escaping (BridgeError?) -> Void) {
         guard !isSwitching else { return completion(nil) }
 
@@ -855,7 +876,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.isSwitching = false
             completion(error)
         }
-        confirmClosing { ok in
+        saveBeforeClosing { ok in
             guard ok else { return finish(nil) }
 
             // Only now, so that Cancel above leaves nothing behind
@@ -898,10 +919,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 self.aiRequest?.cancel()
                 // The words were meant for the note that is gone
                 self.voiceInput.cancel()
-                // Saved or discarded on purpose just now (confirmClosing): no recovery copy
+                // Saved or discarded on purpose just now (saveBeforeClosing): no recovery copy
                 if let old = self.file { self.store.documentClosed(old) }
                 self.file = url
                 self.dirty = recovered != nil
+                self.saveFailureShown = false
+                self.lastSavedAt = nil
                 self.store.documentOpened(url, dirty: recovered != nil)
                 self.store.noteOpened(url.deletingLastPathComponent())
                 self.updateTitle()
@@ -912,7 +935,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                     let alert = NSAlert()
                     alert.messageText = "Unsaved changes restored"
                     alert.informativeText =
-                        "“\(self.displayName)” had changes that were not saved. They are back; press ⌘S to save them."
+                        "“\(self.displayName)” had changes that could not be saved. They are back and are saved now."
                     alert.beginSheetModal(for: self.window)
                 }
                 completion(nil)
@@ -924,12 +947,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
     }
 
-    /// Closes the note (after asking about unsaved changes); the window shows Home.
+    /// Closes the note (after saving it); the window shows Home.
     func closeNote() {
         guard !isSwitching, hasDocument else { return }
 
         isSwitching = true
-        confirmClosing { ok in
+        saveBeforeClosing { ok in
             defer { self.isSwitching = false }
             guard ok, let file = self.file else { return }
 
@@ -945,117 +968,174 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
     }
 
-    /// Before closing the note or replacing it with another one: offer to save unsaved
-    /// changes. true = go ahead ("Save" succeeded or "Don't Save").
-    func confirmClosing(completion: @escaping (Bool) -> Void) {
+    /// Before closing the note or replacing it with another one: save it, without asking. Only a
+    /// save that fails asks; its Don't Save closes anyway. true = go ahead.
+    func saveBeforeClosing(completion: @escaping (Bool) -> Void) {
         guard hasDocument, dirty else { return completion(true) }
-        let alert = NSAlert()
-        alert.messageText = "Do you want to save the changes made to “\(displayName)”?"
-        alert.informativeText = "Your changes will be lost if you don't save them."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Don't Save")
-        show()
-        alert.beginSheetModal(for: window) { response in
-            switch response {
-            case .alertFirstButtonReturn: self.save { saved in completion(saved) }
-            case .alertThirdButtonReturn: completion(true)
-            default: completion(false)
-            }
+
+        save(offeringDontSave: true, completion: completion)
+    }
+
+    /// A save failed and the user was told: autosave stays quiet about it (the recovery copy
+    /// keeps the changes) until a save works or another note opens. ⌘S and closing still ask.
+    private var saveFailureShown = false
+    /// A write of the drawing is running; an autosave arriving meanwhile is dropped (the page asks
+    /// again after mark_saved if edits came in).
+    private var isSaving = false
+    /// When the open note's drawing was last written; nil since the note was opened.
+    private var lastSavedAt: Date?
+
+    /// The page's "autosave" (2 s after the last change), Invic stopping being the active app, the
+    /// Mac going to sleep: save the drawing if it changed. A failure is shown once, not at every
+    /// pause.
+    func autosave() {
+        // Mid-switch the page may already hold the next note
+        guard hasDocument, dirty, !isSwitching, !isSaving else { return }
+
+        writeDrawing { failure in
+            guard let failure, !self.saveFailureShown else { return }
+
+            self.report(failure) { _ in }
         }
     }
 
-    /// ⌘S: like other Mac apps, nothing to do when there are no unsaved changes (rewriting the
-    /// file would move the note to the top of the list with no edit).
+    /// ⌘S: save now. Like other Mac apps, nothing to do when nothing changed (rewriting the file
+    /// would move the note to the top of the list with no edit).
     func saveIfEdited() {
         guard hasDocument, dirty else { return }
 
-        save()
+        save { _ in }
     }
 
-    func save(completion: ((Bool) -> Void)? = nil) {
-        guard let url = file else {
-            completion?(false)
-            return
-        }
+    /// Saves the drawing now; a failure is shown. `offeringDontSave`: the note is being closed,
+    /// and the failure's alert can close it without saving. true = saved, or Don't Save.
+    func save(offeringDontSave: Bool = false, completion: @escaping (Bool) -> Void) {
+        writeDrawing { failure in
+            guard let failure else { return completion(true) }
 
-        let folder = url.deletingLastPathComponent()
-        guard FileManager.default.fileExists(atPath: folder.path) else {
-            return offerToRecreate(folder) { recreated in
-                guard recreated else {
-                    completion?(false)
-                    return
-                }
-
-                self.save(completion: completion)
-            }
-        }
-
-        write(to: url) { error in
-            if let error { self.showError(error) }
-            completion?(error == nil)
+            self.report(failure, offeringDontSave: offeringDontSave, completion: completion)
         }
     }
 
-    /// The open note's folder was renamed, moved or deleted in Finder: offer to make it again at
-    /// its old place so the drawing can be saved there. The moved folder is not followed.
-    private func offerToRecreate(_ folder: URL, completion: @escaping (Bool) -> Void) {
-        let place = (folder.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+    enum SaveFailure {
+        /// The note folder was renamed, moved or deleted (in Finder).
+        case folderGone(URL)
+        case error(BridgeError)
+    }
+
+    /// Says why the drawing was not saved. A note folder that is gone can be made again at its old
+    /// place (the moved folder is not followed), then the drawing is saved in it; never without
+    /// the user's click, so a folder deleted on purpose does not come back by itself.
+    private func report(
+        _ failure: SaveFailure, offeringDontSave: Bool = false, completion: @escaping (Bool) -> Void
+    ) {
+        saveFailureShown = true
         let alert = NSAlert()
-        alert.messageText = "The note folder “\(folder.lastPathComponent)” is no longer in \(place)"
-        alert.informativeText =
-            "It was renamed, moved or deleted. Invic can make the folder again there and save the drawing in it. "
-            + "The AI’s memory of the note stays with the old folder."
-        alert.addButton(withTitle: "Make Folder and Save")
-        alert.addButton(withTitle: "Cancel")
-        show()
-        alert.beginSheetModal(for: window) { response in
-            guard response == .alertFirstButtonReturn else { return completion(false) }
-
-            do {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            } catch {
-                self.showError(BridgeError("Could not make the folder \(folder.path): \(error.localizedDescription)"))
+        alert.alertStyle = .warning
+        switch failure {
+        case .folderGone(let folder):
+            let place = (folder.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+            alert.messageText = "The note folder “\(folder.lastPathComponent)” is no longer in \(place)"
+            alert.informativeText =
+                "It was renamed, moved or deleted. Invic can make the folder again there and save the drawing in it. "
+                + "The AI’s memory of the note stays with the old folder."
+            alert.addButton(withTitle: "Make Folder and Save")
+        case .error(let error):
+            guard offeringDontSave else {
+                showError(error)
                 return completion(false)
             }
 
-            completion(true)
+            alert.messageText = "“\(displayName)” could not be saved"
+            alert.informativeText = error.description
+        }
+        alert.addButton(withTitle: "Cancel")
+        if offeringDontSave {
+            alert.addButton(withTitle: "Don't Save")
+            alert.informativeText += "\n\nIf you don't save, the changes since the last save are lost."
+        }
+
+        show()
+        alert.beginSheetModal(for: window) { response in
+            let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            let button = alert.buttons.indices.contains(index) ? alert.buttons[index].title : "Cancel"
+            switch (button, failure) {
+            case ("Make Folder and Save", .folderGone(let folder)):
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                } catch {
+                    self.showError(
+                        BridgeError("Could not make the folder \(folder.path): \(error.localizedDescription)"))
+                    return completion(false)
+                }
+
+                self.save(offeringDontSave: offeringDontSave, completion: completion)
+            case ("Don't Save", _):
+                completion(true)
+            default:
+                completion(false)
+            }
         }
     }
 
-    /// Saves the canvas to `url`, the open note's drawing.
-    private func write(to url: URL, completion: @escaping (BridgeError?) -> Void) {
+    /// Writes the canvas to the open note's drawing: atomically (a temporary file renamed over
+    /// it), so a crash mid-write leaves the old drawing. When that fails, the drawing goes to its
+    /// recovery copy instead, so a crash cannot lose it either; the caller tells the user.
+    private func writeDrawing(completion: @escaping (SaveFailure?) -> Void) {
+        guard let url = file else { return completion(nil) }
+
+        isSaving = true
+        let finish = { (failure: SaveFailure?) in
+            self.isSaving = false
+            completion(failure)
+        }
         call("get_scene_json") { result in
+            let reply: JSON
             switch result {
             case .failure(let error):
-                completion(error)
-            case .success(let reply):
-                // The page reloaded meanwhile (its process ended): what it gave is not this note
-                guard self.file == url else {
-                    return completion(BridgeError("The drawing was reloaded; \(url.path) was not changed."))
-                }
+                return finish(.error(error))
+            case .success(let value):
+                reply = value
+            }
 
-                // Never an empty file in place of the drawing
-                guard let json = reply["json"]?.string, !json.isEmpty else {
-                    return completion(BridgeError("The page gave no drawing to save; \(url.path) was not changed."))
-                }
+            // The page reloaded meanwhile (its process ended): what it gave is not this note
+            guard self.file == url else {
+                return finish(.error(BridgeError("The drawing was reloaded; \(url.path) was not changed.")))
+            }
 
-                do {
-                    try Data(json.utf8).write(to: url, options: .atomic)
-                } catch {
-                    return completion(
-                        BridgeError(
-                            "Could not save \(url.path): \(error.localizedDescription)"))
-                }
-                self.call("mark_saved") { _ in
-                    self.store.setDirty(false, for: url)
-                    self.dirty = false
-                    self.updateTitle()
-                    // The saved note now goes first in the sidebar and on Home
+            // Never an empty file in place of the drawing
+            guard let json = reply["json"]?.string, !json.isEmpty else {
+                return finish(.error(BridgeError("The page gave no drawing to save; \(url.path) was not changed.")))
+            }
+
+            let folder = url.deletingLastPathComponent()
+            guard FileManager.default.fileExists(atPath: folder.path) else {
+                self.store.saveAutosave(scene: json, for: url)
+                return finish(.folderGone(folder))
+            }
+
+            // Before the write: the file's own time is never earlier (see editedMinuteChanged)
+            let savedAt = Date()
+            do {
+                // ponytail: on the main thread, as ⌘S always was; a drawing with many MB of images
+                // holds a frame or two at each pause. Upgrade: write on the Store's io queue.
+                try Data(json.utf8).write(to: url, options: .atomic)
+            } catch {
+                self.store.saveAutosave(scene: json, for: url)
+                return finish(.error(BridgeError("Could not save \(url.path): \(error.localizedDescription)")))
+            }
+
+            self.saveFailureShown = false
+            // The file has the drawing again: an older recovery copy must never come back over it
+            self.store.drawingSaved(url)
+            self.call("mark_saved", ["key": reply["key"] ?? .null]) { _ in
+                // The page's dirty message clears "— Edited". The note goes first in the sidebar and
+                // on Home; after that only its time changes, shown to the minute
+                if editedMinuteChanged(from: self.lastSavedAt, to: savedAt) {
                     self.pushShellState()
-                    NSDocumentController.shared.noteNewRecentDocumentURL(url)
-                    completion(nil)
                 }
+                self.lastSavedAt = savedAt
+                finish(nil)
             }
         }
     }
@@ -1159,8 +1239,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         return bitmap.representation(using: .png, properties: [:])
     }
 
-    /// Writes the recovery copy (when the app is killed). Gives up after 3 s so a stuck page
-    /// can never prevent quitting.
+    /// When the app is killed: saves the drawing without any alert (if that fails, to its recovery
+    /// copy). Gives up after 3 s so a stuck page can never prevent quitting.
     func flushAutosave(completion: @escaping () -> Void) {
         final class Once { var done = false }
         let once = Once()
@@ -1170,13 +1250,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.store.flush()
             completion()
         }
-        guard ready, hasDocument else { return finish() }
-        call("get_autosave") { result in
-            if case .success(let r) = result, let scene = r["scene"]?.string, let file = self.file {
-                self.store.saveAutosave(scene: scene, for: file)
-            }
-            finish()
-        }
+        guard ready, hasDocument, dirty else { return finish() }
+        writeDrawing { _ in finish() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish() }
     }
 
@@ -1245,10 +1320,10 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         voiceInput.discard()
         ready = false
 
-        // The new page starts empty: detach the note first, so that neither Save nor the empty
-        // page's autosave can write over it. Unsaved changes come back from the recovery copy
-        // when the note is opened again (once the page is ready).
-        // ponytail: changes made after the page's last autosave are lost
+        // The new page starts empty: detach the note first, so that no save can write it over the
+        // note. Changes that could not be saved come back from the recovery copy when the note is
+        // opened again (once the page is ready).
+        // ponytail: changes made since the last save (at most the 2 s autosave pause) are lost
         if let file {
             if dirty { store.keepForRecovery(file) }
             noteToReopen = file

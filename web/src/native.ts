@@ -7,7 +7,8 @@
 export type NativeMessage =
   | { type: "ready" }
   | { type: "dirty"; value: boolean }
-  | { type: "autosave"; scene: string; theme: string }
+  /** The drawing changed and editing paused for 2 s: the shell saves it (bridge.ts). */
+  | { type: "autosave" }
   | { type: "library"; items: string }
   /** The canvas colour as displayed, so the window's title bar can match it. */
   | { type: "appearance"; theme: string; background: string }

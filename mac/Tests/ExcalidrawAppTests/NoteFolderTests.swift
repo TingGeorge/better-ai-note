@@ -153,3 +153,16 @@ private let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     #expect(note["path"] == .string(home.path + "/Documents/School/演算法 Lecture 7"))
     #expect(note["location"] == .string("~/Documents/School"))
 }
+
+@Test func onlyTheFirstSaveAndANewMinuteNeedANewShellState() {
+    // A whole minute (1_795_000_020 is divisible by 60), the same in every time zone
+    let minute = Date(timeIntervalSince1970: 1_795_000_020)
+
+    let first = editedMinuteChanged(from: nil, to: minute + 10)
+    let sameMinute = editedMinuteChanged(from: minute + 10, to: minute + 59)
+    let nextMinute = editedMinuteChanged(from: minute + 59, to: minute + 61)
+
+    #expect(first)
+    #expect(!sameMinute)
+    #expect(nextMinute)
+}

@@ -4,20 +4,15 @@ import {
   CommandPalette,
   Excalidraw,
   MainMenu,
-  getSceneVersion,
   useHandleLibrary,
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import {
   displayedBackground,
-  doc,
-  flushAutosave,
-  flushPendingAutosave,
   installBridge,
+  noteSceneChange,
   noteThemeChange,
   saveLibrary,
-  scheduleAutosave,
-  setDirty,
   setThemePreference,
   themeState,
   watchEditState,
@@ -191,15 +186,9 @@ export function App({ session }: { session: Session }) {
       postNative({ type: "ready" });
     };
     waitForLoad();
-    // Write the recovery copy now (not after the autosave delay) when the user leaves the window.
-    const flush = () => flushAutosave(api);
-    const flushPending = () => flushPendingAutosave(api);
-    window.addEventListener("pagehide", flush);
-    window.addEventListener("blur", flushPending);
+    // Leaving Invic (or sleep) saves through the shell, which watches for it itself
     return () => {
       cancelled = true;
-      window.removeEventListener("pagehide", flush);
-      window.removeEventListener("blur", flushPending);
     };
   }, [api]);
 
@@ -247,10 +236,7 @@ export function App({ session }: { session: Session }) {
                 if (!api || appState.isLoading) return;
                 noteThemeChange(appState.theme);
                 syncAppearance(appState);
-                const version = getSceneVersion(elements);
-                if (doc.savedVersion === null) doc.savedVersion = session.dirty ? -1 : version;
-                setDirty(version !== doc.savedVersion);
-                scheduleAutosave(api);
+                noteSceneChange(api, session.dirty);
               }}
             >
               <CommandPalette

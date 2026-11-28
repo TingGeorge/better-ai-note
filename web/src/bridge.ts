@@ -34,9 +34,11 @@ type Params = Record<string, any>;
 // Document state (saved vs. dirty), shared with App.tsx
 
 export const doc = {
-  /** Scene version at the last open/save; null until the first onChange. */
-  savedVersion: null as number | null,
+  /** sceneKey of what the note's file holds (at the last open or save); null until the first onChange. */
+  savedKey: null as string | null,
   dirty: false,
+  /** Counts the drawings loaded, so that a save which ends after the next one loaded says nothing about it. */
+  generation: 0,
 };
 
 export function setDirty(value: boolean) {
@@ -47,60 +49,75 @@ export function setDirty(value: boolean) {
   }
 }
 
-function markSaved(api: Api) {
-  doc.savedVersion = getSceneVersion(api.getSceneElementsIncludingDeleted());
-  setDirty(false);
+/** `key`: what was saved (get_scene_json gave it); edits made since then keep the note edited. */
+function markSaved(api: Api, key = sceneKey(api)) {
+  // The save of a drawing that another one has replaced meanwhile
+  if (!key.startsWith(`${doc.generation}|`)) {
+    return;
+  }
+
+  doc.savedKey = key;
+  setDirty(sceneKey(api) !== key);
+  // Edits made while the shell wrote the file are saved after the next pause
+  scheduleAutosave();
 }
 
 // ---------------------------------------------------------------------------
-// Autosave (the app keeps the canvas across launches, like excalidraw.com)
+// Autosave: the shell writes the note's drawing once editing pauses
 
-let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
-let lastAutosaveKey = "";
-
-export function autosaveSnapshot(api: Api) {
-  const appState = api.getAppState();
-  return {
-    scene: serializeAsJSON(withoutRequestLock(api.getSceneElements()), appState, api.getFiles(), "local"),
-    theme: appState.theme,
-  };
-}
-
-function autosaveKey(api: Api) {
+/**
+ * What tells that the note's file is behind: the elements, the images and the parts of appState
+ * the file keeps (Excalidraw's export keys). Not the theme, scrolling or the selection, which the
+ * file does not hold, so they never write it.
+ */
+function sceneKey(api: Api) {
   const s = api.getAppState();
   return [
+    doc.generation,
     getSceneVersion(api.getSceneElementsIncludingDeleted()),
     Object.keys(api.getFiles()).length,
-    s.theme,
     s.viewBackgroundColor,
     s.gridModeEnabled,
+    s.gridSize,
+    s.gridStep,
   ].join("|");
 }
 
 /**
- * The recovery copy is written once editing pauses for a few seconds (each write serializes the
- * whole drawing), and right away when the window loses focus or the page goes away. Quitting
- * asks the page for a fresh copy (get_autosave), so only a forced kill can lose those seconds.
+ * "autosave" goes to the shell once the drawing has not changed for 2 s (each save serializes the
+ * whole drawing, so not at every stroke); the shell answers with get_scene_json, writes the file
+ * and calls mark_saved. Switching notes, closing, quitting and sleep save at once (the shell).
+ * ponytail: someone who keeps editing without a 2 s pause is not saved until they pause, and a
+ * crash loses that stretch. Upgrade: also save at most every ~30 s while edits go on.
  */
-const AUTOSAVE_DELAY = 3000;
+const AUTOSAVE_DELAY = 2000;
 
-export function scheduleAutosave(api: Api) {
-  clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => flushAutosave(api), AUTOSAVE_DELAY);
+let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+let lastChangeKey = "";
+
+/**
+ * Every onChange: "— Edited" while the file is behind, and the save once editing pauses.
+ * `sessionDirty`: the drawing the page started with is not what the file holds.
+ */
+export function noteSceneChange(api: Api, sessionDirty: boolean) {
+  const key = sceneKey(api);
+  doc.savedKey ??= sessionDirty ? "" : key;
+  setDirty(key !== doc.savedKey);
+  // Scrolling, zooming and selecting are no edit: the pause goes on
+  if (key === lastChangeKey) {
+    return;
+  }
+
+  lastChangeKey = key;
+  scheduleAutosave();
 }
 
-export function flushAutosave(api: Api) {
+function scheduleAutosave() {
   clearTimeout(autosaveTimer);
   autosaveTimer = undefined;
-  const key = autosaveKey(api);
-  if (key === lastAutosaveKey) return;
-  lastAutosaveKey = key;
-  postNative({ type: "autosave", ...autosaveSnapshot(api) });
-}
-
-/** Writes the recovery copy now if a change is waiting for the autosave delay. */
-export function flushPendingAutosave(api: Api) {
-  if (autosaveTimer !== undefined) flushAutosave(api);
+  if (doc.dirty) {
+    autosaveTimer = setTimeout(() => postNative({ type: "autosave" }), AUTOSAVE_DELAY);
+  }
 }
 
 /**
@@ -1163,11 +1180,14 @@ async function loadSceneJson(api: Api, p: Params) {
   );
   api.updateScene({ elements: data.elements, appState: data.appState as any, captureUpdate: CaptureUpdateAction.NEVER });
   api.addFiles(Object.values(data.files));
+  doc.generation++;
   api.history.clear();
   zoomToFit(api);
   if (p.dirty) {
-    doc.savedVersion = -1;
+    // Restored changes: saved after the pause, like any edit
+    doc.savedKey = "";
     setDirty(true);
+    scheduleAutosave();
   } else markSaved(api);
   return { elementCount: liveElements(api).length };
 }
@@ -1176,6 +1196,7 @@ function newScene(api: Api) {
   discardDrafts();
   forgetRequestLock();
   api.resetScene();
+  doc.generation++;
   api.history.clear();
   markSaved(api);
   return {};
@@ -1239,12 +1260,12 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
   // Used by the Mac app itself:
   get_scene_json: (api) => ({
     json: serializeAsJSON(withoutRequestLock(api.getSceneElements()), api.getAppState(), api.getFiles(), "local"),
+    key: sceneKey(api),
   }),
-  get_autosave: (api) => autosaveSnapshot(api),
   load_scene_json: loadSceneJson,
   new_scene: newScene,
-  mark_saved: (api) => {
-    markSaved(api);
+  mark_saved: (api, p) => {
+    markSaved(api, typeof p.key === "string" ? p.key : undefined);
     return {};
   },
   status: (api) => ({ dirty: doc.dirty, elementCount: liveElements(api).length }),

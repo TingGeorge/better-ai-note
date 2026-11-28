@@ -6,10 +6,10 @@ import Foundation
 /// App state kept in ~/Library/Application Support/Invic/:
 /// - recent notes (folders), theme, the other settings (not the speech-to-text key: Keychain.swift)
 ///   and library;
-/// - the drawings open in this session, each with a recovery copy (autosave/<hash>.excalidraw).
-///   A recovery copy never touches the user's file: only ⌘S does. It is used only if the app
-///   was killed with unsaved changes in that drawing; a normal close or quit (after "Save" /
-///   "Don't Save") discards it.
+/// - the drawings open in this session, and a recovery copy (autosave/<hash>.excalidraw) of one
+///   whose own file could not be saved (its folder gone, a full disk). The drawing is saved to
+///   its file within seconds of each change, so the copy is written only when that fails, and
+///   used only if the app was then killed; the next good save, a close or a quit discards it.
 @MainActor
 final class Store {
     private struct OpenFile: Codable {
@@ -33,7 +33,7 @@ final class Store {
     }
 
     let directory = AppPaths.supportDirectory
-    /// The drawings open in this session and whether each has unsaved changes.
+    /// The drawings open in this session and whether each has a recovery copy newer than its file.
     private var open: [(url: URL, dirty: Bool)] = []
     /// "light" / "dark", or nil to follow the system.
     private var theme: String?
@@ -110,10 +110,14 @@ final class Store {
         io.async { try? FileManager.default.removeItem(at: file) }
     }
 
-    func setDirty(_ value: Bool, for url: URL) {
-        guard let i = open.firstIndex(where: { key($0.url) == key(url) }), open[i].dirty != value else { return }
-        open[i].dirty = value
+    /// The drawing was written to its file: its recovery copy, if a failed save left one, goes.
+    /// Nothing is written when there was none (the usual case, at every autosave).
+    func drawingSaved(_ url: URL) {
+        guard let i = open.firstIndex(where: { key($0.url) == key(url) }), open[i].dirty else { return }
+
+        open[i].dirty = false
         persistState()
+        discardAutosave(for: url)
     }
 
     func noteOpened(_ folder: URL) {
@@ -181,12 +185,18 @@ final class Store {
         persistState()
     }
 
+    /// The drawing could not be saved to its file: keep it here until it is, so a crash cannot
+    /// lose it.
     func saveAutosave(scene: String, for url: URL) {
-        guard open.contains(where: { key($0.url) == key(url) }) else { return }
+        guard let i = open.firstIndex(where: { key($0.url) == key(url) }) else { return }
         let file = autosaveURL(for: url)
         io.async {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data(scene.utf8).write(to: file, options: .atomic)
+        }
+        if !open[i].dirty {
+            open[i].dirty = true
+            persistState()
         }
     }
 
