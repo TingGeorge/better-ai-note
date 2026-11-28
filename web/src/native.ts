@@ -15,7 +15,7 @@ export type NativeMessage =
     /** The drawing changed and editing paused for 2 s: the shell saves it (bridge.ts). */
     | { type: "autosave" }
     | { type: "library"; items: string }
-    /** The canvas colour as displayed, so the window's title bar can match it. */
+    /** The canvas colour as displayed (at Home, Home's), so the window's title bar can match it. */
     | { type: "appearance"; theme: string; background: string }
     | { type: "menu"; action: "new" | "open" | "save" }
     /** Opens one of the shell's recent notes (Home row, sidebar row). See shell.tsx. */

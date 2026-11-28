@@ -2259,6 +2259,20 @@ test("dark mode", async (t) => {
         assert.deepEqual(card, { background: rgb("#2a2a2d"), fades: 0 });
     });
 
+    await t.test("the window's colour: Home's at Home, the canvas's in a note", async () => {
+        const h = await home("dark");
+        t.after(() => h.close());
+        const lastBackground = () =>
+            h.messages.filter((m) => m.type === "appearance").at(-1)?.background;
+        await waitFor(() => lastBackground(), 3000, "appearance sent");
+
+        assert.equal(lastBackground(), "#1e1e20", "Home");
+        ok(await h.call("set_shell_state", NOTE_OPEN));
+        await waitFor(() => lastBackground() === "#121212", 3000, "the dark canvas in a note");
+        ok(await h.call("set_shell_state", { ...NOTE_OPEN, note: null }));
+        await waitFor(() => lastBackground() === "#1e1e20", 3000, "Home again");
+    });
+
     await t.test("Excalidraw's own Dark mode item turns the whole page dark", async () => {
         const h = await startHarness({ session: { theme: "light" } });
         t.after(() => h.close());
