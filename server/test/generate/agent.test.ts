@@ -410,6 +410,25 @@ test.each(["usage_limit_reached", "model_requires_usage_credits"])(
     },
 );
 
+// Claude Code's own rule reads only the result, so an earlier frame's tag does not stick
+test("a_usage_limit_frame_followed_by_a_500_result_is_a_server_error", async () => {
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            assistantErrorMessage("rate_limit", "You've hit your limit", {
+                api_error: "usage_limit_reached",
+            }),
+            assistantErrorMessage("server_error", "API Error: 500 Internal server error."),
+            resultMessage({ is_error: true, api_error_status: 500, result: "API Error: 500" }),
+        ],
+        thenThrow: "Claude Code returned an error result: 500",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "server_error" });
+});
+
 test("a_429_without_api_error_is_overloaded_even_after_a_rejected_rate_limit_event", async () => {
     // What Claude Code 2.1.332 writes for a 429 that is not the plan's limit (read in its binary)
     const shortLivedText =

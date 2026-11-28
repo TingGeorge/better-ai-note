@@ -46,7 +46,8 @@ type RunFacts = {
     thrownError?: string;
     result?: SDKResultMessage;
     assistantError?: SDKAssistantMessageError;
-    // Claude Code's own @internal tag for the API error, e.g. "usage_limit_reached" (not in sdk.d.ts)
+    // Claude Code's own @internal tag for the API error, e.g. "usage_limit_reached" (not in sdk.d.ts):
+    // the result's, or the last frame's when the run ends without a result
     apiError?: string;
     // An assistant frame had an error but no is_api_error_message, so this Claude Code does not tag
     // its API errors. A run with no error frame says nothing, so it stays false then.
@@ -306,16 +307,17 @@ function noteMessage(message: SDKMessage, facts: RunFacts): void {
     // Only the first result counts
     if (message.type === "result" && facts.result === undefined) {
         facts.result = message;
-        noteInternalApiErrorFields(message, facts);
+
+        // Claude Code's own rule reads only the result, so a frame's tag, maybe from an earlier
+        // API call, only counts for a run that ends without a result
+        facts.apiError = internalApiError(message);
     }
 }
 
 // Claude Code's @internal fields, not in sdk.d.ts: the SDK passes each line of Claude Code's
 // output through as is, so they are there when Claude Code sends them
 function noteInternalApiErrorFields(message: SDKMessage, facts: RunFacts): void {
-    if ("api_error" in message && typeof message.api_error === "string") {
-        facts.apiError = message.api_error;
-    }
+    facts.apiError = internalApiError(message) ?? facts.apiError;
 
     const isTagged = "is_api_error_message" in message && message.is_api_error_message === true;
     const isUntaggedErrorFrame =
@@ -323,6 +325,14 @@ function noteInternalApiErrorFields(message: SDKMessage, facts: RunFacts): void 
     if (isUntaggedErrorFrame) {
         facts.cliLeavesApiErrorsUntagged = true;
     }
+}
+
+function internalApiError(message: SDKMessage): string | undefined {
+    if ("api_error" in message && typeof message.api_error === "string") {
+        return message.api_error;
+    }
+
+    return undefined;
 }
 
 // The init message's list is the filtered one (mcpServerStatus() lists the canvas server's tools
