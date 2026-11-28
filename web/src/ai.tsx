@@ -31,9 +31,11 @@ import { lockForRequest, unlockAfterRequest } from "./lock";
 import { type AiErrorKind, postNative, type VoiceError } from "./native";
 import {
     CANCEL_AI_REQUEST_EVENT,
+    isPanelOpen,
     OPEN_PANEL_EVENT,
     openSettings,
     openSetup,
+    PANEL_CLOSED_EVENT,
     TOGGLE_AI_INPUT_EVENT,
 } from "./panels";
 import "./ai.css";
@@ -727,9 +729,9 @@ export function AiPanel({ api }: { api: Api }) {
 
     // A status toast with nothing to press goes by itself once it has been on screen a while; not
     // while the pointer is on it, and the time only runs while the window is in front (a request
-    // takes minutes: its result must not go unseen). It leaves through its exit copy. A failure that
-    // asks the user to act, and a reply shown nowhere else, stay. Screen readers have it already:
-    // the live region reads it as it lands.
+    // takes minutes: its result must not go unseen), with no Settings or Setup check over it. It
+    // leaves through its exit copy. A failure that asks the user to act, and a reply shown nowhere
+    // else, stay. Screen readers have it already: the live region reads it as it lands.
     const [heldToast, setHeldToast] = useState<Toast | null>(null);
     const dismissesItself =
         showsResultToast && !!resultToast?.isStatus && !resultToast.action && !resultToast.isReply;
@@ -745,7 +747,8 @@ export function AiPanel({ api }: { api: Api }) {
         // ponytail: a pause starts the full time again, not the time that was left.
         const restart = () => {
             clearTimeout(timer);
-            if (!document.hidden && document.hasFocus()) {
+            const isSeen = !document.hidden && document.hasFocus() && !isPanelOpen();
+            if (isSeen) {
                 timer = setTimeout(dismiss, TOAST_DISMISS_MS);
             }
         };
@@ -754,11 +757,16 @@ export function AiPanel({ api }: { api: Api }) {
         window.addEventListener("focus", restart);
         window.addEventListener("blur", pause);
         document.addEventListener("visibilitychange", restart);
+        // Sent before the panel is drawn, so it pauses without looking for one.
+        window.addEventListener(OPEN_PANEL_EVENT, pause);
+        window.addEventListener(PANEL_CLOSED_EVENT, restart);
         return () => {
             clearTimeout(timer);
             window.removeEventListener("focus", restart);
             window.removeEventListener("blur", pause);
             document.removeEventListener("visibilitychange", restart);
+            window.removeEventListener(OPEN_PANEL_EVENT, pause);
+            window.removeEventListener(PANEL_CLOSED_EVENT, restart);
         };
     }, [dismissesItself, isHeld, resultToast]);
     const holdToast = {

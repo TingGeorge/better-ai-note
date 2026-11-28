@@ -24,6 +24,7 @@ import {
     isPanelOpen,
     OPEN_PANEL_EVENT,
     openSetup,
+    PANEL_CLOSED_EVENT,
     type PanelName,
 } from "./panels";
 import type { ClaudeCode, Settings, ShellState } from "./shell";
@@ -204,6 +205,8 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
         }
 
         wasOpen.current = false;
+        // Here, not in Dialog's cleanup: Settings' Open Setup swaps one Dialog for another.
+        window.dispatchEvent(new Event(PANEL_CLOSED_EVENT));
         const target =
             opener.current instanceof HTMLElement && opener.current.isConnected
                 ? opener.current

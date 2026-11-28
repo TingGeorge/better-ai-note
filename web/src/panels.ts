@@ -5,6 +5,9 @@ export type PanelName = "settings" | "setup";
 
 export const OPEN_PANEL_EVENT = "open-panel";
 
+/** The last panel went away (dialogs.tsx): what waited behind it (the AI's toast) goes on. */
+export const PANEL_CLOSED_EVENT = "panel-closed";
+
 /** The shell's Ask AI… (⌘J) and Stop AI Request (⌘.) menu items, read by ai.tsx (bridge.ts). */
 export const TOGGLE_AI_INPUT_EVENT = "toggle-ai-input";
 export const CANCEL_AI_REQUEST_EVENT = "cancel-ai-request";

@@ -7337,6 +7337,56 @@ test("failures that ask the user to act, Undo, and a reply that changed nothing 
     await gone();
 });
 
+test("a status toast waits while Settings or the Setup check covers it", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const { p, sends, toast, pass, ask, closeInput, gone } = await toastClock(h);
+    const panel = () =>
+        p.evaluate(() => document.querySelector(".panel-overlay")?.dataset.panel ?? null);
+    const BUSY = "The AI is still working on another request.";
+
+    await ask("Draw a cat", { error: "busy" });
+    await closeInput();
+    await pass(2000);
+    ok(await h.call("open_settings"));
+    await waitFor(async () => (await panel()) === "settings", 3000, "Settings");
+    await pass(10_000);
+    assert.equal(await toast(), BUSY, "Settings opened over it: no time passes");
+    // Settings' Open Setup swaps one panel for the other: still covered
+    await p.evaluate(() =>
+        window.dispatchEvent(new CustomEvent("open-panel", { detail: "setup" })),
+    );
+    await waitFor(async () => (await panel()) === "setup", 3000, "the Setup check");
+    await pass(10_000);
+    assert.equal(await toast(), BUSY, "swapped for the Setup check: no time passes");
+    ok(await h.call("close_panel"));
+    await waitFor(async () => (await panel()) === null, 3000, "closed");
+    await pass(4499);
+    assert.equal(await toast(), BUSY, "uncovered: the full time again");
+    await pass(1);
+    await gone();
+
+    await p.clock.resume();
+    await p.click(".ai-button");
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.type("Draw a dog");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().at(-1)?.request === "Draw a dog", 5000, "aiSend");
+    ok(await h.call("open_settings"));
+    await waitFor(async () => (await panel()) === "settings", 3000, "Settings");
+    await p.clock.pauseAt((await p.evaluate(() => Date.now())) + 100);
+    ok(await h.call("ai_result", { error: "cancelled" }));
+    await waitFor(async () => (await toast()) !== null, 3000, "toast under Settings");
+    await pass(10_000);
+    assert.notEqual(await toast(), null, "landed under Settings: no time passes");
+    ok(await h.call("close_panel"));
+    await waitFor(async () => (await panel()) === null, 3000, "closed");
+    await pass(4499);
+    assert.notEqual(await toast(), null, "seen only now: the full time");
+    await pass(1);
+    await gone();
+});
+
 test("⌘. cancels a running AI request; the input opens again with it", async (t) => {
     const h = await startHarness();
     t.after(() => h.close());
