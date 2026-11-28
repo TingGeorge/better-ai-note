@@ -366,6 +366,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func toggleDarkMode(_ sender: Any?) { canvas?.view("toggleTheme") }
     @objc func toggleLibrary(_ sender: Any?) { canvas?.view("toggleLibrary") }
 
+    @objc func askAI(_ sender: Any?) { canvas?.toggleAIInput() }
+    @objc func stopAIRequest(_ sender: Any?) { canvas?.cancelAIRequest() }
+
     /// Settings are a panel in the page.
     @objc func showSettings(_ sender: Any?) { canvas?.openSettings() }
 
@@ -376,6 +379,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return canvas?.hasDocument == true
         case #selector(newDocument(_:)), #selector(openDocument(_:)):
             return canvas?.isBusy == false
+        case #selector(askAI(_:)):
+            return canvas?.hasDocument == true && canvas?.isBusy == false
+        case #selector(stopAIRequest(_:)):
+            return canvas?.isAIRequestRunning == true
         case #selector(saveDocument(_:)):
             return canvas?.hasDocument == true && canvas?.isBusy == false
         case #selector(exportImage(_:)),
@@ -452,6 +459,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            // The page's AI input, as its AI button opens it; ⌘J is none of Excalidraw's shortcuts
+            item("Ask AI…", #selector(askAI(_:)), "j", target: self),
+            item("Stop AI Request", #selector(stopAIRequest(_:)), ".", target: self),
         ])
         submenu("View", [
             item("Zoom In", #selector(zoomIn(_:)), "+", target: self),

@@ -762,6 +762,27 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         callRaw("ai_result", answer.text) { _ in }
     }
 
+    /// An AI request is running (Edit > Stop AI Request is enabled).
+    var isAIRequestRunning: Bool { aiRequest != nil }
+
+    /// Edit > Ask AI… (⌘J): the page opens its AI input, or closes it when it is open.
+    func toggleAIInput() {
+        guard hasDocument else { return }
+
+        show()
+        call("toggle_ai_input") { _ in }
+    }
+
+    /// Edit > Stop AI Request (⌘.): the page's own Cancel, so it looks the same as its button. A
+    /// page without that method still gets its cancelled ai_result from the request itself.
+    func cancelAIRequest() {
+        call("cancel_ai_request") { result in
+            if case .failure = result {
+                self.aiRequest?.cancel()
+            }
+        }
+    }
+
     /// The open note's folder, where the server keeps its memory.jsonl. nil at Home.
     private var noteFolder: URL? {
         file?.deletingLastPathComponent()
@@ -1523,6 +1544,17 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 final class CanvasWebView: WKWebView {
     override var mouseDownCanMoveWindow: Bool { false }
 
+    /// The page sees key equivalents before the menu bar; a few menu shortcuts go to the menu
+    /// first (menuFirstShortcuts).
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let key = event.charactersIgnoringModifiers ?? ""
+        let isMenuFirst = goesToMenuFirst(key: key, modifiers: event.modifierFlags)
+        if isMenuFirst, NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     var textEditing = false
     private var standardAction: Selector?
 
@@ -1548,6 +1580,28 @@ final class CanvasWebView: WKWebView {
             undoManager?.redo()
         }
     }
+}
+
+/// Menu shortcuts the page would otherwise take for its own: Excalidraw opens its search on ⌃⌘F
+/// (it reads ⌘F with any extra key) and saves a file on ⌃⌘S; ⌘N, ⌘O, ⌘, and ⌘J stay the app's
+/// while a text field in the page has the keyboard. Text editing shortcuts (⌘Z, ⌘C, ⌘A…) are not
+/// here: the page does those. A disabled item still takes its shortcut (NSMenu answers true), so
+/// ⌘. (Stop AI Request) is not here: the page gets it first and does not use it, and with nothing
+/// running it stays WebKit's Escape.
+let menuFirstShortcuts: [(key: String, modifiers: NSEvent.ModifierFlags)] = [
+    ("f", [.control, .command]),
+    ("s", [.control, .command]),
+    ("n", .command),
+    ("o", .command),
+    (",", .command),
+    ("j", .command),
+]
+
+/// Whether a key equivalent goes to the menu bar before the page. `key`: the event's
+/// charactersIgnoringModifiers (Shift is in it, so ⌘⇧N is "N").
+func goesToMenuFirst(key: String, modifiers: NSEvent.ModifierFlags) -> Bool {
+    let pressed = modifiers.intersection([.command, .control, .option, .shift])
+    return menuFirstShortcuts.contains { $0.key == key && $0.modifiers == pressed }
 }
 
 /// Holds the web view and the title bar drag area, and does the Edit menu's actions for the
