@@ -7337,6 +7337,31 @@ test("failures that ask the user to act, Undo, and a reply that changed nothing 
     await gone();
 });
 
+test("a status toast that lands under the pointer waits until the pointer leaves", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const { p, toast, inputOpen, pass, ask } = await toastClock(h);
+
+    await ask("Draw a cat", { error: "busy" });
+    assert.equal(await inputOpen(), true, "the toast under the open input");
+    const place = await p.evaluate(() => {
+        const r = document.querySelector(".ai-toast:not([data-leaving])").getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    await pass(4500);
+    await waitFor(async () => (await toast()) === null, 2000, "the first toast gone");
+    // The pointer waits where the toast was; the next one lands there without it moving
+    await p.mouse.move(place.x, place.y);
+    await ask("Draw a dog", { error: "busy" });
+    await pass(10_000);
+    assert.notEqual(await toast(), null, "under the pointer: no time passes");
+    await p.mouse.move(640, 300);
+    await pass(4499);
+    assert.notEqual(await toast(), null, "the pointer left: the full time");
+    await pass(1);
+    await waitFor(async () => (await toast()) === null, 2000, "gone");
+});
+
 test("a status toast waits while Settings or the Setup check covers it", async (t) => {
     const h = await startHarness();
     t.after(() => h.close());

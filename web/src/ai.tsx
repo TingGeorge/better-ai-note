@@ -753,6 +753,11 @@ export function AiPanel({ api }: { api: Api }) {
             }
         };
         const pause = () => clearTimeout(timer);
+        // Landed under a pointer that has not moved since: no mouseenter comes, yet it is on it.
+        if (toastBox.current?.matches(":hover")) {
+            setHeldToast(shown);
+            return;
+        }
         restart();
         window.addEventListener("focus", restart);
         window.addEventListener("blur", pause);
