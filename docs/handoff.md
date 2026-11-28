@@ -13,7 +13,7 @@
 
 ## 現在做到哪
 
-**第 1–8 部分都寫好、commit 了**（`main`，比 `origin/main` 多 16 個 commit，沒 push；使用者說 push 才 push）。
+**第 1–8 部分都寫好、commit 了**（`main`，比 `origin/main` 多 20 個左右的 commit，沒 push（用 `git log origin/main..main` 看）；使用者說 push 才 push）。
 
 | 部分 | 內容 | commit | 審查 |
 |---|---|---|---|
@@ -31,14 +31,32 @@
 | 8 | 網頁的麥克風按鈕 | `4e0e114` | 有，修正在 `fb41b23` |
 | 收尾 | 拿掉 Swift 的 `excalidraw-mcp` | `1e779fd` | — |
 
+最後一次實測（2026-11-28，`build/Invic.app` 是用現在的程式 build 的，85 MB，zip 41 MB，簽章驗證通過）：
+
+- 測試全過：`web` 138、`server` 116、`mac` 的 `swift test` 51。
+- **螢幕整段時間都是鎖著的，所以沒有截圖、沒有真的滑鼠鍵盤。** 用暫時的除錯入口（在 App 的頁面裡執行 JS；測完已拿掉，重新 build 後確認不在）操作頁面，以頁面狀態、socket、log、檔案判斷：
+  - 啟動：外殼回 `claudeCode.state: "found"`（2.1.332、已登入），狀態列「Claude Code ready」，沒有跳出 Setup check。
+  - 首頁、最近的筆記、點列開筆記、用 `open` 開筆記資料夾、標題列和狀態列的文字、側邊欄開關和標記：正常。
+  - 草稿流程（真的 Haiku）：處理中畫布維持 2 個東西、交出去的那個鎖住；完成後一次變 8 個；提示上的 Undo 一次退回 2；redo 回到 8；存檔裡沒有鎖。Cancel：0.28 秒出現取消的提示、畫布不變、log 記 `cancelled`、4 秒後沒有 `claude` 子程序。
+  - 記憶：`memory.jsonl` 在筆記資料夾；關掉 App 重開後再問，不用工具就答得出之前畫了什麼。
+  - 設定面板、改模型、從狀態列開的 Setup check 和它的 Continue：正常。頁面沒有 console 錯誤，字型都載得到。
+- 不靠畫面查過的：只會開一個 Invic；伺服器只聽 127.0.0.1、沒 token 回 401；正常關閉和 `kill -9` 後伺服器 1 秒內消失；伺服器被殺會自動重啟一次。
+
 還沒做的：
 
-- **重新 `scripts/build-app.sh`，在真的 App 裡整個跑一遍。** `build/Invic.app` 是 04:42 build 的（第 3 部分之後、第 4 部分之前），第 4–8 部分都還沒在真的 App 裡跑過。做的那一晚螢幕是鎖著的，computer-use 不能截圖，所以畫面也沒在真的 App 裡和 Figma 對照過。
-- 第 8 部分網頁的審查和修正。
-- 拿掉 `web/test/mcp.test.mjs` 和 `@modelcontextprotocol/sdk`：正在由別人做（見「之後要拿掉的東西」）。
-- 量 App 的大小；CI（見「環境」）。
+- **在真的 App 裡看畫面、對照 Figma。** 需要螢幕解鎖。到現在所有的 Figma 對照都是無頭 Chrome 的畫面（`docs/figma/built/`）。沒在 App 裡做過的操作：新筆記的存檔視窗、⌘W 回首頁、切換筆記時「要不要儲存」的視窗、從 Finder 點兩下開啟、語音、STT 的 Test。
+- `web/test/` 的 `*-mac*` 測試（只能在 CI 跑）標了 `// TODO: rewrite` 的地方還沒改寫。
+- CI（見「環境」）；`docs/excalidraw/` 裡三張圖的原始檔還是舊的標籤（`backend-components`、`backend-generate-flow`、`request-flow`）。
 
-其他要知道的：網頁測試跑五次有一次出現 2 個失敗（當時別的子代理也在跑，沒查出是哪兩個）；`8b3c5cf` 誤帶了刪除 `StartWindowController.swift`，到 `eb433df` 才恢復 `mac/` 可 build。
+實測時發現、沒改的：
+
+- 畫布工具（`get_scene`、`add_elements` 等）在 AI 請求之外一律被頁面拒絕，所以不能再用 `bridge-call.mjs` 從外面讀或改畫布；`status`、`diagnostics`、`window_info`、`zoom_to_fit` 還能用。
+- 從終端機啟動 Invic 時，終端機的環境變數會整個傳給伺服器（設計如此；只有 `ACCESS_TOKEN` 和 `STT_*` 在啟動 Claude Code 前拿掉）。從 Finder 啟動沒有這個問題。
+- 舊格式的「最近檔案」沒有轉成新的「最近的筆記」，新的清單從空的開始。
+- File 選單多一個「Close All」，推測是 AppKit 自動加的，沒在畫面上看過。
+- 被取消的請求會留在記憶裡（截圖和一句「使用者中斷了請求」），AI 之後會提到它。
+
+其他要知道的：`8b3c5cf` 誤帶了刪除 `StartWindowController.swift`，到 `eb433df` 才恢復 `mac/` 可 build；審查用的兩個 `git worktree` 登記還在（指到暫存資料夾裡的 `rv-fc6955d` 和 `wt`），要拿掉用 `git worktree remove`，沒有替使用者刪。
 
 ## 要使用者決定的事
 
@@ -162,7 +180,6 @@
 
 | 東西 | 狀態 | 要一起動的 |
 |---|---|---|
-| `web/test/mcp.test.mjs` 和 `web/package.json` 的 `@modelcontextprotocol/sdk`（只有那個測試在用） | **正在拿掉**（別人在做） | **陷阱**：`ui-mac.test.mjs` 開頭說它接在 `mcp.test.mjs` 之後跑，靠它留下一份開著的畫布；刪掉後要另外想辦法開畫布。`web/test/fake-app.mjs` 要留（伺服器的畫布測試在用）。 |
 
 其他的（Swift MCP、外部 agent 的 setup、「AI agent connected」、AppKit 的首頁和設定視窗、universal build、每個工具直接 commit 到畫布、連到 excalidraw-mac README 的 Help）都已經拿掉。
 
@@ -322,7 +339,7 @@ mcpServersDelivery: "initialize",  // 不加會印 deprecation 警告
 - `~/Desktop/ai-note-test/`（實驗的記憶檔）
 - `~/.claude/projects/-Users-apple-Desktop-ai-note-test/`（SDK 留的副本）
 
-`build/Invic.app`、`build/Invic-macOS.zip` 是 04:42 build 的舊版，不在 git 裡；下次跑 `scripts/build-app.sh` 會自動換掉。
+`build/Invic.app`、`build/Invic-macOS.zip` 是用現在的程式 build 的，不在 git 裡；下次跑 `scripts/build-app.sh` 會自動換掉。
 
 ## 和這位使用者工作的方式
 
