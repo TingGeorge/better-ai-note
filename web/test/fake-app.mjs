@@ -3,8 +3,9 @@
 // and can't open or save files), and forwards canvas operations to the real
 // page running in headless Chromium. openFile() and save() play the user's
 // part (File > Open, ⌘S).
+
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { startHarness, waitFor } from "./harness.mjs";
 

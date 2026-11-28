@@ -3,8 +3,9 @@
 // sends, and `call()` drives `window.excalidrawBridge` like the app does.
 // Any request that leaves the local server is recorded, to prove the page
 // works offline.
-import { createServer } from "node:http";
+
 import { readFile, stat } from "node:fs/promises";
+import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";

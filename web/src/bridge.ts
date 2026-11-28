@@ -21,7 +21,7 @@ import {
     serializeAsJSON,
 } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { discardDrafts, requireDraft, type Draft } from "./draft";
+import { type Draft, discardDrafts, requireDraft } from "./draft";
 import { clipboardWithoutRequestLock, forgetRequestLock, withoutRequestLock } from "./lock";
 import { postNative } from "./native";
 import { isPanelOpen, openSettings } from "./panels";

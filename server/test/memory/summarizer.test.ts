@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Options, SessionStoreEntry, query } from "@anthropic-ai/claude-agent-sdk";
+import type { Options, query, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import { writeSummary } from "../../src/memory/summarizer.ts";
 
 const GOOD_SUMMARY =

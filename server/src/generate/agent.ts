@@ -1,7 +1,7 @@
 import {
-    query,
     type Options,
     type Query,
+    query,
     type SDKAssistantMessageError,
     type SDKMessage,
     type SDKResultMessage,

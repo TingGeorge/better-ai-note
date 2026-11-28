@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useRef, useState } from "react";
 import {
     CaptureUpdateAction,
     CommandPalette,
@@ -7,6 +6,8 @@ import {
     useHandleLibrary,
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AiPanel } from "./ai";
 import {
     displayedBackground,
     installBridge,
@@ -18,13 +19,12 @@ import {
     watchEditState,
     watchSystemAppearance,
 } from "./bridge";
-import { installMacPolish } from "./macPolish";
-import { installPinchZoom } from "./pinchZoom";
-import { uiStrings } from "./i18n";
-import { loadLibrary, postNative, type Session } from "./native";
-import { AiPanel } from "./ai";
-import { Home, Sidebar, StatusBar, TitleBar, useShellState, useSidebarOpen } from "./shell";
 import { Panels } from "./dialogs";
+import { uiStrings } from "./i18n";
+import { installMacPolish } from "./macPolish";
+import { loadLibrary, postNative, type Session } from "./native";
+import { installPinchZoom } from "./pinchZoom";
+import { Home, Sidebar, StatusBar, TitleBar, useShellState, useSidebarOpen } from "./shell";
 
 const menu = (action: "new" | "open" | "save") => () => postNative({ type: "menu", action });
 

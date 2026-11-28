@@ -4,21 +4,22 @@
 // The shell owns the settings and Claude Code's state (set_shell_state) and does the work; the
 // page sends the user's choices (contract: the comment at the top of CanvasController.swift).
 // States no frame shows are composed from the frames' own pieces; each is marked "No design".
+
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import {
+    type FocusEvent,
+    type KeyboardEvent,
+    type MouseEvent,
+    type ReactNode,
     useEffect,
     useLayoutEffect,
     useReducer,
     useRef,
     useState,
-    type FocusEvent,
-    type KeyboardEvent,
-    type MouseEvent,
-    type ReactNode,
 } from "react";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { setThemePreference, themeState } from "./bridge";
 import { postNative, type SettingsMessage } from "./native";
-import { OPEN_PANEL_EVENT, isPanelOpen, openSetup, type PanelName } from "./panels";
+import { isPanelOpen, OPEN_PANEL_EVENT, openSetup, type PanelName } from "./panels";
 import type { ClaudeCode, Settings, ShellState } from "./shell";
 import "./dialogs.css";
 

@@ -44,7 +44,7 @@
     <script>
       // The shell's first screen, from the startup data the app sets before this page runs
       // (window.__invicSession, see native.ts). Without it (the page opened outside the app): Home.
-      (function () {
+      (() => {
         var shell = (window.__invicSession || {}).shellState || {};
         var note = shell.note || shell.opening;
         var sidebarOpen = false;
@@ -103,7 +103,7 @@
             viewAll.append("View all (", String(notes.length), ")");
             document.getElementById("startup-recent-header").appendChild(viewAll);
           }
-          notes.slice(0, 5).forEach(function (recent) {
+          notes.slice(0, 5).forEach((recent) => {
             var row = part("button", "home-recent-row");
             var name = part("span", "home-recent-name");
             name.dir = "auto";

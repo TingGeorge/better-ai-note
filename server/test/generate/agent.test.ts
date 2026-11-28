@@ -2,9 +2,9 @@ import { afterAll, expect, test } from "bun:test";
 import type {
     Options,
     Query,
+    query,
     SDKUserMessage,
     SessionStore,
-    query,
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { CANVAS_TOOL_NAMES } from "../../src/canvas/index.ts";

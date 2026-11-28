@@ -5,7 +5,7 @@
 // - the fonts, with their license texts from licenses/fonts/.
 // Writes dist/THIRD_PARTY_NOTICES.txt (copied into the app) and ../THIRD_PARTY_NOTICES.md
 // (the repository's copy; CI checks it is up to date).
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 

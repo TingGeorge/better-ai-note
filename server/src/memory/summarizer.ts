@@ -3,10 +3,9 @@ import {
     type SDKResultMessage,
     type SessionStoreEntry,
 } from "@anthropic-ai/claude-agent-sdk";
-
-import { claudeCodeProcess } from "../claude-code.ts";
 // Imported as text, so `bun build --compile` puts it inside the program
 import summarizerRules from "../../prompts/summarizer.txt" with { type: "text" };
+import { claudeCodeProcess } from "../claude-code.ts";
 
 const MODEL = "haiku";
 // A hung call would keep the next request waiting; it then fails and is tried after the next round

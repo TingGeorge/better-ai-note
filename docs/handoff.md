@@ -11,6 +11,8 @@
 - 兩個 HTML 頁面原本是用不在 repo 裡的腳本產生的：要改就直接改 HTML，圖的原始檔在 `docs/excalidraw/`。2026-11-28 直接在 HTML 裡改了幾個圖上的字，原始檔沒跟著改（頁尾有寫是哪幾個）。
 - Figma（畫面的唯一來源）：<https://www.figma.com/design/5DfsHafSo4iqhnIUUlmVWN/Untitled?node-id=0-1>，file key `5DfsHafSo4iqhnIUUlmVWN`，`App` 頁，22 個畫面：Home 2、Canvas 側邊欄關 10、Canvas 側邊欄開 2、Settings 3、Setup check 5，加元件和設計變數。兩個 Archive 頁是舊版，不要照它們做。另有 agent 畫的「缺少的畫面」頁（見「要使用者決定的事」）。匯出的尺寸、元件、圖示在 `docs/figma/`。
 
+- Biome（2026-11-28）：`web/`、`server/` 用 Biome 排版和檢查（根目錄 `biome.json`，4 空白縮排）；`bun run check`。改縮排的那次 commit 記在 `.git-blame-ignore-revs`，要在 blame 裡略過它：`git config blame.ignoreRevsFile .git-blame-ignore-revs`。要人判斷的 lint 規則（`useBlockStatements`、`noExplicitAny` 等）先設成 warn，還沒清。
+
 ## 自動存檔：做好了（2026-11-28，使用者決定拿掉「要不要儲存」）
 
 以前只有 ⌘S 會寫畫布檔，AI 每做完一次筆記就變「Edited」，切換筆記、⌘W、結束幾乎每次都問要不要儲存。現在像 Apple 的 App 一樣自己存：

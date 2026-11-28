@@ -4,17 +4,7 @@
 // a draft (draft.ts) and the elements handed to it are locked (lock.ts).
 // Voice input is dictation: the shell records, the text lands in the input, the user sends it.
 // Design: Figma Canvas 1–10, and the agent-drawn A1–A6 and V1–V4 (docs/figma/README.md).
-import {
-    useCallback,
-    useEffect,
-    useLayoutEffect,
-    useRef,
-    useState,
-    type CSSProperties,
-    type KeyboardEvent,
-    type MouseEvent,
-} from "react";
-import { createPortal } from "react-dom";
+
 import {
     CaptureUpdateAction,
     convertToExcalidrawElements,
@@ -24,10 +14,21 @@ import {
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawFrameElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import {
+    type CSSProperties,
+    type KeyboardEvent,
+    type MouseEvent,
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { bytesToBase64 } from "./bridge";
-import { applyDraft, closeDraft, openDraft, type Draft } from "./draft";
+import { applyDraft, closeDraft, type Draft, openDraft } from "./draft";
 import { lockForRequest, unlockAfterRequest } from "./lock";
-import { postNative, type AiErrorKind, type VoiceError } from "./native";
+import { type AiErrorKind, postNative, type VoiceError } from "./native";
 import { OPEN_PANEL_EVENT, openSettings, openSetup } from "./panels";
 import "./ai.css";
 
