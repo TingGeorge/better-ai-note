@@ -1830,7 +1830,8 @@ function viewCommand(api: Api, p: Params) {
 const systemDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 export const themeState = { preference: "system" as string, applied: "" };
 
-export function setThemePreference(api: Api, preference: string) {
+/** `api` is null before Excalidraw is there: the page follows now, the canvas when it is ready. */
+export function setThemePreference(api: Api | null, preference: string) {
     themeState.preference = preference === "light" || preference === "dark" ? preference : "system";
     const theme =
         themeState.preference === "system"
@@ -1838,8 +1839,8 @@ export function setThemePreference(api: Api, preference: string) {
                 ? "dark"
                 : "light"
             : themeState.preference;
-    themeState.applied = theme;
-    if (api.getAppState().theme !== theme) {
+    setPageTheme(theme);
+    if (api && api.getAppState().theme !== theme) {
         api.updateScene({
             appState: { theme: theme as "light" | "dark" },
             captureUpdate: CaptureUpdateAction.NEVER,
@@ -1850,10 +1851,17 @@ export function setThemePreference(api: Api, preference: string) {
 /** Excalidraw's own "Dark mode" item picks an explicit theme; remember it as the preference. */
 export function noteThemeChange(theme: string) {
     if (themeState.applied && theme !== themeState.applied) {
-        themeState.applied = theme;
+        setPageTheme(theme);
         themeState.preference = theme;
         postNative({ type: "themePreference", value: theme });
     }
+}
+
+/** The whole page shows the canvas's theme: the CSS tokens switch on <html data-theme> (index.html sets
+    it first, before React). */
+export function setPageTheme(theme: string) {
+    themeState.applied = theme;
+    document.documentElement.dataset.theme = theme;
 }
 
 export function watchSystemAppearance(api: Api) {

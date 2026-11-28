@@ -14,6 +14,7 @@ import {
     noteSceneChange,
     noteThemeChange,
     saveLibrary,
+    setPageTheme,
     setThemePreference,
     themeState,
     watchEditState,
@@ -168,7 +169,7 @@ export function App({ session }: { session: Session }) {
             session.theme === "light" || session.theme === "dark" ? session.theme : "system";
         const theme = preference === "system" ? (systemDark ? "dark" : "light") : preference;
         themeState.preference = preference;
-        themeState.applied = theme;
+        setPageTheme(theme);
         return {
             elements: scene.elements ?? [],
             appState: { ...(scene.appState ?? {}), theme, exportWithDarkMode: theme === "dark" },
@@ -210,8 +211,6 @@ export function App({ session }: { session: Session }) {
             document.fonts
                 .load("20px Excalifont")
                 .catch((e) => console.error("Excalifont did not load", e));
-            // Excalidraw draws its own canvas now (shell.css)
-            document.documentElement.removeAttribute("data-startup-canvas");
             postNative({ type: "ready" });
         };
         waitForLoad();

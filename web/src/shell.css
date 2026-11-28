@@ -2,7 +2,8 @@
    components App / Title bar, App / Status bar, App / Sidebar, Sidebar / Note row,
    Home / Action card, Home / Recent row and the Home screens (docs/figma/README.md). The tokens
    ai.css already defines on :root (window, text/primary, accent, radii, UI font) are used as is.
-   Light only: there is no dark design. The hairlines are inset shadows, not borders, so they take
+   Dark: the Tokens collection's Dark mode (Figma page "Dark mode"), on <html data-theme="dark">
+   (index.html, setPageTheme in bridge.ts). The hairlines are inset shadows, not borders, so they take
    no room from the content, like Figma's inside strokes. Weights: Figma's Medium 510 and Semibold 590
    are SF Pro's own axis values; in CSS those faces are 500 and 600 (510 would round up to Semibold). */
 :root {
@@ -23,6 +24,15 @@
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-ambient: ease-in-out;
+}
+:root[data-theme="dark"] {
+    --color-bg-subtle: #2a2a2d;
+    --color-bg-active: #38383c;
+    --color-bg-selected: #1f2a4f;
+    --color-border-subtle: #2e2e31;
+    --color-text-secondary: #adadb8;
+    --color-text-tertiary: #9898a2;
+    --color-status-ok: #30d158;
 }
 
 /* Every enter and exit animates only opacity, transform and filter, from @keyframes on mount.
@@ -66,7 +76,7 @@
 .statusbar,
 .shell-sidebar,
 .home {
-    color-scheme: light;
+    color-scheme: var(--color-scheme);
     color: var(--color-text-primary);
     font-family: var(--font-ui);
 }
@@ -226,10 +236,10 @@
 .with-sidebar .shell-canvas {
     --canvas-left: var(--sidebar-width);
 }
-/* Launched into a note with the dark theme: until Excalidraw is ready the canvas frame is its
-   dark canvas (displayedBackground in bridge.ts of its default white), not the window's white.
-   index.html sets the attribute, App.tsx takes it away. */
-:root[data-startup-canvas="dark"] .shell-canvas {
+/* Dark: until Excalidraw has drawn (launched into a note), the canvas frame is its dark canvas
+   (displayedBackground in bridge.ts of its default white), not the window's colour. Excalidraw's
+   own canvas covers it after that. */
+:root[data-theme="dark"] .shell-canvas {
     background: #121212;
 }
 /* Excalidraw's "Loading scene…" while it starts: the startup shell already shows the screen. */

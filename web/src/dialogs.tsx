@@ -338,11 +338,7 @@ function SettingsPanel(props: {
     }, [api]);
 
     const chooseTheme = (value: string) => {
-        if (api) {
-            setThemePreference(api, value);
-        } else {
-            themeState.preference = value;
-        }
+        setThemePreference(api, value);
         postNative({ type: "themePreference", value });
         rerender();
     };
@@ -515,7 +511,7 @@ function ClaudeCodeRows(props: { claudeCode: ClaudeCode; model: Settings["model"
     } else if (state === "not_claude_code") {
         status = (
             <span className="settings-value problem">
-                {alert12("#D97706")}
+                {alert12("var(--color-status-warn)")}
                 The chosen file is not Claude Code
             </span>
         );
@@ -532,7 +528,7 @@ function ClaudeCodeRows(props: { claudeCode: ClaudeCode; model: Settings["model"
                 >
                     <span className="settings-control">
                         <span className="settings-value problem">
-                            {alert12("#D97706")}
+                            {alert12("var(--color-status-warn)")}
                             {notReadyWord(state)}
                         </span>
                         <button className="button" onClick={openSetup}>
@@ -783,7 +779,7 @@ function VoiceInputRows(props: {
                     </span>
                     {voice.keyError && (
                         <span className="settings-value problem key-error" role="alert">
-                            {alert12("#E5484D")}
+                            {alert12("var(--color-status-danger)")}
                             {voice.keyError}
                         </span>
                     )}
@@ -817,7 +813,7 @@ function TestResultNote(props: { result: TestResult | null }) {
         <span className="settings-value problem test-result" role="status">
             {result && !result.ok && (
                 <>
-                    {alert12("#E5484D")}
+                    {alert12("var(--color-status-danger)")}
                     <span>{result.message}</span>
                 </>
             )}
@@ -1251,7 +1247,7 @@ const CloseIcon = (
         height="16"
         viewBox="0 0 16 16"
         fill="none"
-        stroke="#6E6E78"
+        style={{ stroke: "var(--color-text-secondary)" }}
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
@@ -1268,7 +1264,7 @@ function alert12(color: string) {
             height="12"
             viewBox="0 0 12 12"
             fill="none"
-            stroke={color}
+            style={{ stroke: color }}
             strokeWidth="1.2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -1286,7 +1282,7 @@ const Check12 = (
         height="12"
         viewBox="0 0 14 14"
         fill="none"
-        stroke="#30A46C"
+        style={{ stroke: "var(--color-status-ok)" }}
         strokeWidth="1.4"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -1304,7 +1300,7 @@ const Spinner12 = (
         height="12"
         viewBox="-0.9 -0.9 12 12"
         fill="none"
-        stroke="#A0A0AA"
+        style={{ stroke: "var(--color-text-tertiary)" }}
         strokeWidth="1.2"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -1330,7 +1326,7 @@ const CHECK_ICONS: Record<CheckStatus, ReactNode> = {
             height="14"
             viewBox="-1.15 -1.15 14 14"
             fill="none"
-            stroke="#6E6E78"
+            style={{ stroke: "var(--color-text-secondary)" }}
             strokeWidth="1.2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -1352,7 +1348,7 @@ const CHECK_ICONS: Record<CheckStatus, ReactNode> = {
             height="14"
             viewBox="0 0 14 14"
             fill="none"
-            stroke="#30A46C"
+            style={{ stroke: "var(--color-status-ok)" }}
             strokeWidth="1.2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -1367,7 +1363,7 @@ const CHECK_ICONS: Record<CheckStatus, ReactNode> = {
             height="14"
             viewBox="0 0 14 14"
             fill="none"
-            stroke="#E5484D"
+            style={{ stroke: "var(--color-status-danger)" }}
             strokeWidth="1.2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -1382,7 +1378,7 @@ const CHECK_ICONS: Record<CheckStatus, ReactNode> = {
             height="14"
             viewBox="0 0 14 14"
             fill="none"
-            stroke="#D97706"
+            style={{ stroke: "var(--color-status-warn)" }}
             strokeWidth="1.2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -1397,7 +1393,7 @@ const CHECK_ICONS: Record<CheckStatus, ReactNode> = {
             height="16"
             viewBox="0 0 16 16"
             fill="none"
-            stroke="#A0A0AA"
+            style={{ stroke: "var(--color-text-tertiary)" }}
             strokeWidth="1.25"
             aria-label="Not checked"
         >
