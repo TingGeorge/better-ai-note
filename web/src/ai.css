@@ -35,8 +35,8 @@
 }
 
 /* Press feedback (not in Figma, see shell.css): the background at once on mouse-down, back over
-   --dur-fast. Accent and red buttons darken instead; the ones standing alone also give a little. */
-.excalidraw .ai-button,
+   --dur-fast. Accent and red buttons darken instead; the ones standing alone also give a little.
+   The toolbar's AI button releases at once: a transition would also fade its hover. */
 .ai-icon-button,
 .ai-pill-cancel,
 .ai-toast-action {

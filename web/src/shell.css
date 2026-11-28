@@ -405,9 +405,9 @@
 
 /* Press feedback (not in Figma): the background changes on mouse-down at once (no transition on
    :active) and goes back over --dur-fast on release. The cards, standing alone, also give a
-   little. A row being opened keeps the look (shell.tsx usePendingPath) until the shell answers. */
-.titlebar .titlebar-button,
-.shell-sidebar .shell-sidebar-row,
+   little. A row being opened keeps the look (shell.tsx usePendingPath) until the shell answers.
+   The title bar buttons and the note rows release at once too: a transition there would also
+   fade their pressed (.active) and selected looks, which change on note switch and toggles. */
 .shell-sidebar .shell-sidebar-open-other,
 .home .home-recent-row {
   transition: background-color var(--dur-fast) var(--ease-out);
