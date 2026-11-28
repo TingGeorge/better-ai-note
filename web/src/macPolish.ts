@@ -169,7 +169,11 @@ function showTip(target: HTMLElement) {
         tipEl = document.createElement("div");
         tipEl.className = "mac-tooltip";
         tipEl.setAttribute("role", "tooltip");
-        document.body.appendChild(tipEl);
+    }
+    // In a panel (a modal <dialog>, in the top layer) the tooltip must be inside it to show above it
+    const host = target.closest("dialog") ?? document.body;
+    if (tipEl.parentElement !== host) {
+        host.appendChild(tipEl);
     }
     tipEl.textContent = text;
     tipEl.classList.toggle("dark", !!document.querySelector(".excalidraw.theme--dark"));

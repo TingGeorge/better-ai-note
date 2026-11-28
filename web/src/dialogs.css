@@ -464,45 +464,53 @@
     font-size: 12px;
     line-height: 16px;
 }
-/* The command to paste: selectable. JetBrains Mono is not bundled; the system's mono stands in. */
+/* The command to paste, in a box the width of the row (Figma P2): one selectable line, cut with an
+   ellipsis before Copy, which sits inside at the trailing edge. JetBrains Mono is not bundled; the
+   system's mono stands in. */
 .setup-command {
     height: 34px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
+    gap: 8px;
     padding: 0 16px;
-    overflow-x: auto;
     border-radius: var(--radius-sm);
     background: var(--color-bg-subtle);
     color: var(--color-text-primary);
     font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
     font-size: 12px;
     line-height: 16px;
+}
+.setup-command.copyable {
+    padding-right: 4px;
+}
+.setup-command-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: pre;
+    font: inherit;
     -webkit-user-select: text;
     user-select: text;
     cursor: text;
 }
-/* The command with Copy beside it (no Figma frame yet): the command box takes the rest of the row. */
-.setup-command-row {
+/* Copy: a 26 pt icon button, no border; the icon swaps to a checkmark for a moment (P2b). */
+.panel .setup-copy {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: center;
+    background: transparent;
+    color: var(--color-text-secondary);
 }
-.setup-command-row .setup-command {
-    flex: 1;
-    min-width: 0;
-}
-/* "Copy" and "Copied" in one cell: the button is as wide as the wider one and never changes width. */
-.panel .button.setup-copy {
-    display: inline-grid;
-    place-items: center;
-}
-.setup-copy > span {
-    grid-area: 1 / 1;
-}
-.setup-copy > .setup-copy-hidden {
-    visibility: hidden;
+.panel .setup-copy:hover {
+    background: var(--color-bg-active);
 }
 /* "Copied" for screen readers: the button's new name alone is not read out. */
 .panel-visually-hidden {

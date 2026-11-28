@@ -8041,21 +8041,39 @@ test("agent_failed shows a short reason per known cause, never the raw message",
     }
 });
 
-test("Setup check: Copy beside a command to paste; it reads Copied for a moment", async (t) => {
+test("Setup check: Copy in the command's box; a checkmark for a moment", async (t) => {
     const h = await startHarness({ session: { shellState: panelShellState(), theme: "light" } });
     t.after(() => h.close());
     const { p, setState, openSetup, exists } = panelHelpers(h);
     const button = () =>
         p.evaluate(() => {
             const copy = document.querySelector(".setup-copy");
+            const paths = copy.querySelectorAll("svg path").length;
             return {
-                name: [...copy.children]
-                    .filter((label) => getComputedStyle(label).visibility === "visible")
-                    .map((label) => label.textContent)
-                    .join(""),
-                width: copy.offsetWidth,
+                // icon/copy has two paths, icon/check one (Figma P2 / P2b)
+                icon: paths === 2 ? "copy" : paths === 1 ? "check" : paths,
+                label: copy.textContent,
+                color: getComputedStyle(copy).color,
                 accessibleName: copy.getAttribute("aria-label"),
-                announced: copy.parentElement.querySelector('[role="status"]').textContent,
+                announced: document.querySelector('.setup-command-row [role="status"]').textContent,
+            };
+        });
+    /** Figma P2: the box fills the row; Copy 26 × 26 inside it, 4 from its end, centred. */
+    const layout = () =>
+        p.evaluate(() => {
+            const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+            const [row, box, copy] = [".setup-command-row", ".setup-command", ".setup-copy"].map(
+                rect,
+            );
+            const text = getComputedStyle(document.querySelector(".setup-command-text"));
+            return {
+                boxFillsRow: box.left === row.left && box.width === row.width,
+                boxHeight: box.height,
+                copySize: [copy.width, copy.height],
+                copyFromEnd: box.right - copy.right,
+                copyCentred: copy.top - box.top === box.bottom - copy.bottom,
+                oneLineCut: [text.whiteSpace, text.overflow, text.textOverflow],
+                tip: document.querySelector(".setup-copy").dataset.macTip,
             };
         });
 
@@ -8090,24 +8108,71 @@ test("Setup check: Copy beside a command to paste; it reads Copied for a moment"
             subtree: true,
         });
     });
+    await settled(p, ".panel-overlay");
+    assert.deepEqual(await layout(), {
+        boxFillsRow: true,
+        boxHeight: 34,
+        copySize: [26, 26],
+        copyFromEnd: 4,
+        copyCentred: true,
+        oneLineCut: ["pre", "hidden", "ellipsis"],
+        tip: "Copy",
+    });
     const before = await button();
-    assert.deepEqual([before.name, before.announced], ["Copy", ""]);
+    // text/secondary, no label
+    assert.deepEqual(before, {
+        icon: "copy",
+        label: "",
+        color: "rgb(110, 110, 120)",
+        accessibleName: "Copy",
+        announced: "",
+    });
+    // The tooltip shows above the panel (inside its <dialog>, in the top layer)
+    await p.hover(".setup-copy");
+    await waitFor(
+        () =>
+            p.evaluate(() => {
+                const tip = document.querySelector(".panel-overlay .mac-tooltip");
+                return tip?.textContent === "Copy" && getComputedStyle(tip).opacity === "1";
+            }),
+        3000,
+        "tooltip Copy",
+    );
 
     await p.click(".setup-copy");
     assert.deepEqual(await p.evaluate(() => window.__copied), [
         ["curl -fsSL https://claude.ai/install.sh | bash", false],
     ]);
     const after = await button();
-    assert.deepEqual([after.name, after.announced], ["Copied", "Copied"]);
-    assert.equal(after.accessibleName, "Copy", "said once, by the status: the name stays");
-    assert.equal(after.width, before.width, "the button keeps its width");
+    // A grey checkmark, not green; "Copied" only in the status
+    assert.deepEqual(after, { ...before, icon: "check", announced: "Copied" });
+    assert.equal(
+        await p.evaluate(
+            () => getComputedStyle(document.querySelector(".setup-copy")).backgroundColor,
+        ),
+        "rgb(236, 236, 240)",
+        "bg/active under the pointer",
+    );
     await p.click(".setup-copy");
     assert.deepEqual(
         await p.evaluate(() => window.__announced),
         ["Copied", "Copied"],
         "a second click is read out again",
     );
-    await waitFor(async () => (await button()).name === "Copy", 3000, "Copy again");
+    await waitFor(async () => (await button()).icon === "copy", 3000, "the copy icon again");
+
+    // Dark: the same, in the dark tokens
+    ok(await h.call("set_theme_preference", { preference: "dark" }));
+    await p.click(".setup-copy");
+    assert.deepEqual(
+        await p.evaluate(() => {
+            const copy = getComputedStyle(document.querySelector(".setup-copy"));
+            const box = getComputedStyle(document.querySelector(".setup-command"));
+            return [copy.color, copy.backgroundColor, box.backgroundColor];
+        }),
+        ["rgb(173, 173, 184)", "rgb(56, 56, 60)", "rgb(42, 42, 45)"],
+    );
+    assert.equal((await button()).icon, "check");
 
     await setState(panelShellState(panelClaudeCode("not_signed_in", { signedIn: false })));
     assert.equal(await exists(".setup-copy"), false, "no Copy for claude → /login");

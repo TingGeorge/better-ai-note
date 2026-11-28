@@ -59,7 +59,7 @@ type SetupScreen = {
 
 const API_KEY_BULLETS = "••••••••••••••••••••";
 const INSTALL_COMMAND = "curl -fsSL https://claude.ai/install.sh | bash";
-/** How long Copy reads "Copied" after a click. */
+/** How long Copy shows its checkmark after a click. */
 const COPIED_MS = 1500;
 /** The shell keeps a key of printable ASCII without spaces, at most this long, and drops others. */
 const KEY_MAX_LENGTH = 1024;
@@ -903,10 +903,10 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter
     );
 }
 
-/** The command to type, selectable, and Copy beside it when it is pasted as it is. */
+/** The command to type, selectable, and Copy in its box when it is pasted as it is. */
 function SetupCommand(props: { command: string; copyable: boolean }) {
     const code = useRef<HTMLElement>(null);
-    /** When Copy last worked; 0: it reads "Copy". */
+    /** When Copy last worked; 0: it shows the copy icon. */
     const [copiedAt, setCopiedAt] = useState(0);
     const copied = copiedAt > 0;
 
@@ -933,24 +933,30 @@ function SetupCommand(props: { command: string; copyable: boolean }) {
         }
     };
 
-    // Both labels share one cell, so the button keeps the wider one's width (dialogs.css).
+    // Figma P2 / P2b: Copy is an icon inside the box, a checkmark for a moment after it worked.
     // "Copied" is said once, by the status: the button's name stays Copy. Each copy adds a new
     // node there, so a second click is read out again.
     return (
         <div className="setup-command-row">
-            <code ref={code} className="setup-command">
-                {props.command}
-            </code>
-            {props.copyable && (
-                <>
-                    <button className="button setup-copy" aria-label="Copy" onClick={copy}>
-                        <span className={copied ? "setup-copy-hidden" : undefined}>Copy</span>
-                        <span className={copied ? undefined : "setup-copy-hidden"}>Copied</span>
+            <div className={props.copyable ? "setup-command copyable" : "setup-command"}>
+                <code ref={code} className="setup-command-text">
+                    {props.command}
+                </code>
+                {props.copyable && (
+                    <button
+                        className="setup-copy"
+                        aria-label="Copy"
+                        data-mac-tip="Copy"
+                        onClick={copy}
+                    >
+                        {copied ? CheckIcon14 : CopyIcon14}
                     </button>
-                    <span className="panel-visually-hidden" role="status">
-                        {copied && <span key={copiedAt}>Copied</span>}
-                    </span>
-                </>
+                )}
+            </div>
+            {props.copyable && (
+                <span className="panel-visually-hidden" role="status">
+                    {copied && <span key={copiedAt}>Copied</span>}
+                </span>
             )}
         </div>
     );
@@ -1241,6 +1247,38 @@ function isComposing(e: KeyboardEvent) {
 }
 
 // Icons from docs/figma/icons, with their Figma colours.
+/** icon/copy and icon/check at 14 px (Figma P2 / P2b); text/secondary from .setup-copy. */
+const CopyIcon14 = (
+    <svg
+        width="14"
+        height="14"
+        viewBox="0 0 14 14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+    >
+        <path d="M6.2 4.6H10.8C11.6837 4.6 12.4 5.31634 12.4 6.2V10.8C12.4 11.6837 11.6837 12.4 10.8 12.4H6.2C5.31634 12.4 4.6 11.6837 4.6 10.8V6.2C4.6 5.31634 5.31634 4.6 6.2 4.6Z" />
+        <path d="M2.4 9.4C1.95 9.2 1.6 8.75 1.6 8.2V3.2C1.6 2.32 2.32 1.6 3.2 1.6H8.2C8.75 1.6 9.2 1.95 9.4 2.4" />
+    </svg>
+);
+const CheckIcon14 = (
+    <svg
+        width="14"
+        height="14"
+        viewBox="0 0 14 14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+    >
+        <path d="M2.9167 7L5.8333 9.9167L11.6667 4.0833" />
+    </svg>
+);
 const CloseIcon = (
     <svg
         width="16"
