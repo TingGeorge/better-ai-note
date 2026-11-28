@@ -15,10 +15,6 @@
 
 ## 資料夾
 
-標「計畫」的還沒建，等寫到那部分時才會出現。
-
-`server/` 目前只有骨架（token 檢查和兩個回 501 的端點），AI 的部分還沒寫。
-
 ```text
 ai-note-app/
 ├── docs/                          文件和圖
@@ -26,30 +22,41 @@ ai-note-app/
 │   ├── AI筆記App_技術架構.md
 │   ├── architecture.html
 │   ├── backend-architecture.html
+│   ├── handoff.md                 交接筆記：做到哪、還沒驗證什麼
 │   ├── archive/                   過時的文件，留作紀錄
 │   ├── excalidraw/                架構圖的原始檔
+│   ├── experiments/               實驗程式（結果寫在檔案開頭）
+│   ├── figma/                     從 Figma 匯出的畫面和尺寸
 │   └── images/                    畫面設計的截圖
 ├── server/                        Bun 後端
 │   ├── src/
 │   │   ├── index.ts               入口：檢查 token、把請求分派給模組
-│   │   ├── index.test.ts          token 檢查的測試
 │   │   ├── generate/              模組：/generate
-│   │   │   ├── index.ts           主檔（目前是佔位，回 501）
-│   │   │   ├── prompt.ts          計畫：組提示詞（規則 + 使用者的話）
-│   │   │   ├── agent.ts           計畫：啟動 Agent、接上畫布的 MCP、檢查工具清單
-│   │   │   └── memory.ts          計畫：把對話紀錄存進筆記資料夾的轉接器
-│   │   ├── （畫布 MCP 的模組）    計畫：TypeScript 版的畫布 MCP，連著 App 的 socket
+│   │   │   ├── index.ts           主檔：一次 AI 請求的流程
+│   │   │   ├── request-body.ts    檢查請求的內容
+│   │   │   ├── prompt.ts          組提示詞（規則 + 使用者的話 + 截圖）
+│   │   │   ├── agent.ts           啟動 Agent、接上畫布工具、檢查工具清單
+│   │   │   ├── memory.ts          把對話紀錄存進筆記資料夾的轉接器
+│   │   │   ├── respond.ts         寫 log、回應
+│   │   │   └── types.ts           共用的型別
+│   │   ├── canvas/                模組：六個畫布工具，連著 App 的 socket
+│   │   │   ├── index.ts           主檔
+│   │   │   ├── tools.ts
+│   │   │   └── app-socket.ts
 │   │   ├── transcribe/            模組：/transcribe
-│   │   │   └── index.ts           主檔（目前是佔位，回 501）
-│   │   └── log.ts                 計畫：Response log
-│   ├── prompts/                   計畫：給模型的提示詞文字檔
+│   │   │   ├── index.ts           主檔
+│   │   │   ├── stt.ts             叫 STT API
+│   │   │   └── respond.ts         寫 log、回應
+│   │   └── log.ts                 Response log
+│   │                              （每個檔旁邊有 *.test.ts）
+│   ├── prompts/                   給模型的提示詞文字檔
 │   ├── package.json
 │   ├── bun.lock
 │   ├── tsconfig.json
-│   └── .env.example               設定範本（複製成 .env）
-├── mac/                           Mac App 外殼和畫布的 MCP 伺服器（Swift；以 excalidraw-mac 為基礎，App 叫 Invic；畫布 MCP 之後改用 server/ 的 TS 版）
-├── web/                           畫布頁面（React + Excalidraw；以 excalidraw-mac 為基礎；之後首頁、設定等畫面也做在這裡；用 Bun 安裝，build 和測試要 Node）
-├── scripts/build-app.sh           把 web/ 和 mac/ 包成 build/Invic.app
+│   └── .env.example               手動跑伺服器時的設定範本（複製成 .env）
+├── mac/                           Mac App 外殼（Swift；以 excalidraw-mac 為基礎，App 叫 Invic）：視窗、選單、開檔存檔、啟動伺服器、設定、Claude Code 檢查、錄音
+├── web/                           畫布和所有畫面（React + Excalidraw；以 excalidraw-mac 為基礎；用 Bun 安裝，build 和測試要 Node）
+├── scripts/build-app.sh           把 web/、mac/ 和編好的伺服器包成 build/Invic.app
 ├── THIRD_PARTY_NOTICES.md         第三方軟體的授權（web 的 build 產生）
 ├── .gitignore
 ├── LICENSE
@@ -72,8 +79,8 @@ bun run dev
 檢查：
 
 ```bash
-bun test
+bun test          # 畫布的測試要先 build web/（cd web && bun run build），並要有 Chromium（或設 PW_CHROMIUM）
 bun run typecheck
 ```
 
-伺服器聽 3000 埠。骨架目前沒設 hostname，所以用 Bun 的預設，聽所有網路介面；第 3 部分會改成只聽 `127.0.0.1`。之後它會被編成單一程式包進 Mac App，由 App 啟動。
+手動跑時伺服器聽 `127.0.0.1:3000`。平常不用手動跑：它被編成單一程式包進 Mac App，由 App 啟動並給它設定。

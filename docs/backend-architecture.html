@@ -415,15 +415,15 @@
   <p class="lead">後端是包在 App 裡的一個小伺服器：收下使用者的話，啟動 Agent 讓它用畫布工具直接動手；另外負責語音轉文字。</p>
 
   <div class="status">
-    <div class="s-done"><b>已定</b><span>模組切分、端點、記憶的做法</span></div>
-    <div class="s-done"><b>已定</b><span>請求格式、設定、錯誤種類（2026-11-27 確認）</span></div>
-    <div class="s-done"><b>已定</b><span><a href="#c-mcp">畫布工具搬進伺服器</a>，用 TS 寫（2026-11-28，macOS 上實驗過）</span></div>
-    <div class="s-todo"><b>還沒做</b><span>程式（只有骨架）</span></div>
+    <div class="s-done"><b>做完</b><span>/generate、/transcribe、<a href="#c-mcp">畫布工具 canvas/</a>、記憶、log 的程式</span></div>
+    <div class="s-done"><b>做完</b><span>Swift 外殼：啟動伺服器、設定、Setup check、錄音</span></div>
+    <div class="s-done"><b>測過</b><span>用真的模型跑過 <code>/generate</code> 和記憶（macOS，主要是 Haiku）</span></div>
+    <div class="s-todo"><b>還沒驗證</b><span>真的麥克風和 STT 服務、沒登入、額度用完（<a href="#sec-unverified">清單</a>）</span></div>
   </div>
 
-  <p class="muted">整個 App 的架構見 <a href="architecture.html">architecture.html</a>；舊的 iPad／獨立伺服器版本在 <a href="archive/backend-architecture.html">archive/backend-architecture.html</a>（舊版）。資料更新日 2026-11-28。點圖上的方塊可以跳到它的說明。</p>
+  <p class="muted">整個 App 的架構見 <a href="architecture.html">architecture.html</a>；舊的 iPad／獨立伺服器版本在 <a href="archive/backend-architecture.html">archive/backend-architecture.html</a>（舊版）。資料更新日 2026-11-28，照做出來的程式改寫。點圖上的方塊可以跳到它的說明。</p>
 
-  <p class="muted">標籤：<span class="tag t-ok">已定</span> 文件裡已經決定 · <span class="tag t-unv">未驗證</span> 還沒測過</p>
+  <p class="muted">標籤：<span class="tag t-ok">已定</span> 已經決定，程式照這樣做 · <span class="tag t-unv">未驗證</span> 沒有用真的東西測過（可能只有假的測試）</p>
 
   <div class="confirm">
     <h3>2026-11-27 確認的 11 件事 <span class="tag t-ok">已定</span></h3>
@@ -558,7 +558,7 @@
   <text x="200" y="121.1" font-size="18" font-weight="700" style="fill:#6741d9">Bun server</text>
   <text x="206" y="192.25" font-size="15" style="fill:#1971c2">transcribe/</text>
   <text x="206" y="404.25" font-size="15" style="fill:#1971c2">generate/</text>
-  <text x="426" y="620.25" font-size="15" style="fill:#1971c2">canvas module</text>
+  <text x="426" y="620.25" font-size="15" style="fill:#1971c2">canvas/</text>
   <text x="157" y="523.3" font-size="14" style="fill:#1e1e1e">read</text>
 </svg>
   </div>
@@ -586,11 +586,11 @@
     </div>
     <div class="note" id="c-mcp" style="--c:#4a9eed">
       <h3>Canvas tools <span class="tag t-ok">已定</span></h3>
-      <p>伺服器裡的一個模組，用 TS 寫：<code>server/src/</code> 裡一個資料夾，主檔是 <code>index.ts</code>（資料夾和其他檔名還沒定）。六個畫布工具用 SDK 的 <code>createSdkMcpServer</code>（<code>type: "sdk"</code>）交給 Agent，不另開程式。整個伺服器只開一條連到 App 的 socket。以前是 App 裡的 Swift 小程式 <code>excalidraw-mcp</code>，由 Claude Code 啟動。</p>
+      <p><code>server/src/canvas/</code>：主檔 <code>index.ts</code>，六個工具在 <code>tools.ts</code>，連 App 的 socket 在 <code>app-socket.ts</code>。工具用 SDK 的 <code>createSdkMcpServer</code>（<code>type: "sdk"</code>）交給 Agent，不另開程式。整個伺服器只開一條連到 App 的 socket。以前的 Swift <code>excalidraw-mcp</code> 已拿掉（<code>1e779fd</code>）。</p>
     </div>
     <div class="note" id="c-stt" style="--c:#4a9eed">
       <h3>STT module <span class="tag t-ok">已定</span></h3>
-      <p>一個函式。把音檔送去 STT API，拿回文字。OpenAI 相容格式。</p>
+      <p><code>transcribe/</code> 模組。只有 <code>stt.ts</code> 會叫 STT API：把音檔送過去，拿回文字。OpenAI 相容格式。</p>
     </div>
     <div class="note" id="c-log" style="--c:#f08c00">
       <h3>Response log <span class="tag t-ok">已定</span></h3>
@@ -614,7 +614,7 @@
     </div>
     <div class="note" id="c-app" style="--c:#868e96">
       <h3>App canvas</h3>
-      <p>Invic 視窗裡的畫布。socket 在 App 自己的資料夾裡，伺服器靠 <code>INVIC_HOME</code> 找到它。</p>
+      <p>Invic 視窗裡的畫布。socket（<code>bridge.sock</code>）在 App 自己的資料夾裡，伺服器靠 <code>INVIC_HOME</code> 找到它。請求進行中，工具改的是網頁裡的一份草稿，不是畫布本身（<a href="#sec-generate">第 3 節</a>）。</p>
     </div>
     <div class="note" id="c-models" style="--c:#868e96">
       <h3>Claude models</h3>
@@ -635,10 +635,10 @@
   </div>
 
   <div class="rows">
-    <div class="row"><b>三個模組</b><span><code>generate/</code>、<code>transcribe/</code> 和畫布工具的模組（2026-11-28 加的，資料夾名稱還沒定）。<code>index.ts</code> 是入口，<code>log.ts</code> 是共用的檔，都不算模組。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>三個模組</b><span><code>generate/</code>、<code>transcribe/</code>、<code>canvas/</code>。<code>index.ts</code> 是入口，<code>log.ts</code> 是共用的檔，都不算模組。<span class="tag t-ok">已定</span></span></div>
     <div class="row"><b>沒有「外部服務」模組</b><span>每個外部的東西只在一個檔裡被呼叫。同一個服務被兩個模組用到時才抽出來。<span class="tag t-ok">已定</span></span></div>
     <div class="row"><b>伺服器不存狀態</b><span>記憶在筆記資料夾，log 在 App 的資料夾。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>Swift 的 <code>excalidraw-mcp</code></b><span>不留（2026-11-28 決定）：這個 App 不開放給外面的 agent 操作。畫布工具的 TypeScript 版做好、測過後，把它從 App 裡拿掉。</span></div>
+    <div class="row"><b>Swift 的 <code>excalidraw-mcp</code></b><span>已拿掉（<code>1e779fd</code>）：App 外面的 agent 不能操作畫布。App 聽的 socket 還在，只給伺服器的畫布工具連。</span></div>
   </div>
 
   <!-- 2. Files -->
@@ -648,21 +648,29 @@
   <div class="table-box">
     <table class="files">
       <tr><th>檔案</th><th>種類</th><th>做什麼</th><th>對外的函式 <span class="tag t-ok">已定</span></th></tr>
-      <tr><td><code>src/index.ts</code></td><td>入口</td><td>檢查 token、分派</td><td>—</td></tr>
-      <tr><td><code>src/generate/index.ts</code></td><td>主檔</td><td>一次 AI 請求的整個流程</td><td><code>generate(request): Response</code></td></tr>
-      <tr><td><code>src/generate/prompt.ts</code></td><td>小幫手</td><td>組出 <code>rules</code> 和 <code>content</code></td><td><code>buildPrompt({ request, selectedIds, screenshot })</code></td></tr>
-      <tr><td><code>src/generate/agent.ts</code></td><td>小幫手</td><td>啟動 Agent、接 MCP、檢查工具、可中止</td><td><code>runAgent({ rules, content, noteFolder, model, signal })</code></td></tr>
-      <tr><td><code>src/generate/memory.ts</code></td><td>小幫手</td><td>記憶轉接器、找出這份筆記的對話</td><td><code>openMemory(noteFolder)</code></td></tr>
-      <tr><td><code>src/…/index.ts</code>（畫布模組，名稱還沒定）</td><td>主檔</td><td>六個畫布工具、連 App 的 socket</td><td>還沒定</td></tr>
-      <tr><td><code>src/transcribe/index.ts</code></td><td>主檔</td><td>音檔 → 文字</td><td><code>transcribe(request): Response</code></td></tr>
-      <tr><td><code>src/log.ts</code></td><td>共用</td><td>寫一行 log、刪掉 30 天前的檔</td><td><code>logResponse(entry)</code></td></tr>
+      <tr><td><code>src/index.ts</code></td><td>入口</td><td>檢查 token、分派；只聽 127.0.0.1；stdin 關掉就結束</td><td><code class="long">export default { hostname, port, idleTimeout: 0, fetch }</code></td></tr>
+      <tr><td><code>src/generate/index.ts</code></td><td>主檔</td><td>一次 AI 請求的整個流程；一次只跑一個</td><td><code class="long">generate(request, run = runAgent): Promise&lt;Response&gt;</code></td></tr>
+      <tr><td><code>src/generate/request-body.ts</code></td><td>小幫手</td><td>讀 JSON、檢查每個欄位</td><td><code class="long">parseGenerateBody(request): Promise&lt;{ body } | { problem }&gt;</code></td></tr>
+      <tr><td><code>src/generate/prompt.ts</code></td><td>小幫手</td><td>組出 <code>rules</code> 和 <code>content</code></td><td><code class="long">buildPrompt({ request, selectedIds, screenshot }): { rules, content }</code></td></tr>
+      <tr><td><code>src/generate/agent.ts</code></td><td>小幫手</td><td>啟動 Agent、接畫布工具、檢查工具、可中止、判斷結果</td><td><code class="long">runAgent({ rules, content, noteFolder, model, signal }, runQuery = query): Promise&lt;AgentResult&gt;</code></td></tr>
+      <tr><td><code>src/generate/memory.ts</code></td><td>小幫手</td><td>記憶轉接器；打開時裁掉壓縮點之前用不到的</td><td><code class="long">openMemory(noteFolder): Promise&lt;{ sessionStore, resume }&gt;</code></td></tr>
+      <tr><td><code>src/generate/respond.ts</code></td><td>小幫手</td><td>寫一行 log，再回 JSON 和 HTTP 狀態碼</td><td><code class="long">logAndAnswer(entry): Promise&lt;Response&gt;</code></td></tr>
+      <tr><td><code>src/generate/types.ts</code></td><td>型別</td><td>模組裡共用的型別</td><td><code>Model</code>、<code>AgentErrorKind</code></td></tr>
+      <tr><td><code>src/canvas/index.ts</code></td><td>主檔</td><td>每次請求新建一個畫布 MCP 伺服器</td><td><code class="long">createCanvasMcpServer()</code>、<code>CANVAS_SERVER_NAME</code>、<code>CANVAS_TOOL_NAMES</code></td></tr>
+      <tr><td><code>src/canvas/tools.ts</code></td><td>小幫手</td><td>六個工具的說明、參數、圖片上限</td><td><code>canvasTools</code>、<code>SERVER_INSTRUCTIONS</code></td></tr>
+      <tr><td><code>src/canvas/app-socket.ts</code></td><td>小幫手</td><td>一條連到 App 的 socket，一行一個 JSON；斷了自己重連</td><td><code class="long">callApp(method, params, signal): Promise&lt;unknown&gt;</code></td></tr>
+      <tr><td><code>src/transcribe/index.ts</code></td><td>主檔</td><td>音檔 → 文字</td><td><code class="long">transcribe(request): Promise&lt;Response&gt;</code></td></tr>
+      <tr><td><code>src/transcribe/stt.ts</code></td><td>小幫手</td><td>唯一叫 STT API 的檔；訊息裡拿掉金鑰</td><td><code class="long">speechToText(audio, { baseUrl, apiKey, model }, signal): Promise&lt;{ text } | { problem }&gt;</code></td></tr>
+      <tr><td><code>src/transcribe/respond.ts</code></td><td>小幫手</td><td>寫一行 log，再回 JSON 和 HTTP 狀態碼</td><td><code class="long">logAndAnswer(answer): Promise&lt;Response&gt;</code></td></tr>
+      <tr><td><code>src/log.ts</code></td><td>共用</td><td>寫一行 log、刪掉 30 天前的檔</td><td><code class="long">logResponse(entry): Promise&lt;void&gt;</code></td></tr>
       <tr><td><code>prompts/rules.txt</code>、<code>prompts/no-request.txt</code></td><td>設定</td><td>規則；沒輸入需求時的那句話</td><td>—</td></tr>
     </table>
   </div>
 
   <div class="rows">
     <div class="row"><b><code>rules</code> 和 <code>content</code></b><span>2a 定的：<code>rules</code> 是固定的系統提示；<code>content</code> 是這次請求的訊息（使用者的話、選取的 id、截圖）。分開是因為帶圖片一定要用串流輸入，而且系統提示每次要一模一樣，快取才命中。</span></div>
-    <div class="row"><b>呼叫方向</b><span>主檔 → 小幫手 → 更底層的小幫手（<code>agent.ts</code> 用 <code>memory.ts</code>，也用畫布模組的主檔），不往回叫。別的模組只引用主檔。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>呼叫方向</b><span>主檔 → 小幫手 → 更底層的小幫手（<code>agent.ts</code> 用 <code>memory.ts</code>，也用 <code>canvas/index.ts</code>；兩個 <code>respond.ts</code> 用 <code>log.ts</code>），不往回叫。別的模組只引用主檔。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>測試</b><span>每個檔旁邊有 <code>*.test.ts</code>。Claude Code 用假的 <code>query()</code> 代替，App 用假的 socket 代替；<code>canvas/index.test.ts</code> 後半段在 headless Chromium 裡開真的網頁，要 build 好的 <code>web/dist</code> 和 Chromium（Playwright 的，或用 <code>PW_CHROMIUM</code> 指到 Chrome）。</span></div>
   </div>
 
   <!-- 3. Generate flow -->
@@ -713,7 +721,7 @@
   <a href="#f-step6">
     <rect x="448" y="152" width="180" height="72" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
     <text x="538" y="183" font-size="18" font-weight="700" text-anchor="middle">6 Agent works</text>
-    <text x="538" y="205" font-size="15" text-anchor="middle">on the canvas</text>
+    <text x="538" y="205" font-size="15" text-anchor="middle">on a draft</text>
   </a>
   <a href="#f-step7">
     <rect x="234" y="152" width="180" height="72" rx="10" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
@@ -736,7 +744,7 @@
   </a>
   <a href="#f-app">
     <rect x="640" y="306" width="160" height="70" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
-    <text x="720" y="347" font-size="18" font-weight="700" text-anchor="middle">App canvas</text>
+    <text x="720" y="347" font-size="18" font-weight="700" text-anchor="middle">App draft</text>
   </a>
   <text x="94" y="292.25" font-size="15" style="fill:#495057">inside step 6</text>
   <text x="313" y="319.3" font-size="14" style="fill:#1e1e1e">call</text>
@@ -749,35 +757,35 @@
   <div class="notes">
     <div class="note" id="f-step1" style="--c:#22c55e">
       <h3>1 Request in</h3>
-      <p>Swift 外殼送 <code>POST /generate</code>，帶 token、使用者的話、筆記資料夾、選了哪些東西、截圖、用哪個模型。</p>
+      <p>網頁把使用者的話、選了哪些、截圖交給 Swift 外殼（<code>aiSend</code>）；外殼加上筆記資料夾、模型和 token，送 <code>POST /generate</code>。</p>
     </div>
     <div class="note" id="f-step2" style="--c:#22c55e">
       <h3>2 Check token</h3>
-      <p><code>index.ts</code> 比對 token，不對回 401。</p>
+      <p><code>index.ts</code> 比對 token，不對回 401；沒有這條路回 404。這兩種不記 log。</p>
     </div>
     <div class="note" id="f-step3" style="--c:#4a9eed">
       <h3>3 Build prompt</h3>
-      <p>規則 + 使用者的話 + 「使用者選了這些編號」+ 截圖。話是空的就用「你自己判斷最適合的形式」。</p>
+      <p>先檢查內容（<code>request-body.ts</code>，不對回 <code>bad_request</code>），已經有一個在跑就回 <code>busy</code>。再組：截圖 + 使用者的話 + 「使用者選了這些編號」。話是空的就用 <code>no-request.txt</code>。</p>
     </div>
     <div class="note" id="f-step4" style="--c:#4a9eed">
       <h3>4 Open memory</h3>
-      <p>在筆記資料夾找到這份筆記的對話紀錄；沒有就是第一次。</p>
+      <p>讀筆記資料夾的 <code>memory.jsonl</code>，從裡面找出要接續的對話；沒有就是第一次。這時順便裁掉壓縮點之前用不到的內容（<a href="#sec-memory">第 4 節</a>）。</p>
     </div>
     <div class="note" id="f-step5" style="--c:#4a9eed">
       <h3>5 Start Agent</h3>
-      <p>啟動 Claude Code，只給畫布的六個工具：每次請求新建一個 <code>createSdkMcpServer()</code>，共用同一條 socket 連線。先看它實際拿到的工具清單，不是剛好這六個就停下。多出別的回 <code>unexpected_tools</code>；少了畫布工具要回哪一種錯誤還沒決定。</p>
+      <p>啟動 Claude Code，只給畫布的六個工具（每次新建一個 <code>createSdkMcpServer()</code>，共用一條 socket）。檢查兩次：送出前等畫布工具接上（最多 10 秒，不花模型回合）；init 訊息來時看工具清單是不是剛好這六個。多了或少了都回 <code>unexpected_tools</code>。</p>
     </div>
     <div class="note" id="f-step6" style="--c:#4a9eed">
       <h3>6 Agent works</h3>
-      <p>AI 讀畫布、放和改東西，每一步直接出現在畫布上（<b>2026-11-28 改了</b>：改成全部做完才一次放上畫布；第 5 部分實驗後重寫這一段）。對話紀錄邊做邊寫進筆記資料夾。App 斷線或按取消，就叫 Agent 停下，正在跑的畫布工具也要停。</p>
+      <p>AI 讀和改的是網頁裡的一份<b>草稿</b>，畫布本身這時不變。對話紀錄邊做邊寫進 <code>memory.jsonl</code>。App 斷線或按取消：先 <code>interrupt()</code>，最多等 1 秒再 <code>abort()</code>；畫布工具收到 <code>extra.signal</code> 也停。</p>
     </div>
     <div class="note" id="f-step7" style="--c:#f08c00">
       <h3>7 Log</h3>
-      <p>記一行 log。</p>
+      <p>每個請求記一行，<code>bad_request</code> 和 <code>busy</code> 也記。log 寫不進去只印到 stderr，不影響回應。</p>
     </div>
     <div class="note" id="f-step8" style="--c:#22c55e">
       <h3>8 Respond</h3>
-      <p>回 <code>done</code> 和 AI 的一兩句說明，或回錯誤。不逐字串流。</p>
+      <p>回 <code>done</code> 和 AI 的一兩句說明，或回錯誤。不逐字串流。網頁收到 <code>done</code> 才把草稿一次放上畫布（一個 ⌘Z）；其他結果整份草稿丟掉。</p>
     </div>
     <div class="note" id="f-cc" style="--c:#868e96">
       <h3>Claude Code（第 6 步裡）</h3>
@@ -785,11 +793,11 @@
     </div>
     <div class="note" id="f-mcp" style="--c:#868e96">
       <h3>Canvas tools（第 6 步裡）</h3>
-      <p>伺服器自己裡面的畫布工具。收到呼叫就經 socket 讀或改 App 的畫布，把結果交回 Claude Code。例如 <code>get_scene</code> 回畫布上有什麼。</p>
+      <p>伺服器自己裡面的畫布工具。收到呼叫就經 socket 交給 App，把結果交回 Claude Code。例如 <code>get_scene</code> 回草稿上有什麼。伺服器不知道有草稿，照常呼叫。</p>
     </div>
     <div class="note" id="f-app" style="--c:#868e96">
-      <h3>App canvas（第 6 步裡）</h3>
-      <p>Invic 視窗裡的畫布。每一步改動馬上看得到（<b>2026-11-28 改了</b>：改成全部做完才一次放上畫布；第 5 部分實驗後重寫這一段）。</p>
+      <h3>App draft（第 6 步裡）</h3>
+      <p>請求開始時網頁複製一份畫布當草稿，工具都對草稿做；請求以外的工具呼叫一律拒絕。處理中使用者看不到 AI 的改動，只看到載入動畫，交給 AI 的東西被鎖住、變淡。</p>
     </div>
   </div>
 
@@ -820,7 +828,7 @@ Authorization: Bearer &lt;token&gt;
   <div class="rows">
     <div class="row"><b><code>request</code> 可以是空的</b><span>空字串：使用者直接按「幫我看看」。</span></div>
     <div class="row"><b>為什麼帶 <code>selectedIds</code></b><span><span class="tag t-ok">已定</span> 畫布不鎖，從按下去到 AI 讀畫布之間，選取可能已經變了。沒選東西就是空陣列。</span></div>
-    <div class="row"><b>為什麼帶 <code>screenshot</code></b><span><span class="tag t-ok">已定</span> PNG，放在 JSON 裡的 base64 字串，長寬設上限。有選取就截選取範圍加一點邊，沒選取就截目前看到的畫面；由 Swift 外殼請畫布頁面輸出。交給 Agent SDK 時本來就要 base64，所以伺服器原封不動轉交。手繪和貼上的圖片只有看圖才懂，附上就不用靠 AI 自己想到去看。多花的 token 很少。</span></div>
+    <div class="row"><b>為什麼帶 <code>screenshot</code></b><span><span class="tag t-ok">已定</span> 可以不帶：網頁拿不到截圖時就省略，提示詞叫 AI 需要時自己 <code>render_image</code>。PNG，放在 JSON 裡的 base64 字串，長寬設上限。有選取就截選取範圍加一點邊，沒選取就截目前看到的畫面；網頁按下送出時自己截，連同使用者的話交給外殼。交給 Agent SDK 時本來就要 base64，所以伺服器原封不動轉交。手繪和貼上的圖片只有看圖才懂，附上就不用靠 AI 自己想到去看。多花的 token 很少。</span></div>
     <div class="row"><b>截圖照存進記憶檔</b><span><span class="tag t-ok">已定</span> 2026-11-28 改的：圖片照原樣存，不換成文字。原因：快取是從頭比對的，把圖換成字會讓上一次請求的整段工具呼叫每次都對不上快取、用原價重算；快取有效 1 小時，連續叫 AI 幾乎都在有效期內。照存也不違反 SDK「讀出來要和存進去一樣」的規定，還少寫一段程式。代價是檔案比較大；壓縮後摘要之前的舊內容（連同舊圖）會從檔案拿掉，所以有上限。<code>render_image</code> 回傳的圖也一樣照存。</span></div>
     <div class="row" id="row-model"><b><code>model</code></b><span><span class="tag t-ok">已定</span> 2026-11-28 加的。只能是 <code>haiku</code>、<code>sonnet</code>、<code>opus</code>（SDK 認得的短名字）。使用者在設定的 Claude Code 那一區選，預設 Sonnet；值由 Swift 外殼和其他設定一起存，送請求時由外殼加上。伺服器沒有預設值：少了或不是這三個就回 <code>bad_request</code>。不放環境變數，改了也不重啟伺服器。</span></div>
     <div class="row"><b>畫布的資料不放進請求</b><span>每個東西的位置、大小、文字，AI 自己用 <code>get_scene</code> 讀；改完想檢查結果時用 <code>render_image</code> 再看一次。<span class="tag t-ok">已定</span></span></div>
@@ -830,21 +838,23 @@ Authorization: Bearer &lt;token&gt;
     <h3>錯誤的種類 <span class="tag t-ok">已定</span></h3>
     <table>
       <tr><th>種類</th><th>HTTP</th><th>什麼時候</th><th>畫面上</th></tr>
-      <tr><td><code>bad_request</code></td><td>400</td><td>少欄位、筆記資料夾不存在，或 <code>model</code> 不是那三個之一</td><td>Failed</td></tr>
-      <tr><td><code>unauthorized</code></td><td>401</td><td>token 不對</td><td>不該發生</td></tr>
+      <tr><td><code>bad_request</code></td><td>400</td><td>不是 JSON；<code>request</code> 不是字串；<code>noteFolder</code> 不是絕對路徑或不是存在的資料夾；<code>selectedIds</code> 不是字串陣列；<code>screenshot</code> 不是 base64；<code>model</code> 不是那三個之一</td><td>Failed</td></tr>
+      <tr><td><code>unauthorized</code></td><td>401</td><td>token 不對（不記 log）</td><td>不該發生</td></tr>
+      <tr><td><code>not_found</code></td><td>404</td><td>沒有這條路（不記 log）</td><td>不該發生</td></tr>
       <tr><td><code>busy</code></td><td>409</td><td>已經有一個 AI 請求在跑</td><td>Failed（按鈕平常已經藏起來）</td></tr>
-      <tr><td><code>claude_code_unavailable</code></td><td>503</td><td>找不到 Claude Code、沒登入、啟動失敗</td><td>狀態列顯示問題，打開 Setup check</td></tr>
-      <tr><td><code>unexpected_tools</code></td><td>500</td><td>Agent 拿到我們以外的工具</td><td>Failed，請使用者更新</td></tr>
-      <tr><td><code>usage_limit</code></td><td>429</td><td>訂閱額度用完 <span class="tag t-unv">未驗證</span> SDK 怎麼回報額度用完、能不能和沒登入分開</td><td>Failed，顯示原因</td></tr>
-      <tr><td><code>agent_failed</code></td><td>500</td><td>Agent 中途出錯或超過步數</td><td>Failed，可以再試一次</td></tr>
-      <tr><td><code>cancelled</code></td><td>—</td><td>App 斷線或按取消（2a 加的）</td><td>記進 log；App 斷線時收不到回應</td></tr>
+      <tr><td><code>claude_code_unavailable</code></td><td>503</td><td><code>CLAUDE_CODE_PATH</code> 沒設、Claude Code 啟動失敗，或帳號問題：<code class="long">authentication_failed</code>、<code class="long">oauth_org_not_allowed</code>、<code class="long">account_on_hold</code>、<code class="long">verification_required</code>、<code class="long">cloud_credential_error</code> <span class="tag t-unv">未驗證</span> 真的沒登入時是不是這樣</td><td>Failed，「Open Setup」</td></tr>
+      <tr><td><code>unexpected_tools</code></td><td>500</td><td>畫布工具 10 秒內沒接上，或工具清單不是剛好那六個（多了或少了都算）</td><td>Failed</td></tr>
+      <tr><td><code>usage_limit</code></td><td>429</td><td>收到 <code>rate_limit_event</code> 的 <code>rejected</code>，或錯誤是 <code>rate_limit</code>、<code>billing_error</code> <span class="tag t-unv">未驗證</span> 訂閱額度用完實際回哪一個</td><td>Failed，顯示原因</td></tr>
+      <tr><td><code>agent_failed</code></td><td>500</td><td>超過 12 步、中途出錯、記憶檔打不開或格式不認得、這次的對話沒能全部寫進記憶</td><td>Failed，可以再試一次</td></tr>
+      <tr><td><code>cancelled</code></td><td>499</td><td>App 斷線或按取消。499 借用 nginx 的「用戶端先關了」</td><td>記進 log；App 已經不在等，收不到</td></tr>
     </table>
   </div>
 
   <div class="rows">
     <div class="row"><b>不自動重試</b><span>重試會多花一次額度，由使用者決定。<span class="tag t-ok">已定</span></span></div>
     <div class="row" id="row-busy"><b>一次只跑一個</b><span><span class="tag t-ok">已定</span> 兩個請求同時寫同一個記憶檔會寫壞；一次只開一份筆記，所以用最簡單的做法：整個伺服器一次一個，第二個回 <code>busy</code>。</span></div>
-    <div class="row"><b>做到一半失敗或取消</b><span>2026-11-28 決定：AI 的修改先放在草稿裡，全部做完才一次放上畫布。失敗或取消就把草稿丟掉，畫布不變。做法還沒實驗；上面標了「2026-11-28 改了」的「每一步直接出現在畫布上」，第 5 部分實驗後重寫。</span></div>
+    <div class="row"><b>做到一半失敗或取消</b><span><span class="tag t-ok">已定</span> AI 的修改在網頁的草稿裡，收到 <code>done</code> 才一次放上畫布（一次 <code>updateScene</code>，一個 ⌘Z）。其他結果把草稿丟掉，畫布不變。這是網頁那邊的事，伺服器沒有為它改。</span></div>
+    <div class="row"><b>草稿怎麼套</b><span>只套 AI 改過的東西，套在「現在的」畫布上，所以使用者同時做的修改會留著。同一個東西兩邊都改了：使用者的版本留下，AI 對它的修改丟掉，和它綁在一起的（框裡的字、接著它的箭頭、frame 裡的東西）也一起丟掉。AI 什麼都沒真的改：不產生 undo 步驟。做法來自 <a href="experiments/draft-apply.mjs"><code>experiments/draft-apply.mjs</code></a>（headless Chromium，沒有模型）。<span class="tag t-unv">未驗證</span> 在重新 build 的 App 裡用真的模型試</span></div>
     <div class="row"><b>取消要傳到工具</b><span><span class="tag t-ok">已定</span> 每個畫布工具都把 <code>extra.signal</code> 交給 socket 那一層。工具跑在伺服器自己裡面，請求取消後不會自己停：實驗裡沒做這件事，取消 3 秒後還是畫上去了。</span></div>
   </div>
 
@@ -852,17 +862,21 @@ Authorization: Bearer &lt;token&gt;
     <h3>Agent 的設定</h3>
     <table>
       <tr><th>設定</th><th>值</th><th>狀態</th></tr>
-      <tr><td>Claude Code 的位置 <code>pathToClaudeCodeExecutable</code></td><td><code>CLAUDE_CODE_PATH</code></td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>Claude Code 的位置 <code>pathToClaudeCodeExecutable</code></td><td><code>CLAUDE_CODE_PATH</code>；沒設就回 <code>claude_code_unavailable</code>，不啟動</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>工作資料夾 <code>cwd</code></td><td><code>process.cwd()</code>（外殼把伺服器的工作資料夾設成 App 的資料夾）。為什麼：編成單一程式後 <code>import.meta.dir</code> 是 <code>/$bunfs/root</code>，<code>claude</code> 會啟動失敗</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>內建工具 <code>tools</code></td><td><code>[]</code>（全部關掉）</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>使用者的設定 <code>settingSources</code></td><td><code>[]</code>（不載入）</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>MCP</td><td>只有畫布那一個，在伺服器裡面（<code>createSdkMcpServer</code>，<code>type: "sdk"</code>），每次請求新建一個</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>允許的工具</td><td><code>get_scene</code>、<code>render_image</code>、<code>add_elements</code>、<code>update_elements</code>、<code>delete_elements</code>、<code>add_mermaid</code>（實際名字是 <code>mcp__canvas__get_scene</code> 這樣）</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>不給的工具</td><td><code>clear_canvas</code>、<code>zoom_to_fit</code></td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>記憶 <code>sessionStore</code> + <code>resume</code></td><td>接續這份筆記的對話</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>中止</td><td>請求的 <code>signal</code>；畫布工具用 <code>extra.signal</code></td><td><span class="tag t-unv">未驗證</span> 只測過斷線時 <code>signal</code> 會響，還沒測 Agent 真的停下；只 <code>abort()</code>、不先 <code>interrupt()</code> 也還沒測</td></tr>
-      <tr><td>最多幾步 <code>maxTurns</code></td><td>12（實驗時用的值）</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>settings.autoMemoryEnabled</code></td><td><code>false</code>。為什麼：只靠 <code>settingSources: []</code>，使用者自己的 auto-memory 還是會被讀進提示（2026-11-28 用真的模型看到的，<code>cwd</code> 在 repo 裡時）</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>MCP</td><td>只有畫布那一個，在伺服器裡面（<code>createSdkMcpServer</code>，<code>type: "sdk"</code>），每次請求新建一個；<code>mcpServersDelivery: "initialize"</code>（不加會有 deprecation 警告）</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>strictMcpConfig</code></td><td><code>true</code>。為什麼：不加的話 Claude Code 會連上使用者的 claude.ai 連接器（使用者的 Mac 上 131 個工具），<code>settingSources: []</code> 擋不住</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>允許的工具</td><td><code>allowedTools</code> 是六個 <code>mcp__canvas__*</code>：<code>get_scene</code>、<code>render_image</code>、<code>add_elements</code>、<code>update_elements</code>、<code>delete_elements</code>、<code>add_mermaid</code>；<code>permissionMode: "dontAsk"</code>，其他一律拒絕</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>不給的工具</td><td><code>clear_canvas</code>、<code>zoom_to_fit</code>：TS 的畫布模組根本沒有這兩個，所以不用 <code>disallowedTools</code></td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>記憶 <code>sessionStore</code> + <code>resume</code> + <code>persistSession: true</code></td><td>接續這份筆記的對話。<code>persistSession</code> 要開：SDK 的 store 是照著本機的紀錄寫的，不能和 <code>false</code> 一起用；所以 <code>~/.claude/projects/</code> 底下也會有一份</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>環境變數 <code>env</code></td><td>伺服器自己的環境，拿掉 <code>ACCESS_TOKEN</code> 和 <code>STT_*</code>。為什麼：測試時發現 token 被 Claude Code 子程序繼承了</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>中止</td><td>請求的 <code>signal</code> 響了：先 <code>interrupt()</code>（最多等 1 秒），再 <code>abort()</code>；畫布工具用 <code>extra.signal</code>，取消後不再送，也不再等</td><td>順序用假的 <code>query()</code> 測過 <span class="tag t-unv">未驗證</span> 真的模型上 Agent 和工具真的停</td></tr>
+      <tr><td>最多幾步 <code>maxTurns</code></td><td>12</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>模型 <code>model</code></td><td>請求裡的 <code>model</code>（<code>haiku</code>、<code>sonnet</code>、<code>opus</code>），每次明確交給 SDK，不用 SDK 的預設值。在 Mac 上量過：三個短名字分別對到 claude-haiku-5-5、claude-sonnet-5-5、claude-opus-5-5。伺服器自己先檢查名字，因為 SDK 收到不認得的名字不會一開始就報錯：量過，執行「成功」結束，但 <code>is_error: true</code>、<code>model_not_found</code></td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>系統提示和快取</td><td>系統提示只放固定的規則文字；這次請求才有的東西（使用者的話、選了哪些、截圖）都放在訊息裡，不然每次都從頭重算。每次回應的 <code>cache_read_input_tokens</code> 寫進 log，看命中多少。快取有效 1 小時（使用者說的，沒另外查證）。快取是每個模型各一份：使用者換了模型，下一次請求會重建一次快取，其他不變</td><td><span class="tag t-ok">已定</span> 命中率 <span class="tag t-unv">未驗證</span></td></tr>
+      <tr><td>系統提示和快取</td><td>系統提示只放固定的規則文字；這次請求才有的東西（使用者的話、選了哪些、截圖）都放在訊息裡，不然每次都從頭重算。每次回應的 <code>cache_read_input_tokens</code> 寫進 log，看命中多少。快取有效 1 小時（使用者說的，沒另外查證）。快取是每個模型各一份：使用者換了模型，下一次請求會重建一次快取，其他不變。log 裡的數字是這次請求所有回合加起來的；上一次請求留下的快取，看第一個回合的讀取量</td><td><span class="tag t-ok">已定</span> 記憶實驗裡看到接續後還有命中（Haiku）；平常使用的命中率 <span class="tag t-unv">未驗證</span></td></tr>
     </table>
   </div>
 
@@ -871,6 +885,8 @@ Authorization: Bearer &lt;token&gt;
     <div class="row"><b>一個不能給兩次請求</b><span><span class="tag t-ok">已定</span> 同一個 <code>createSdkMcpServer()</code> 給兩次請求用，第二次會悄悄沒有畫布工具（不報錯）。所以每次新建，第 5 步的工具清單檢查一定要做。</span></div>
     <div class="row"><b>寫 socket 要等 <code>drain</code></b><span><span class="tag t-ok">已定</span> Bun 的 <code>socket.write()</code> 不會排隊，只寫進一部分時，剩下的要等 <code>drain</code> 再寫。</span></div>
     <div class="row"><b>實驗過的</b><span>macOS 上（<a href="experiments/mcp-in-server.ts"><code>experiments/mcp-in-server.ts</code></a>）：工具名字是 <code>mcp__canvas__&lt;tool&gt;</code>；<code>tools: []</code>、<code>allowedTools</code>、<code>disallowedTools</code> 和以前的 stdio 版一樣；在真的 App 上畫得出來；工具回傳 PNG 可以。</span></div>
+    <div class="row"><b>用真的模型才發現的</b><span>做 <code>/generate</code> 時（<code>cee5730</code>）三個問題，都修好了：Bun 預設 10 秒沒動靜就關連線，會把久一點的請求取消掉，所以 <code>idleTimeout: 0</code>；claude.ai 連接器和使用者的 auto-memory 跑進來（上表兩列）；token 被子程序繼承（上表 <code>env</code>）。</span></div>
+    <div class="row"><b>圖片上限</b><span><code>render_image</code> 最長邊 2000 px、<code>scale</code> 最多 2、圖最大 5 MB，超過就回錯誤叫 AI 少畫一點。畫布工具出錯時回給 AI（<code>isError</code>），讓它自己處理。</span></div>
   </div>
 
   <!-- 4. Memory -->
@@ -916,7 +932,7 @@ Authorization: Bearer &lt;token&gt;
     </div>
     <div class="note" id="m-memory" style="--c:#868e96">
       <h3>memory.jsonl <span class="tag t-ok">已定</span></h3>
-      <p>Agent SDK 的對話紀錄，一行一筆。每次請求接續它，所以 AI 記得這份筆記以前說過什麼、做過什麼，可以叫它把東西還回來。</p>
+      <p>Agent SDK 的對話紀錄，一行一筆，圖片照原樣存。每次請求接續它，所以 AI 記得這份筆記以前說過什麼、做過什麼，可以叫它把東西還回來。裡面也有 Claude Code 寫進去的帳號 email 和一些 id。</p>
     </div>
     <div class="note" id="m-shell" style="--c:#868e96">
       <h3>Swift shell</h3>
@@ -929,13 +945,18 @@ Authorization: Bearer &lt;token&gt;
   </div>
 
   <div class="rows">
-    <div class="row"><b>壓縮</b><span>太長時 SDK 會自動把舊的部分整理成摘要，我們不寫壓縮。<span class="tag t-ok">已定</span></span></div>
-    <div class="row" id="row-onefile"><b>只用一個檔</b><span><span class="tag t-unv">未驗證</span> 實驗時是兩個檔（一個記對話的編號，一個記內容）。要試試能不能從記憶檔本身讀出編號；不行就保留那個小檔。</span></div>
-    <div class="row" id="row-newnote"><b>新筆記</b><span><span class="tag t-ok">已定</span> 按 New note 時先選位置、建好資料夾。否則第一次叫 AI 時記憶沒地方放。</span></div>
+    <div class="row"><b>壓縮</b><span>太長時 SDK 會自動把舊的部分整理成摘要，我們不寫壓縮。<span class="tag t-ok">已定</span> <span class="tag t-unv">未驗證</span> 實驗裡自動壓縮一次都沒觸發過（調低門檻也沒有），只用 <code>/compact</code> 手動壓縮試過。</span></div>
+    <div class="row" id="row-onefile"><b>只用一個檔</b><span><span class="tag t-ok">已定</span> 一個 <code>memory.jsonl</code> 就夠：要接續的對話編號直接從檔案裡最後一筆有 <code>sessionId</code> 的讀出來，不用第二個檔。</span></div>
+    <div class="row" id="row-newnote"><b>新筆記</b><span><span class="tag t-ok">已定</span> 按 New note 時先用系統的存檔視窗選名字和位置、建好資料夾。否則第一次叫 AI 時記憶沒地方放。</span></div>
     <div class="row"><b>記憶和 ⌘S</b><span><span class="tag t-ok">已定</span> 記憶在請求當下就寫，不等 ⌘S。結果是：使用者沒存檔就關掉，記憶裡會有畫布檔裡沒有的事。先接受。</span></div>
-    <div class="row"><b>檔案大小</b><span>2026-11-28 決定：記憶檔只放 AI 下次會讀到的內容，不是流水紀錄。對話被 SDK 壓縮成摘要後，摘要之前的舊內容從檔案拿掉，所以大小有上限；不另外設保留期限。<b>未驗證</b>：SDK 要求讀出來的和存進去的完全一樣，拿掉舊內容會不會讓接續對話出錯要先試。實驗裡兩次請求約 490 KB，裡面是什麼也要先量。</span></div>
-    <div class="row"><b>另一份副本</b><span>第一次請求會在 <code>~/.claude/</code> 底下另外留一份副本，接受。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>壓縮之後</b><span>AI 還記得多少：<span class="tag t-unv">未驗證</span></span></div>
+    <div class="row"><b>在壓縮點裁掉</b><span><span class="tag t-ok">已定</span> 實驗（<a href="experiments/memory-compaction.ts"><code>experiments/memory-compaction.ts</code></a>，Haiku）：壓縮後接續時，SDK 只送最後一個壓縮點、摘要、之後的對話，和壓縮點列為「保留」的那幾則舊訊息。其他舊內容不會再送給模型，所以從檔案拿掉。裁過的檔照樣能接續、能再壓縮再裁，事實、規則、快取都還在。<b>保留的那幾則一定要留</b>：拿掉的話送出去的 token 會不一樣。</span></div>
+    <div class="row"><b>什麼時候裁</b><span><span class="tag t-ok">已定</span> 打開記憶的時候（每次請求開始）。先寫新檔、寫進磁碟，再換掉舊檔，中途當掉也不會丟。看不懂的壓縮點格式就整份留著不裁。</span></div>
+    <div class="row"><b>不認得的格式</b><span><span class="tag t-ok">已定</span> 永遠不清空：檔案原封不動，這次請求失敗（<code>agent_failed</code>）。例外兩種：最後一行被切斷（App 在寫到一半時結束）就丟掉那一行；整份只有記帳的行、沒有對話（請求在對話開始前就停了），當成空白記憶。</span></div>
+    <div class="row"><b>寫到一半失敗</b><span><span class="tag t-ok">已定</span> 把檔案切回寫之前的大小再報錯，SDK 重試時才不會在中間留一行壞的。這次請求結果算 <code>agent_failed</code>，因為 AI 下次不會記得這次。</span></div>
+    <div class="row"><b>檔案大小</b><span>記憶檔只放 AI 下次會讀到的內容，不是流水紀錄；不另外設保留期限。實驗：兩次請求、每次一張 94 KB 的 PNG，檔案 275 KB，其中 252 KB 是兩張截圖（各存一次）。之前量到的 490 KB 大部分是 claude.ai 連接器的工具定義，不是圖片。現在 <code>strictMcpConfig</code> 不讓連接器連上，照理不會再有（沒有重新量）。</span></div>
+    <div class="row"><b>帳號資訊</b><span>Claude Code 會把帳號 email 和一些 id 寫進紀錄，所以 <code>memory.jsonl</code> 裡有。筆記資料夾分享給別人時要知道。（要使用者決定，見 handoff。）</span></div>
+    <div class="row"><b>另一份副本</b><span>每次請求也會在 <code>~/.claude/projects/</code> 底下留一份副本，接受。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>壓縮之後</b><span>短對話手動壓縮後還記得實驗放進去的事實。很長的真實對話壓縮後記得多少：<span class="tag t-unv">未驗證</span></span></div>
   </div>
 
   <!-- 5. Voice -->
@@ -994,15 +1015,15 @@ Authorization: Bearer &lt;token&gt;
   <div class="notes">
     <div class="note" id="v-record" style="--c:#868e96">
       <h3>Swift shell records</h3>
-      <p>Swift 外殼錄下一整段話。例：「把這個變成表格」。</p>
+      <p>Swift 外殼錄下一整段話，存成暫存的 m4a（AAC、單聲道、16 kHz），最長 5 分鐘（約 2 MB），到了自己停。例：「把這個變成表格」。</p>
     </div>
     <div class="note" id="v-post" style="--c:#22c55e">
       <h3>POST /transcribe</h3>
-      <p>外殼把錄音送給伺服器，帶 token。<code>index.ts</code> 檢查後交給 <code>transcribe/</code>。</p>
+      <p>外殼把錄音送給伺服器，帶 token；暫存檔讀完就刪。<code>index.ts</code> 檢查後交給 <code>transcribe/</code>。</p>
     </div>
     <div class="note" id="v-stt" style="--c:#4a9eed">
       <h3>STT module</h3>
-      <p><code>transcribe/</code> 模組，把音檔轉送 STT API，拿回文字。</p>
+      <p><code>transcribe/</code> 模組，檢查音檔後由 <code>stt.ts</code> 送到 <code>{STT_BASE_URL}/audio/transcriptions</code>，拿回文字。</p>
     </div>
     <div class="note" id="v-sttapi" style="--c:#868e96">
       <h3>STT API</h3>
@@ -1010,7 +1031,7 @@ Authorization: Bearer &lt;token&gt;
     </div>
     <div class="note" id="v-text" style="--c:#868e96">
       <h3>text</h3>
-      <p>伺服器回 <code>{ "text": ... }</code>。音檔轉完就丟。</p>
+      <p>伺服器回 <code>{ "text": ... }</code>。音檔只在記憶體裡，轉完就丟；轉出來的文字寫進 log。空字串也算成功（沒聽到話）。</p>
     </div>
     <div class="note" id="v-input" style="--c:#868e96">
       <h3>Input box</h3>
@@ -1033,7 +1054,7 @@ Authorization: Bearer &lt;token&gt;
 Authorization: Bearer &lt;token&gt;
 Content-Type: multipart/form-data
 
-audio = &lt;the recording&gt;</code></pre>
+audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
     </div>
     <div>
       <h3>成功 <span class="tag t-ok">已定</span></h3>
@@ -1045,9 +1066,23 @@ audio = &lt;the recording&gt;</code></pre>
   <div class="rows">
     <div class="row"><b>聽寫</b><span>不是語音對話：錄完整段再上傳。<span class="tag t-ok">已定</span></span></div>
     <div class="row"><b><code>/generate</code> 不變</b><span>還是只收文字。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>音檔</b><span>轉完就丟，不寫進 log。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>錯誤</b><span><code>stt_not_configured</code>（沒填金鑰）、<code>stt_failed</code>（STT API 出錯）。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>誰錄音</b><span>Swift 外殼錄音再交給伺服器。<span class="tag t-unv">未驗證</span></span></div>
+    <div class="row"><b>音檔</b><span>伺服器不寫檔、不進 log。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>文字</b><span>轉出來的文字寫進 log（<code>request</code> 欄），留 30 天，使用者最後沒送出也一樣。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>檔名和大小</b><span><code>audio</code> 一定要是有檔名的檔案（服務從副檔名判斷格式），最大 25 MB（OpenAI 的上限）。比 Bun 的 128 MB 還大的 body 只會拿到 Bun 自己的 413，沒有 JSON、沒有 log。</span></div>
+    <div class="row"><b>金鑰不外流</b><span>錯誤訊息裡出現的金鑰換成 <code>&lt;STT_API_KEY&gt;</code>；訊息裡只寫服務的主機名，不寫整個網址（網址可能帶帳密）。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>誰錄音</b><span><span class="tag t-ok">已定</span> Swift 外殼（<code>VoiceInput.swift</code>），程式做好了。<span class="tag t-unv">未驗證</span> 真的麥克風、macOS 的權限視窗、真的 STT 服務（還沒有金鑰）。</span></div>
+    <div class="row"><b>設定的 Test</b><span>Settings 的「Test」由外殼送半秒靜音（WAV）走同一個 <code>/transcribe</code>，所以 STT 服務還是只在 <code>stt.ts</code> 一個地方被叫。每按一次是一筆很小、要計費的請求。</span></div>
+  </div>
+
+  <div class="table-box">
+    <h3>錯誤的種類 <span class="tag t-ok">已定</span></h3>
+    <table>
+      <tr><th>種類</th><th>HTTP</th><th>什麼時候</th></tr>
+      <tr><td><code>bad_request</code></td><td>400</td><td>不是 multipart；沒有帶檔名的 <code>audio</code>；音檔是空的；超過 25 MB</td></tr>
+      <tr><td><code>stt_not_configured</code></td><td>503</td><td><code>STT_BASE_URL</code>、<code>STT_API_KEY</code>、<code>STT_MODEL</code> 少了任何一個（訊息會說少了哪個）</td></tr>
+      <tr><td><code>stt_failed</code></td><td>502</td><td>STT 服務連不上、回錯誤、回的不是含 <code>text</code> 的 JSON</td></tr>
+      <tr><td><code>cancelled</code></td><td>499</td><td>上傳中或等服務時，外殼斷線或按取消</td></tr>
+    </table>
   </div>
 
   <!-- 6. Startup -->
@@ -1100,7 +1135,7 @@ audio = &lt;the recording&gt;</code></pre>
     </div>
     <div class="note" id="s-start" style="--c:#868e96">
       <h3>2 Shell starts server</h3>
-      <p>外殼啟動伺服器程式，用環境變數把設定交給它（下面那個 env 框）。</p>
+      <p><code>ServerProcess.swift</code> 先在背景讀鑰匙圈裡的 STT 金鑰、找 <code>claude</code>，兩樣都有結果才啟動 <code>Contents/MacOS/invic-server</code>，用環境變數把設定交給它（下面那個 env 框）。工作資料夾是 App 的資料夾。</p>
     </div>
     <div class="note" id="s-listen" style="--c:#8b5cf6">
       <h3>3 Server listens</h3>
@@ -1108,7 +1143,7 @@ audio = &lt;the recording&gt;</code></pre>
     </div>
     <div class="note" id="s-quit" style="--c:#868e96">
       <h3>4 App quits</h3>
-      <p>App 關掉，伺服器跟著結束。</p>
+      <p>外殼關掉 stdin 的 pipe，伺服器發現 stdin 結束就自己退出。App 被 <code>kill -9</code> 時 pipe 也會關，伺服器一樣結束。</p>
     </div>
     <div class="note" id="s-env" style="--c:#0ca678">
       <h3>env</h3>
@@ -1120,23 +1155,28 @@ audio = &lt;the recording&gt;</code></pre>
     <h3>環境變數</h3>
     <table>
       <tr><th>變數</th><th>是什麼</th><th>誰決定</th><th>狀態</th></tr>
-      <tr><td><code>ACCESS_TOKEN</code></td><td>每個請求要帶的一串亂數，擋掉同一台電腦上其他程式</td><td>外殼每次啟動時產生</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td><code>PORT</code></td><td>伺服器聽的埠</td><td>外殼挑一個空的（自己手動跑時用 3000）</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td><code>CLAUDE_CODE_PATH</code></td><td>Claude Code 在哪</td><td>外殼找（常見位置，再問登入 shell），或使用者在設定裡指定</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td><code>INVIC_HOME</code></td><td>這個 App 自己的資料夾（裡面有連到畫布的 socket）。伺服器的畫布模組自己用它找 socket；以前的 <code>CANVAS_MCP_PATH</code> 拿掉了</td><td>外殼</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td><code>STT_BASE_URL</code>、<code>STT_API_KEY</code>、<code>STT_MODEL</code></td><td>語音轉文字的設定</td><td>使用者在設定裡填</td><td><span class="tag t-ok">已定</span>（名稱）</td></tr>
-      <tr><td><code>LOG_DIR</code></td><td>log 放哪</td><td>外殼</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>ACCESS_TOKEN</code></td><td>每個請求要帶的一串亂數（32 bytes，十六進位），擋掉同一台電腦上其他程式。只在記憶體裡，不寫檔、不進 log</td><td>外殼每次啟動時產生</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>PORT</code></td><td>伺服器聽的埠</td><td>外殼挑一個 127.0.0.1 上空的（自己手動跑時用 3000）</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>CLAUDE_CODE_PATH</code></td><td>Claude Code 在哪。找不到就不給，伺服器照樣啟動</td><td>使用者在設定裡選的（還是可執行檔才算），不然外殼找：常見位置，再問登入 shell</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>INVIC_HOME</code></td><td>這個 App 自己的資料夾（<code>~/Library/Application Support/Invic</code>，裡面有 <code>bridge.sock</code>）。畫布模組用它找 socket</td><td>外殼</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>STT_BASE_URL</code>、<code>STT_MODEL</code></td><td>語音轉文字的網址和模型（預設 <code>https://api.openai.com/v1</code>、<code>whisper-1</code>）</td><td>使用者在設定裡填，存在 <code>state.json</code></td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>STT_API_KEY</code></td><td>使用者的 STT 金鑰。沒設或讀不到就不給</td><td>使用者在設定裡填，存在鑰匙圈</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td><code>LOG_DIR</code></td><td>log 放哪：App 資料夾裡的 <code>Logs</code></td><td>外殼</td><td><span class="tag t-ok">已定</span></td></tr>
     </table>
   </div>
 
   <div class="rows">
     <div class="row"><b>只聽本機</b><span>127.0.0.1，不對外。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>沒有 token 不啟動</b><span>少了 <code>ACCESS_TOKEN</code> 伺服器拒絕啟動。<span class="tag t-ok">已定</span>（骨架已經這樣做）</span></div>
-    <div class="row" id="row-restart"><b>使用者改了設定</b><span><span class="tag t-ok">已定</span> 外殼重新啟動伺服器。伺服器不存狀態，重啟不會丟東西；有請求在跑就等它做完。模型除外：它不是環境變數，跟著每次 <code>/generate</code> 請求送，改了不用重啟（2026-11-28）。</span></div>
+    <div class="row"><b>沒有 token 不啟動</b><span>少了 <code>ACCESS_TOKEN</code> 伺服器拒絕啟動。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>其他環境變數</b><span>伺服器拿到的是 App 自己的整個環境，再加上表裡這些。<span class="tag t-ok">已定</span></span></div>
+    <div class="row" id="row-restart"><b>使用者改了設定</b><span><span class="tag t-ok">已定</span> STT 的網址、模型、金鑰改了，或 Claude Code 的位置變了，外殼就重新啟動伺服器：等所有送出去的請求都回來，再等 3 秒（伺服器取消後還要收尾、寫 log 和記憶）；這段時間連改幾個欄位只重啟一次。模型不重啟：它跟著每次 <code>/generate</code> 請求送。</span></div>
+    <div class="row"><b>伺服器當掉</b><span><span class="tag t-ok">已定</span> 自動重啟一次（換一個新的埠），不無限重試；因設定而重啟之後重新算一次。</span></div>
+    <div class="row"><b>沒有包好的伺服器</b><span>直接 <code>swift build</code> 跑時，記一行 log 就繼續（AI 不能用）；開發時可以用 <code>INVIC_SERVER_PATH</code> 指定。</span></div>
+    <div class="row"><b>STT 金鑰</b><span><span class="tag t-ok">已定</span> 存在登入鑰匙圈，不在 <code>state.json</code>、不進 log、不傳給網頁（網頁只知道 set／not set／讀不到）。STT 網址換到別的主機而沒有給新金鑰時，舊金鑰會被刪掉，不會送到別的地方。網址只收 https（本機可以 http）。<span class="tag t-unv">未驗證</span> 真的鑰匙圈（測試用假的）。</span></div>
     <div class="row" id="row-ownfolder"><b>自己的資料夾和 socket</b><span><span class="tag t-ok">已定</span> excalidraw-mac 原本把 socket 放在 <code class="long">~/Library/Application Support/Excalidraw/</code>。如果使用者同時裝了原本的 Excalidraw App，AI 可能改到另一個 App 的畫布。所以這個 App 要用自己的資料夾。</span></div>
-    <div class="row" id="row-setupcheck"><b>Setup check 由誰做</b><span><span class="tag t-ok">已定</span> Swift 外殼。它本來就要先找到 Claude Code 才能把位置交給伺服器，順便檢查版本。伺服器維持兩個端點。怎麼檢查「有沒有登入」：<span class="tag t-unv">未驗證</span></span></div>
+    <div class="row" id="row-setupcheck"><b>Setup check 由誰做</b><span><span class="tag t-ok">已定</span> Swift 外殼（<code>ClaudeCodeCheck.swift</code>）。伺服器維持兩個端點。在背景跑 <code>claude</code> 兩次，都不叫模型：<code>--version</code>（要印出「版本 (Claude Code)」），再 <code>auth status --json</code>（看 <code>loggedIn</code>）。每次最多 10 秒，輸出超過 64 KB 就不是 Claude Code。最低版本 <code>2.1.332</code>（量 SDK 時用的那一版）；太舊就不查登入（舊版可能不認得 <code>auth status</code>）。啟動時、選了新位置、按 Check Again 時各查一次。<span class="tag t-unv">未驗證</span> 真的沒登入的情況（只用假的 <code>claude</code> 模擬過）。</span></div>
     <div class="row"><b>App 重開</b><span>伺服器連到畫布的 socket 會自己接回（macOS 上實驗過）。</span></div>
-    <div class="row"><b>伺服器跟著 App 結束</b><span>上層程式被強制關掉時，伺服器發現輸入管道關閉就結束。用 Bun 當上層測過，還沒用 Swift 外殼測。<span class="tag t-unv">未驗證</span></span></div>
+    <div class="row"><b>伺服器跟著 App 結束</b><span>外殼握著 stdin pipe 的寫入端（設了 <code>FD_CLOEXEC</code>，別的程序拿不到），伺服器 stdin 結束就退出；從終端機跑或 <code>bun test</code> 時不會因此結束。用 Bun 當上層測過。<span class="tag t-unv">未驗證</span> 用重新 build 的 App 被 <code>kill -9</code>。</span></div>
     <div class="row"><b>之後能搬</b><span>App 只認「網址 + token」，伺服器是同一份程式。現在不做。<span class="tag t-ok">已定</span></span></div>
   </div>
 
@@ -1147,25 +1187,26 @@ audio = &lt;the recording&gt;</code></pre>
   <div class="table-box">
     <h3>一行 log 裡有什麼 <span class="tag t-ok">已定</span></h3>
     <table>
-      <tr><th>欄位（依序）</th></tr>
-      <tr><td>時間</td></tr>
-      <tr><td>端點</td></tr>
-      <tr><td>使用者說的話</td></tr>
-      <tr><td>選了幾個東西</td></tr>
-      <tr><td>有沒有附截圖（不存圖本身）</td></tr>
-      <tr><td>AI 用了哪些工具（依序）</td></tr>
-      <tr><td>幾步</td></tr>
-      <tr><td>花多久</td></tr>
-      <tr><td>用了哪個模型（看快取數字要用，2026-11-28 加）</td></tr>
-      <tr><td>快取讀了多少 token（<code>cache_read_input_tokens</code>）</td></tr>
-      <tr><td>結果（<code>done</code> 或錯誤種類）</td></tr>
-      <tr><td>AI 最後說的話</td></tr>
+      <tr><th>欄位（依序）</th><th>是什麼</th></tr>
+      <tr><td><code>time</code></td><td>時間，UTC，ISO 格式</td></tr>
+      <tr><td><code>endpoint</code></td><td><code>/generate</code> 或 <code>/transcribe</code></td></tr>
+      <tr><td><code>request</code></td><td>使用者說的話；<code>/transcribe</code> 是轉出來的文字</td></tr>
+      <tr><td><code>selectedCount</code></td><td>選了幾個東西</td></tr>
+      <tr><td><code>hasScreenshot</code></td><td>有沒有附截圖（不存圖本身）</td></tr>
+      <tr><td><code>toolsUsed</code></td><td>AI 用了哪些工具（依序，完整名字）</td></tr>
+      <tr><td><code>turns</code></td><td>幾步；沒有結果時是 <code>null</code></td></tr>
+      <tr><td><code>durationMs</code></td><td>花多久</td></tr>
+      <tr><td><code>model</code></td><td>Claude Code 回報的模型（例如 <code>claude-sonnet-5-5</code>）；<code>/transcribe</code> 是 <code>STT_MODEL</code></td></tr>
+      <tr><td><code>cacheReadInputTokens</code></td><td>快取讀了多少 token</td></tr>
+      <tr><td><code>outcome</code></td><td><code>done</code> 或錯誤種類</td></tr>
+      <tr><td><code>message</code></td><td>AI 最後說的話，或出了什麼錯</td></tr>
     </table>
   </div>
 
   <div class="rows">
-    <div class="row"><b>不留的東西</b><span>不留圖片、不留音檔。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>放哪、留多久</b><span>App 自己的資料夾，一天一個檔，留 30 天。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>不留的東西</b><span>圖片、音檔、STT 金鑰、token：欄位裡根本放不下這些。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>放哪、留多久</b><span><span class="tag t-ok">已定</span> <code>~/Library/Application Support/Invic/Logs/</code>，一天一個檔（<code>2026-11-28.jsonl</code>，一行一個 JSON）。日子用 UTC 算，所以台灣早上 8 點換新檔。每寫一行就刪掉 30 天前的檔，只看檔名，只刪這種名字的檔。</span></div>
+    <div class="row"><b>哪些不記</b><span>401、404，和 Bun 自己回的 413。log 寫不進去時只印到 stderr，回應照常。</span></div>
     <div class="row" id="row-logwords"><b>記使用者說的話</b><span><span class="tag t-ok">已定</span> 調整提示詞需要它；檔案只在使用者自己的電腦上。</span></div>
     <div class="row"><b>和記憶的差別</b><span>記憶給 AI 讀、跟著筆記走；log 給開發的人看、跟著 App 走。</span></div>
   </div>
@@ -1177,12 +1218,12 @@ audio = &lt;the recording&gt;</code></pre>
   <div class="table-box">
     <table>
       <tr><th>舊版</th><th>現在</th></tr>
-      <tr><td>兩個模組 <code>generate/</code>、<code>transcribe/</code>；<code>index.ts</code> 入口；<code>log.ts</code> 共用；不做外部服務模組</td><td>多一個畫布工具的模組（2026-11-28）；其他不變</td></tr>
+      <tr><td>兩個模組 <code>generate/</code>、<code>transcribe/</code>；<code>index.ts</code> 入口；<code>log.ts</code> 共用；不做外部服務模組</td><td>多一個畫布工具的模組 <code>canvas/</code>；其他不變</td></tr>
       <tr><td>iPad 把圈選的圖片送上來</td><td>外殼附一張截圖；畫布的資料 AI 自己用 <code>get_scene</code> 讀</td></tr>
-      <tr><td>SSE 逐字串流（<code>delta</code>、<code>done</code>）</td><td>不串流，做完回一次；每一步直接出現在畫布上（<b>2026-11-28 改了</b>：改成全部做完才一次放上畫布；第 5 部分實驗後重寫）</td></tr>
+      <tr><td>SSE 逐字串流（<code>delta</code>、<code>done</code>）</td><td>不串流，做完回一次；AI 的修改先在網頁的草稿裡，做完才一次放上畫布</td></tr>
       <tr><td><code>POST /revise</code></td><td>拿掉。追問也是 <code>/generate</code>，靠記憶</td></tr>
       <tr><td>Typed block（table、chart…）由 App 畫</td><td>拿掉。AI 直接放一般圖形和文字</td></tr>
-      <tr><td>工具 <code>calc</code>、<code>check block</code></td><td>拿掉。改用畫布 MCP 的六個工具；看到 AI 算錯再加</td></tr>
+      <tr><td>工具 <code>calc</code>、<code>check block</code></td><td>拿掉。改用 <code>canvas/</code> 的六個工具；看到 AI 算錯再加</td></tr>
       <tr><td>另一個 Agent 函式庫 + 模型 API 金鑰</td><td>Claude Agent SDK + 使用者的 Claude Code，用訂閱額度</td></tr>
       <tr><td>伺服器不存狀態，每次重送原圖</td><td>伺服器仍不存狀態；記憶在筆記資料夾</td></tr>
       <tr><td>Docker + Tailscale，自己架</td><td>編成單一程式包在 App 裡，只聽本機</td></tr>
@@ -1194,22 +1235,38 @@ audio = &lt;the recording&gt;</code></pre>
   </div>
 
   <!-- 9. Not yet verified -->
-  <h2 id="sec-unverified">還沒驗證 <span class="tag t-unv">未驗證</span></h2>
+  <h2 id="sec-unverified">驗證到哪裡</h2>
+  <p>「測過」只算用真的模型或真的 App 跑過的；只有假的測試的另外列。</p>
+
+  <h3>用真的東西測過 <span class="tag t-ok">測過</span></h3>
   <ul class="assume">
-    <li>請求中止時 Agent 真的停下。</li>
-    <li>額度用完和沒登入怎麼分辨。</li>
-    <li>記憶只用一個檔。</li>
-    <li>壓縮後還記得多少。</li>
-    <li>真的在畫布上選取後再叫 AI。</li>
-    <li>Swift 外殼啟動和關閉伺服器。</li>
-    <li>Swift 外殼錄音。</li>
-    <li>怎麼檢查有沒有登入。</li>
+    <li>SDK 的選項和工具限制（SDK 0.3.332、Claude Code 2.1.332；Haiku／Sonnet／Opus 三個短名字）。</li>
+    <li>伺服器裡的畫布工具在真的 Invic 上畫圖、讀回、回傳圖片（<code>mcp-in-server.ts</code>）。</li>
+    <li>用真的模型跑 <code>/generate</code>，找出並修好三個問題：閒置逾時、連接器和 auto-memory、token 被繼承。</li>
+    <li>記憶：一個檔、在壓縮點裁掉後還能接續、快取還在（<code>memory-compaction.ts</code>，Haiku，手動 <code>/compact</code>）。</li>
+    <li>草稿：做法照 <code>draft-apply.mjs</code> 的實驗定的（headless Chromium 裡的真網頁，沒有模型；實驗印出的結果沒有記在文件裡）。</li>
+  </ul>
+
+  <h3>只有假的測試</h3>
+  <ul class="assume">
+    <li>取消（先 <code>interrupt()</code> 再 <code>abort()</code>）、額度用完、帳號問題的分類：假的 <code>query()</code>。</li>
+    <li>App 在工具呼叫到一半時關掉：假的 App socket。</li>
+    <li>Setup check 的每一種狀態：假的 <code>claude</code> 腳本。</li>
+    <li>設定改了之後重啟的時機、金鑰跟著網址刪掉：假的伺服器和假的鑰匙圈。</li>
+    <li><code>/transcribe</code>：假的 STT 服務。</li>
+  </ul>
+
+  <h3>還沒驗證 <span class="tag t-unv">未驗證</span></h3>
+  <ul class="assume">
+    <li>真的模型上，取消後 Agent 和畫布工具真的停下。</li>
+    <li>訂閱額度用完實際回什麼；真的沒登入時回什麼。</li>
+    <li>自動壓縮（實驗裡沒觸發過）；很長的對話壓縮後 AI 還記得多少。</li>
+    <li>真的麥克風、權限視窗、真的 STT 服務、真的鑰匙圈。</li>
+    <li>第 6、7、8 部分之後 App 沒有重新 build，整條路（網頁 → 外殼 → 伺服器 → 草稿 → 畫布）沒在真的 App 裡跑過；真的在畫布上選取後再叫 AI 也還沒。</li>
+    <li>包進 App 的那一份編好的伺服器真的叫模型；App 被 <code>kill -9</code> 時伺服器跟著結束。</li>
+    <li>很大的圖（接近 5 MB 上限）。</li>
+    <li>每次工具呼叫的逾時：沒有做（App 卡住就一直等，直到取消）。</li>
     <li>畫布工具在 Linux 上跑。</li>
-    <li>只 <code>abort()</code>、不先 <code>interrupt()</code> 時，畫布工具會不會停。</li>
-    <li>App 在工具呼叫到一半時關掉。</li>
-    <li>大於 96 kB 的圖。</li>
-    <li>每次工具呼叫的逾時。</li>
-    <li>編成單一程式後真的叫模型。</li>
   </ul>
 
   <!-- Footer -->
@@ -1219,7 +1276,8 @@ audio = &lt;the recording&gt;</code></pre>
     <a href="excalidraw/backend-generate-flow.excalidraw">excalidraw/backend-generate-flow.excalidraw</a>、
     <a href="excalidraw/backend-memory.excalidraw">excalidraw/backend-memory.excalidraw</a>、
     <a href="excalidraw/backend-voice-flow.excalidraw">excalidraw/backend-voice-flow.excalidraw</a>、
-    <a href="excalidraw/backend-startup.excalidraw">excalidraw/backend-startup.excalidraw</a>
+    <a href="excalidraw/backend-startup.excalidraw">excalidraw/backend-startup.excalidraw</a>。
+    2026-11-28 直接在這頁改了圖上的字（第 1 節 <code>canvas/</code>；第 3 節 <code>on a draft</code>、<code>App draft</code>），原始檔還是舊的字。
   </footer>
 
 </main>

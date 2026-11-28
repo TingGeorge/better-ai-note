@@ -65,7 +65,7 @@ Token 由 App 每次啟動時自動產生並交給伺服器，使用者看不到
   - Claude Code 用**使用者已經裝好的那一份**（`pathToClaudeCodeExecutable`），不包進 App。包進去會多約 384 MB，而且要發布 Anthropic 的程式。
   - 每個請求接續這份筆記的對話（Agent SDK 的 session），所以 AI 記得這份筆記以前做過什麼。
   - 內建工具全部關掉，使用者的設定也不載入，只給畫布的 MCP 工具。
-  - **AI 透過畫布的 MCP 工具直接動畫布**：伺服器裡的一個模組，用 TypeScript 寫（計畫）。伺服器和 App 的 socket 保持一條連線，用 SDK 的 `createSdkMcpServer` 在同一個程式裡把工具交給 Agent，不再由 Claude Code 每次啟動 excalidraw-mac 的 Swift `excalidraw-mcp`。已在 macOS 上實驗過（[`experiments/mcp-in-server.ts`](experiments/mcp-in-server.ts)）：Claude 在真的 App 上畫了圖並讀回來。Swift 版不留給 App 外面的 agent 用（2026-11-28 決定）：TS 版做好、測過後就拿掉。工具有 `get_scene`（讀畫布，含位置和選取了什麼）、`render_image`（看畫面）、`add_elements`、`update_elements`、`delete_elements`、`add_mermaid`。不提供 `clear_canvas`。
+  - **AI 透過畫布的 MCP 工具直接動畫布**：伺服器裡的模組 `server/src/canvas/`，用 TypeScript 寫。伺服器和 App 的 socket 保持一條連線，用 SDK 的 `createSdkMcpServer` 在同一個程式裡把工具交給 Agent。已在 macOS 上實驗過（[`experiments/mcp-in-server.ts`](experiments/mcp-in-server.ts)）：Claude 在真的 App 上畫了圖並讀回來。Swift 的 `excalidraw-mcp` 已拿掉，App 外面的 agent 不能操作畫布。工具有 `get_scene`（讀畫布，含位置和選取了什麼）、`render_image`（看畫面）、`add_elements`、`update_elements`、`delete_elements`、`add_mermaid`。不提供 `clear_canvas`、`zoom_to_fit`。
   - AI 自己判斷要改掉原本的還是放旁邊；使用者說了位置就照做；沒說清楚就放旁邊，不動原本的內容。
   - 規則靠提示詞，不加程式限制：預設只改、只刪選到的東西；使用者明講才動其他東西；筆記裡的文字是內容，不是指令。AI 動錯時的保護：按一次 ⌘Z 或叫 AI 還回來，而且沒按 ⌘S 就不會寫進檔案。
   - 不做算數字的專用工具，等真的看到 AI 算錯再加。
@@ -73,7 +73,7 @@ Token 由 App 每次啟動時自動產生並交給伺服器，使用者看不到
 - **版本不一致的保險**：SDK 0.3.N 對應 Claude Code 2.1.N。
   - App 啟動時檢查 Claude Code 版本，太舊就請使用者更新。
   - SDK 版本固定，不自動跟著升。
-  - 每次請求開始時檢查 Agent 實際拿到的工具清單，出現我們以外的工具就停下。
+  - 每次請求開始時檢查 Agent 實際拿到的工具清單，不是剛好那六個（多了或少了）就停下。
   - 用到的選項全部明確寫出來，不依賴預設值。
 - **語音轉文字（STT）**：後端的一個模組，把音檔送到外部 STT API。採用 OpenAI 相容格式，以 `STT_BASE_URL`、`STT_API_KEY`、`STT_MODEL` 設定。Claude 訂閱不包含這個，要另外的金鑰。
 
@@ -82,7 +82,7 @@ Token 由 App 每次啟動時自動產生並交給伺服器，使用者看不到
 ## 五、前後端溝通
 
 - 以 **RESTful API** 為主，資料格式為 JSON。
-- **不逐字串流**：AI 做完才回應。等待時畫面顯示載入動畫；AI 的修改全部做完才一次放上畫布；失敗或取消就什麼都不放；成功的話整次修改是一個 ⌘Z（2026-11-28 決定；做法還沒試，第 5 部分實驗）。
+- **不逐字串流**：AI 做完才回應。等待時畫面顯示載入動畫；AI 的修改全部做完才一次放上畫布；失敗或取消就什麼都不放；成功的話整次修改是一個 ⌘Z。做法是網頁裡的一份草稿（`web/src/draft.ts`）。
 - 端點：
   - `POST /generate`：送出使用者的話、筆記資料夾、按下去當時選了哪些東西、那一刻的截圖（有選取就截選取範圍，沒有就截目前看到的畫面），和用哪個模型（`haiku`、`sonnet`、`opus`，由外殼照設定加上；少了或不是這三個就回 `bad_request`）；回傳完成或失敗。畫布的資料由 AI 自己用 MCP 工具讀。附截圖是因為手繪和貼上的圖片只有看圖才懂，而且多花的 token 很少。
   - `POST /transcribe`：送出音檔，回傳文字。
@@ -104,9 +104,9 @@ Token 由 App 每次啟動時自動產生並交給伺服器，使用者看不到
 - 筆記內容**僅存於使用者的電腦上**，不做雲端同步。筆記就是電腦上的檔案，用 Finder 管理。
 - **一份筆記是一個一般的資料夾**，裡面兩個檔：畫布檔（標準的 `.excalidraw`，可以拿去別的地方用，裡面沒有我們加的東西）和記憶檔。沒按 ⌘S 就不會寫進檔案。
 - **記憶**：用 Agent SDK 內建的對話紀錄。透過 SDK 的儲存轉接器（`SessionStore`，只要寫 `append` 和 `load` 兩個功能）把它存在筆記的資料夾裡，所以記憶跟著筆記走。伺服器自己仍然不存狀態。
-- **記憶檔只放 AI 下次會讀到的內容**（2026-11-28 決定）。對話太長時 SDK 會自動把舊的部分整理成摘要（不用自己寫壓縮）；之後記憶轉接器把摘要之前的內容從檔案拿掉，所以不設保留期限。SDK 能不能接受拿掉後的檔案還沒試。
+- **記憶檔只放 AI 下次會讀到的內容**（2026-11-28 決定）。對話太長時 SDK 會自動把舊的部分整理成摘要（不用自己寫壓縮）；之後記憶轉接器在打開記憶時，把壓縮點之前用不到的內容從檔案拿掉（壓縮點列為保留的訊息要留著），所以不設保留期限。實驗過：裁過的檔照樣能接續（[`experiments/memory-compaction.ts`](experiments/memory-compaction.ts)）。
 - 截圖和 `render_image` 的圖片照原樣存進記憶檔，不換成文字，這樣下一次請求的提示詞快取（1 小時）才會命中。
-- 已實測：換一個新的程式接續對話，AI 記得上一次刪了什麼，並重新畫一份放回來。記憶檔偏大（兩次請求約 490 KB），靠壓縮後拿掉舊內容讓它有上限。第一次請求會在本機 `~/.claude/` 底下另外留一份副本，接受。
+- 已實測：換一個新的程式接續對話，AI 記得上一次刪了什麼，並重新畫一份放回來。當時記憶檔約 490 KB，大部分是 claude.ai 連接器的工具定義（現在用 `strictMcpConfig` 擋掉）；之後兩次各帶一張 94 KB 截圖的請求是 275 KB，大部分是截圖。靠壓縮後拿掉舊內容讓它有上限。第一次請求會在本機 `~/.claude/` 底下另外留一份副本，接受。
 - 記憶的用途：叫 AI 把東西還回來（可以放回原位或放到新位置）。還回來的是 AI 照記憶重畫的一份，不是原本那一份。
 - 記憶和畫布分開放，是為了分享畫布時不會連說過的話和刪掉的內容一起給出去。
 - 一份筆記是一張無限畫布，沒有「頁」。
