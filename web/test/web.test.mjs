@@ -2187,6 +2187,59 @@ test("dark mode", async (t) => {
         await waitFor(async () => (await pageTheme()) === "light", 3000, "light again");
     });
 
+    // A media query's change event comes with the next frame: two frames later it has come
+    const afterTwoFrames = (page) =>
+        page.evaluate(
+            () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        );
+    // The window was pinned to Dark, so the page's prefers-color-scheme still answers dark for a
+    // moment after it goes back to System; the shell sends the Mac's own look (set_mac_appearance).
+    await t.test("back to System from View > Theme: the Mac's look as the shell says", async () => {
+        const h = await startHarness({ session: { theme: "dark" } });
+        t.after(() => h.close());
+        const pageTheme = () => h.page.evaluate(() => document.documentElement.dataset.theme);
+        await h.page.emulateMedia({ colorScheme: "dark" });
+        await afterTwoFrames(h.page);
+
+        ok(await h.call("set_mac_appearance", { appearance: "light" }));
+        assert.equal(await pageTheme(), "dark", "an explicit Dark stays");
+        ok(await h.call("set_theme_preference", { preference: "system" }));
+        assert.equal(await pageTheme(), "light", "System: the Mac's light");
+        assert.deepEqual(await looks(h.page, [[".titlebar", "backgroundColor"]]), [rgb("#ffffff")]);
+
+        // The Mac changes later: the media query, as before
+        await h.page.emulateMedia({ colorScheme: "light" });
+        await afterTwoFrames(h.page);
+        await h.page.emulateMedia({ colorScheme: "dark" });
+        await waitFor(async () => (await pageTheme()) === "dark", 3000, "the Mac's dark");
+    });
+
+    await t.test("back to System from Settings: the Mac's look as the shell answers", async () => {
+        const h = await startHarness({ session: { theme: "dark" } });
+        t.after(() => h.close());
+        const pageTheme = () => h.page.evaluate(() => document.documentElement.dataset.theme);
+        await h.page.emulateMedia({ colorScheme: "dark" });
+        await afterTwoFrames(h.page);
+        await h.page.click(".titlebar-settings");
+        await waitFor(() => h.page.$(".panel"), 3000, "Settings open");
+
+        await h.page.click('.segmented-option:text-is("System")');
+        await waitFor(
+            () => h.messages.some((m) => m.type === "themePreference" && m.value === "system"),
+            3000,
+            "System sent",
+        );
+        // The shell un-pins the window and answers with the Mac's look
+        ok(await h.call("set_mac_appearance", { appearance: "light" }));
+
+        assert.equal(await pageTheme(), "light");
+        await waitFor(
+            () => h.page.evaluate(() => !document.querySelector(".excalidraw.theme--dark")),
+            3000,
+            "the canvas light too",
+        );
+    });
+
     await t.test("Excalidraw's own Dark mode item turns the whole page dark", async () => {
         const h = await startHarness({ session: { theme: "light" } });
         t.after(() => h.close());

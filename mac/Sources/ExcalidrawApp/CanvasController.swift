@@ -125,6 +125,12 @@
 //     View > Show / Hide Sidebar (⌃⌘S), only while a note is open: the title bar's toggle.
 //   set_theme_preference  { preference: "system" | "light" | "dark" }
 //     View > Theme. The page does not answer with themePreference; the shell saved it already.
+//   set_mac_appearance  { appearance: "light" | "dark" }
+//     The Mac's own look, sent whenever the window's look changes with the theme preference (View >
+//     Theme, or the page's themePreference), before set_theme_preference. While the window was
+//     pinned to Light / Dark, prefers-color-scheme in the page answers with that look, also for a
+//     moment after it goes back to System: under System the page takes this instead, until the
+//     media query changes again.
 //
 //   stt_test_result  { ok: true } | { ok: false; message: string }
 //     The answer to "testSpeechToText", exactly one for each that was not ignored. message is the
@@ -661,6 +667,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
         window.appearance = name.flatMap { NSAppearance(named: $0) }
         repositionTrafficLights()
+        // The app's look is the Mac's whatever the window is pinned to (nothing sets NSApp's)
+        call("set_mac_appearance", ["appearance": .string(pageTheme(of: NSApp.effectiveAppearance))]) { _ in }
     }
 
     /// The canvas's colour (the page's "appearance"), behind the window's edges.
@@ -2077,6 +2085,11 @@ final class ClosureMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     @objc private func perform(_ sender: Any?) { run() }
+}
+
+/// "dark" or "light", as the page names a look (high-contrast looks included).
+func pageTheme(of appearance: NSAppearance) -> String {
+    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "dark" : "light"
 }
 
 /// The window's look for a theme preference: nil under System, which leaves it to the Mac.

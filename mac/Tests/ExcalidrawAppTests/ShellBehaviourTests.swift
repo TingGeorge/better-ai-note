@@ -218,6 +218,12 @@ private func stepsTaken(
     #expect(hex(.darkAqua) == "1E1E20")
 }
 
+@Test func theMacsLookIsNamedAsThePageNamesIt() {
+    #expect(pageTheme(of: NSAppearance(named: .aqua)!) == "light")
+    #expect(pageTheme(of: NSAppearance(named: .darkAqua)!) == "dark")
+    #expect(pageTheme(of: NSAppearance(named: .accessibilityHighContrastDarkAqua)!) == "dark")
+}
+
 // A key WKWebView does not have would stop the app at launch (NSUnknownKeyException)
 @MainActor @Test func theWebViewCanDrawNoBackgroundOfItsOwn() {
     let webView = WKWebView()
