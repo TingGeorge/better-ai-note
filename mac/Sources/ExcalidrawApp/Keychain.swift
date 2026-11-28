@@ -19,8 +19,9 @@ enum STTKeyRead: Equatable {
 struct STTKeyStore {
     /// Runs off the main thread: a Keychain dialog can keep it waiting.
     var read: @Sendable () -> STTKeyRead
-    /// Saves the key in place of the saved one; nil deletes it. Returns what went wrong.
-    var save: (String?) -> BridgeError?
+    /// Saves the key in place of the saved one; nil deletes it. Returns what went wrong. Runs off
+    /// the main thread too.
+    var save: @Sendable (String?) -> BridgeError?
 
     static let keychain = STTKeyStore(read: { readSTTAPIKey() }, save: saveSTTAPIKey)
 }

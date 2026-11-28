@@ -117,17 +117,34 @@ final class ServerProcess {
         scheduleRestart()
     }
 
-    /// Returns once no restart is pending: at once when none is.
+    /// Returns once no restart is pending: at once when none is. A settings message still being
+    /// applied (its key going to the Keychain) may ask for one: it is waited for first.
     func restartFinished() async {
+        _ = await settingsBeingApplied?.value
         guard restartPending else { return }
 
         await withCheckedContinuation { waitingForRestart.append($0) }
     }
 
+    /// The last settings message, applied or being applied; the next one waits for it, so they
+    /// apply in the order the page sent them (each reads what the one before saved).
+    private var settingsBeingApplied: Task<BridgeError?, Never>?
+
     /// The page's "settings" message (see the contract in CanvasController.swift): saves what it
-    /// changes, and restarts the server for a changed speech-to-text setting. Returns what went
-    /// wrong with the key, if anything.
-    func applySettings(_ message: [String: Any]) -> BridgeError? {
+    /// changes, and restarts the server for a changed speech-to-text setting. The key is written
+    /// off the main thread (a Keychain dialog can keep it waiting). The task's value is what went
+    /// wrong with the key, if anything. Queued at once, so messages apply in the order of the calls.
+    func applySettings(_ message: [String: Any]) -> Task<BridgeError?, Never> {
+        let previous = settingsBeingApplied
+        let this = Task {
+            _ = await previous?.value
+            return await applySettingsInOrder(message)
+        }
+        settingsBeingApplied = this
+        return this
+    }
+
+    private func applySettingsInOrder(_ message: [String: Any]) async -> BridgeError? {
         let before = store.settings
         var change = parseSettingsMessage(message, current: before)
 
@@ -138,12 +155,12 @@ final class ServerProcess {
             break
         case .replace(let key):
             if sttKey != .set(key) {
-                problem = saveSTTKey(key)
+                problem = await saveSTTKey(key)
                 savedKey = problem == nil
             }
         case .delete:
             if sttKey != .notSet {
-                problem = saveSTTKey(nil)
+                problem = await saveSTTKey(nil)
                 savedKey = problem == nil
             }
         }
@@ -155,6 +172,8 @@ final class ServerProcess {
             change.settings.sttBaseURL = before.sttBaseURL
         }
 
+        // Choose Location… may have saved a claude while the key was being written
+        change.settings.claudeCodePath = store.settings.claudeCodePath
         store.setSettings(change.settings)
         let sttChanged = change.settings.sttBaseURL != before.sttBaseURL || change.settings.sttModel != before.sttModel
         if sttChanged || savedKey {
@@ -212,8 +231,9 @@ final class ServerProcess {
         }
     }
 
-    private func saveSTTKey(_ key: String?) -> BridgeError? {
-        if let problem = keyStore.save(key) {
+    private func saveSTTKey(_ key: String?) async -> BridgeError? {
+        let save = keyStore.save
+        if let problem = await runInBackground({ save(key) }) {
             return problem
         }
 

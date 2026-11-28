@@ -84,8 +84,8 @@ extension StoreTests {
         #expect(await eventually { fake.starts.count == 1 })
 
         server.requestStarted()
-        _ = server.applySettings(["sttModel": "m1"])
-        _ = server.applySettings(["sttModel": "m2"])
+        _ = await server.applySettings(["sttModel": "m1"]).value
+        _ = await server.applySettings(["sttModel": "m2"]).value
         try await Task.sleep(for: .milliseconds(600))
         let startsWhileRequestRuns = fake.starts.count
         server.requestFinished()
@@ -95,6 +95,37 @@ extension StoreTests {
         #expect(startsWhileRequestRuns == 1)
         let modelsAndKeys = fake.starts.map { $0.split(separator: " ").prefix(2).joined(separator: " ") }
         #expect(modelsAndKeys == ["whisper-1 k1", "m2 k1"])
+    }
+
+    @Test func aKeyStillBeingWrittenIsWaitedForByTheNextSettingsAndByATest() async throws {
+        let fake = try FakeServer()
+        defer { try? FileManager.default.removeItem(at: fake.folder) }
+        // A Keychain dialog, say
+        let slowKeychain = STTKeyStore(
+            read: { .notSet },
+            save: { _ in
+                Thread.sleep(forTimeInterval: 0.3)
+                return nil
+            })
+        let store = Store()
+        let server = ServerProcess(
+            store: store, keyStore: slowKeychain, serverExecutable: fake.script, findClaude: { nil },
+            restartDelay: shortDelay)
+        defer { server.stop() }
+        server.start()
+        #expect(await eventually { fake.starts.count == 1 })
+
+        let keyChange = server.applySettings(["sttApiKey": "k2"])
+        let modelChange = server.applySettings(["sttModel": "m3"])
+        // What voice input and Settings' Test wait for before they send audio
+        await server.restartFinished()
+
+        #expect(await keyChange.value == nil)
+        #expect(await modelChange.value == nil)
+        #expect(store.settings.sttModel == "m3")
+        #expect(server.sttKey == .set("k2"))
+        #expect(await eventually { fake.starts.count == 2 })
+        #expect(fake.starts.last?.hasPrefix("m3 k2 ") == true)
     }
 
     @Test func theModelAndAnEmptyKeyRestartNothingAndAnotherOriginDropsTheKey() async throws {
@@ -108,10 +139,10 @@ extension StoreTests {
         server.start()
         #expect(await eventually { fake.starts.count == 1 })
 
-        _ = server.applySettings(["model": "opus", "sttApiKey": ""])
+        _ = await server.applySettings(["model": "opus", "sttApiKey": ""]).value
         try await Task.sleep(for: .milliseconds(600))
         let startsAfterModel = fake.starts.count
-        let problem = server.applySettings(["sttBaseURL": "https://stt.example.com/v1"])
+        let problem = await server.applySettings(["sttBaseURL": "https://stt.example.com/v1"]).value
         #expect(await eventually { fake.starts.count == 2 })
 
         #expect(startsAfterModel == 1)
