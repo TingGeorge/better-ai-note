@@ -10,7 +10,7 @@ import {
     roundsToKeep,
     roundsToKeepUnderCreditsLimit,
     splitRounds,
-    withoutRefusedRequest,
+    withoutRefusedRequests,
 } from "./rounds.ts";
 import { type Memory, openStore, readMemoryFile, rewriteMemoryFile } from "./store.ts";
 import { writeSummary } from "./summarizer.ts";
@@ -88,8 +88,8 @@ export async function openMemory(noteFolder: string, options: OpenOptions): Prom
 /**
  * A request is finished: compacts the memory when it has 15 rounds or is over 250K tokens, in the
  * background (call it without await; the next openMemory waits for it). After "needs_credits" it
- * always compacts, to under 200K, and drops the refused request: a refused request adds no usage,
- * so neither rule would ever fire. Never throws: a failure leaves the file byte for byte as it was
+ * always compacts, to under 200K, and drops the refused requests at the end: a refused request adds
+ * no usage, so neither rule would ever fire. Never throws: a failure leaves the file byte for byte as it was
  * and is logged, and the next round tries again. Does nothing when the SDK failed to write this
  * request into the file. `summarize` is writeSummary; tests pass a fake.
  */
@@ -137,9 +137,9 @@ export async function compactAfterRound(
             throw new Error(`The memory of ${folderName} has messages but no rounds (no promptId)`);
         }
 
-        // The refused request is neither kept nor summarized: the rewrite drops it
+        // Refused requests are neither kept nor summarized: the rewrite drops them
         const isCreditsRefusal = trigger === "needs_credits";
-        const toCompact = isCreditsRefusal ? withoutRefusedRequest(split) : split;
+        const toCompact = isCreditsRefusal ? withoutRefusedRequests(split) : split;
         const { head, rounds } = toCompact;
         const keep = isCreditsRefusal
             ? roundsToKeepUnderCreditsLimit(toCompact)

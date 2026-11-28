@@ -8,6 +8,8 @@ const CONTEXT_LIMIT = 250_000;
 // Claude Code refuses a request over this without usage credits (needs_credits). The owner's rule
 // of 2026-11-29, not in section 4 until the doc update
 const CREDITS_LIMIT = 200_000;
+// The apiError on the entry of a request refused for being over CREDITS_LIMIT
+const CREDITS_REFUSAL = "long_context_credits_required";
 // Our field on the summary entry (see rewriteMark)
 const LAST_KEPT_FIELD = "invicLastKeptUuid";
 
@@ -39,8 +41,8 @@ type AssistantMessage = {
  * One round is one request: it starts at a user entry whose promptId is new. Every user entry of a
  * request (prompt, image row, tool results, "[Request interrupted by user]") carries that
  * request's promptId and assistant entries carry none, so a tool call and its result never end
- * up in different rounds. Cancelled and failed requests are rounds too, except one refused for
- * needing usage credits, which its compaction leaves out (withoutRefusedRequest).
+ * up in different rounds. Cancelled and failed requests are rounds too, except those refused for
+ * needing usage credits at the end, which their compaction leaves out (withoutRefusedRequests).
  * Files from before our own compaction can hold an SDK compact boundary: the SDK resumes from the
  * last one, so everything up to the first new request after it is head, and the first compaction
  * drops it with the old summary.
@@ -109,21 +111,28 @@ export function roundsToKeep(memory: SplitMemory): number {
 }
 
 /**
- * The request Claude Code refused for needing usage credits got no answer, so it is no round: it is
- * the last round when its last assistant entry is Claude Code's API error message (Claude Code can
- * write system entries after it, e.g. turn_duration). Returns the memory without it, or as it is
- * when the last round does not end so.
+ * A request Claude Code refused for needing usage credits got no answer, so it is no round. Drops
+ * every such request at the end: one whose compaction did not rewrite the file (cannot shrink, the
+ * Summarizer failed) is still there when the retry is refused too. Never one before an answered
+ * round: the next prompt's parentUuid points into it. A refused request's last assistant entry is
+ * Claude Code's API error message with apiError long_context_credits_required (Claude Code can
+ * write system entries after it, e.g. turn_duration); other API errors (overloaded, server_error)
+ * are rounds.
+ * ponytail: that the refusal's entry carries apiError on disk is read from the claude binary and
+ * seen for other API errors (usage_limit_reached), never for this one; without the field the round
+ * is kept (the compaction then drops one real round fewer). Recheck after a Claude Code upgrade.
  * ponytail: a request refused partway, after some canvas tool calls worked, is dropped whole: its
  * canvas work stays on the canvas, but the AI no longer remembers doing it. Upgrade path: keep the
  * round up to the refused call.
  */
-export function withoutRefusedRequest(memory: SplitMemory): SplitMemory {
-    const lastReply = memory.rounds.at(-1)?.findLast((entry) => entry.type === "assistant");
-    if (lastReply?.isApiErrorMessage !== true) {
-        return memory;
-    }
+export function withoutRefusedRequests(memory: SplitMemory): SplitMemory {
+    const lastRound = memory.rounds.findLastIndex((round) => !isCreditsRefusal(round));
+    return { head: memory.head, rounds: memory.rounds.slice(0, lastRound + 1) };
+}
 
-    return { head: memory.head, rounds: memory.rounds.slice(0, -1) };
+function isCreditsRefusal(round: Round): boolean {
+    const lastReply = round.findLast((entry) => entry.type === "assistant");
+    return lastReply?.apiError === CREDITS_REFUSAL;
 }
 
 /**

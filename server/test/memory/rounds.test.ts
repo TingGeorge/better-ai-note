@@ -7,7 +7,7 @@ import {
     roundsToKeep,
     roundsToKeepUnderCreditsLimit,
     splitRounds,
-    withoutRefusedRequest,
+    withoutRefusedRequests,
 } from "../../src/memory/rounds.ts";
 
 test("splits_at_each_new_prompt_with_bookkeeping_before_the_first_one_as_head", () => {
@@ -150,13 +150,39 @@ test("after_a_credits_refusal_never_keeps_every_round_though_the_last_call_was_u
     expect(roundsToKeepUnderCreditsLimit(fresh(growingRounds(4, 38_000)))).toBe(3);
 });
 
-test("leaves_out_the_last_round_only_when_it_ends_in_an_api_error_message", () => {
+test("leaves_out_every_credits_refusal_at_the_end_and_none_before_an_answered_round", () => {
     const answered = growingRounds(2, 1_000);
-    const refused = [user("p9", "u9"), { type: "assistant", uuid: "e9", isApiErrorMessage: true }];
+    const later = [user("p7", "u7"), assistant("a7", "m7", 3_000)];
 
-    expect(withoutRefusedRequest(fresh([...answered, refused])).rounds).toEqual(answered);
-    expect(withoutRefusedRequest(fresh(answered)).rounds).toEqual(answered);
+    const memory = fresh([...answered, refused("p8"), later, refused("p9"), refused("p10")]);
+
+    expect(withoutRefusedRequests(memory).rounds).toEqual([...answered, refused("p8"), later]);
+    expect(withoutRefusedRequests(fresh(answered)).rounds).toEqual(answered);
 });
+
+test("keeps_a_round_that_ends_in_another_api_error_or_one_without_its_api_error_field", () => {
+    const answered = growingRounds(2, 1_000);
+    const overloaded = [
+        user("p8", "u8"),
+        { type: "assistant", uuid: "e8", isApiErrorMessage: true, error: "server_error" },
+    ];
+    const unmarked = [user("p9", "u9"), { type: "assistant", uuid: "e9", isApiErrorMessage: true }];
+
+    expect(withoutRefusedRequests(fresh([...answered, overloaded])).rounds).toHaveLength(3);
+    expect(withoutRefusedRequests(fresh([...answered, unmarked])).rounds).toHaveLength(3);
+});
+
+// A request Claude Code refused for needing usage credits: its prompt and its API error message
+function refused(promptId: string): Round {
+    const error = {
+        type: "assistant",
+        uuid: `e${promptId}`,
+        isApiErrorMessage: true,
+        error: "rate_limit",
+        apiError: "long_context_credits_required",
+    };
+    return [user(promptId, `u${promptId}`), error];
+}
 
 // Rounds never rewritten: all of their usage counts
 function fresh(rounds: Round[]) {

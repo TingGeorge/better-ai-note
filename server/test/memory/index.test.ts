@@ -292,6 +292,56 @@ test("a_request_refused_for_needing_usage_credits_with_three_rounds_logs_that_it
     ]);
 });
 
+// The retry after "cannot shrink" is refused too: neither refused request becomes a round
+test("a_second_credits_refusal_after_cannot_shrink_still_cannot_shrink_and_leaves_the_file", async () => {
+    const threeRounds = Array.from({ length: 3 }, (_, i) => round(i + 1, (i + 1) * 66_000)).flat();
+    const folder = await noteWith([...threeRounds, ...refusedRound(4)]);
+    const summarizer = fakeSummarizer();
+    await compactAfterRound(await open(folder), "needs_credits", summarizer.summarize);
+    await appendFile(`${folder}/memory.jsonl`, toLines(refusedRound(5)));
+    const before = await Bun.file(`${folder}/memory.jsonl`).text();
+
+    await compactAfterRound(await open(folder), "needs_credits", summarizer.summarize);
+
+    expect(summarizer.calls).toHaveLength(0);
+    expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(before);
+    expect((await readLog()).at(-1)).toEqual(
+        expect.objectContaining({
+            outcome: "compaction_failed",
+            roundsBefore: 3,
+            message: expect.stringContaining("cannot shrink"),
+        }),
+    );
+});
+
+// The first refusal's compaction failed, so its refused request is still in the file
+test("a_credits_refusal_after_a_failed_compaction_drops_both_refused_requests", async () => {
+    const sixRounds = Array.from({ length: 6 }, (_, i) => round(i + 1, (i + 1) * 32_000)).flat();
+    const folder = await noteWith([...sixRounds, ...refusedRound(7)]);
+    await compactAfterRound(await open(folder), "needs_credits", async () => {
+        throw new Error("Haiku is down");
+    });
+    await appendFile(`${folder}/memory.jsonl`, toLines(refusedRound(8)));
+    const summarizer = fakeSummarizer();
+
+    await compactAfterRound(await open(folder), "needs_credits", summarizer.summarize);
+
+    expect(summarizer.calls.map((call) => call.dropped)).toEqual([[round(1, 32_000)]]);
+    const [, ...kept] = await readMemory(folder);
+    expect(kept.map((line) => line.uuid)).toEqual([
+        "u2",
+        "a2",
+        "u3",
+        "a3",
+        "u4",
+        "a4",
+        "u5",
+        "a5",
+        "u6",
+        "a6",
+    ]);
+});
+
 test("logs_once_when_the_file_has_messages_but_no_rounds", async () => {
     const withoutPromptIds = [entry("user", "u1", "x"), entry("assistant", "a1", "u1")];
     const folder = await noteWith(withoutPromptIds);
@@ -432,6 +482,10 @@ async function noteWith(entries: SessionStoreEntry[]): Promise<string> {
         entries.map((line) => `${JSON.stringify(line)}\n`).join(""),
     );
     return folder;
+}
+
+function toLines(entries: SessionStoreEntry[]): string {
+    return entries.map((line) => `${JSON.stringify(line)}\n`).join("");
 }
 
 async function readMemory(folder: string): Promise<SessionStoreEntry[]> {
