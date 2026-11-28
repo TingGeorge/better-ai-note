@@ -118,6 +118,8 @@ const FLOATING_BUTTON_SIZE = 28;
 const PLACEHOLDER_GAP = 33;
 /** ai.css: the toast's exit (--dur-fast); the placeholder's and the veil's dissolve (--dur-base). */
 const TOAST_EXIT_MS = 120;
+/** A toast without a button goes after this long on screen (Undo, Try Again, Open Setup stay). */
+const TOAST_DISMISS_MS = 4500;
 const DISSOLVE_MS = 180;
 /** Keeps the input inside the canvas when the selection is near an edge. */
 const WINDOW_MARGIN = 16;
@@ -627,6 +629,47 @@ export function AiPanel({ api }: { api: Api }) {
     }
     const resultToastClass = `ai-toast${resultToast?.action ? "" : " no-action"}${toastPlace}`;
 
+    // A toast with nothing to press goes by itself once it has been on screen a while; not while the
+    // pointer or the keyboard is on it, and the time only runs while the window is in front (a
+    // request takes minutes: its result must not go unseen). It leaves through its exit copy.
+    // Screen readers have it already: the live region reads it as it lands.
+    const [heldToast, setHeldToast] = useState<Toast | null>(null);
+    const dismissesItself = showsResultToast && !!resultToast && !resultToast.action;
+    const isHeld = !!resultToast && heldToast === resultToast;
+    useEffect(() => {
+        if (!dismissesItself || isHeld || !resultToast) {
+            return;
+        }
+
+        const shown = resultToast;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const dismiss = () => setPhase((current) => withoutToast(current, shown));
+        // ponytail: a pause starts the full time again, not the time that was left.
+        const restart = () => {
+            clearTimeout(timer);
+            if (!document.hidden && document.hasFocus()) {
+                timer = setTimeout(dismiss, TOAST_DISMISS_MS);
+            }
+        };
+        const pause = () => clearTimeout(timer);
+        restart();
+        window.addEventListener("focus", restart);
+        window.addEventListener("blur", pause);
+        document.addEventListener("visibilitychange", restart);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener("focus", restart);
+            window.removeEventListener("blur", pause);
+            document.removeEventListener("visibilitychange", restart);
+        };
+    }, [dismissesItself, isHeld, resultToast]);
+    const holdToast = {
+        onMouseEnter: () => setHeldToast(resultToast ?? null),
+        onMouseLeave: () => setHeldToast(null),
+        onFocus: () => setHeldToast(resultToast ?? null),
+        onBlur: () => setHeldToast(null),
+    };
+
     // What just went away stays a moment as a copy, to play its exit: the result toast, and the
     // placeholder and veil once the request is over (the result is already drawn under them).
     const [leavingToast, dropLeavingToast] = useExitCopy<ToastSnapshot>(
@@ -748,7 +791,12 @@ export function AiPanel({ api }: { api: Api }) {
                 )}
                 {/* A voice failure takes the result's place under the open input until it is dealt with. */}
                 {showsResultToast && resultToast && (
-                    <div ref={toastBox} className={resultToastClass} style={toastStyle}>
+                    <div
+                        ref={toastBox}
+                        className={resultToastClass}
+                        style={toastStyle}
+                        {...holdToast}
+                    >
                         {resultToast.icon === "ai" ? SparklesIcon : ErrorIcon}
                         <span id={TOAST_MESSAGE_ID} className="ai-toast-message">
                             {resultToast.message}
@@ -1261,6 +1309,17 @@ function phaseAfterRequest(toast: Toast, userIsBusy: boolean): Phase {
 
 /** The Done toast's text when the model ended without a final message. */
 const DONE_WITHOUT_MESSAGE = "Done.";
+
+/** The phase without `toast`, when it is still the one shown; the open input stays. */
+function withoutToast(phase: Phase, toast: Toast): Phase {
+    if (phase.name === "toast" && phase.toast === toast) {
+        return { name: "idle" };
+    }
+    if (phase.name === "input" && phase.toast === toast) {
+        return { name: "input" };
+    }
+    return phase;
+}
 
 /** The shell's ai_result (see native.ts). Anything that isn't one of its shapes counts as agent_failed. */
 function toastFor(result: unknown): Toast {
