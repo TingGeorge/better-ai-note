@@ -394,14 +394,15 @@ function failure(facts: RunFacts, message: string, reason: FailureReason): Endin
 // for every 429 too, so that event only counts for a Claude Code that does not tag its API errors.
 // ponytail: api_error is @internal in Claude Code 2.1.332 (not in sdk.d.ts) and was read in its
 // binary, not seen from a used-up plan; re-check it after a Claude Code upgrade (the log has the
-// reason and the message). Ceiling: if it is renamed, a real usage limit reads "busy, try again".
+// reason and the message). Ceiling: a real usage limit reads "busy, try again" if the field is
+// renamed, or if Claude Code does not recognise the limit's text and so leaves the tag off.
 function errorKind(facts: RunFacts): AgentErrorKind {
     const { assistantError, apiError } = facts;
     const claudeCodeSaysUsageLimit =
         apiError === "usage_limit_reached" || apiError === "model_requires_usage_credits";
-    const rejectedByOlderCli = !facts.cliTagsApiErrors && facts.usageLimitRejected;
+    const rejectedOnUntaggedCli = !facts.cliTagsApiErrors && facts.usageLimitRejected;
     const hitUsageLimit =
-        assistantError === "billing_error" || claudeCodeSaysUsageLimit || rejectedByOlderCli;
+        assistantError === "billing_error" || claudeCodeSaysUsageLimit || rejectedOnUntaggedCli;
     if (hitUsageLimit) {
         return "usage_limit";
     }
