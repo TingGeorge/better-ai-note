@@ -6,11 +6,19 @@
     <title>Invic</title>
     <style>
       html, body, #root { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+      /* The page paints its own colour everywhere (the web view draws no background of its own,
+         CanvasController.swift): color/bg/window, here as values, since the tokens come later
+         with the page's stylesheet. */
+      :root[data-theme="light"] { background: #ffffff; }
+      :root[data-theme="dark"] { background: #1e1e20; color-scheme: dark; }
     </style>
     <script>
       // The theme (Settings > Theme) of every screen, set before anything is painted: the CSS
       // tokens switch on it. React keeps it in step with the canvas (setPageTheme in bridge.ts).
       (() => {
+        // ponytail: without __invicSession (the page opened outside the app; native.ts then fetches
+        // the session) the first paint follows the Mac, and a saved Light / Dark comes when React
+        // mounts. The app always injects the session, so its first paint is in the saved theme.
         var theme = (window.__invicSession || {}).theme;
         var systemDark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
         var dark = theme === "dark" || (theme !== "light" && systemDark);

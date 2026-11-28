@@ -3,6 +3,7 @@
 import AppKit
 import BridgeCore
 import Testing
+import WebKit
 
 @testable import ExcalidrawApp
 
@@ -215,4 +216,11 @@ private func stepsTaken(
     }
     #expect(hex(.aqua) == "FFFFFF")
     #expect(hex(.darkAqua) == "1E1E20")
+}
+
+// A key WKWebView does not have would stop the app at launch (NSUnknownKeyException)
+@MainActor @Test func theWebViewCanDrawNoBackgroundOfItsOwn() {
+    let webView = WKWebView()
+    webView.setValue(false, forKey: "drawsBackground")
+    #expect(webView.value(forKey: "drawsBackground") as? Bool == false)
 }

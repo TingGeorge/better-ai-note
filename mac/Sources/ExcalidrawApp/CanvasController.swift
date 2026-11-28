@@ -448,8 +448,10 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         window.appearance = windowAppearanceName(forThemePreference: store.themePreference)
             .flatMap { NSAppearance(named: $0) }
         window.backgroundColor = .pageWindow
-        // ponytail: what WKWebView shows before its first paint is not checked by eye in the app;
-        // if a white frame still shows in dark, drawsBackground = false is the next thing to try.
+        // WKWebView draws white until the page first paints; without its own background the
+        // window's colour shows instead. The page then paints every pixel itself (index.html's
+        // root background). No public API for this on macOS (only the old WebView's), so by key.
+        webView.setValue(false, forKey: "drawsBackground")
         webView.underPageBackgroundColor = .pageWindow
         window.delegate = self
         window.isReleasedWhenClosed = false
