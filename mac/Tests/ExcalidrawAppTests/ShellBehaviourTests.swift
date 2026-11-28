@@ -36,28 +36,25 @@ import Testing
     #expect(!isCrashLoop(previousCrash: first, now: first.addingTimeInterval(3600)))
 }
 
-@Test func aRelaunchReopensTheLastNoteOnlyWhenTheMacKeepsWindows() {
+@Test func aRelaunchReopensTheLastNoteWhateverTheMacSaysAboutWindows() {
     let trip = "/Users/me/Notes/Trip"
     let tripDrawing = URL(fileURLWithPath: trip, isDirectory: true).appendingPathComponent("Trip.excalidraw")
-    let launch = { (lastOpenNote: String?, keepsWindows: Bool) in
-        noteToReopenAtLaunch(
-            lastOpenNote: lastOpenNote, keepsWindows: keepsWindows, launchedToOpen: false,
-            names: { _ in ["Trip.excalidraw", "memory.jsonl"] })
+    let launch = { (lastOpenNote: String?) in
+        noteToReopenAtLaunch(lastOpenNote: lastOpenNote, launchedToOpen: false) { _ in
+            ["Trip.excalidraw", "memory.jsonl"]
+        }
     }
 
-    #expect(launch(trip, true) == tripDrawing)
-    // "Close windows when quitting an application" on (the macOS default)
-    #expect(launch(trip, false) == nil)
+    #expect(launch(trip) == tripDrawing)
     // Home was shown at the quit
-    #expect(launch(nil, true) == nil)
+    #expect(launch(nil) == nil)
 }
 
 @Test func aNoteOpenedFromFinderOrAFolderGoneWinsOverTheLastNote() {
     let trip = "/Users/me/Notes/Trip"
-    let fine: (URL) -> [String]? = { _ in ["Trip.excalidraw"] }
 
-    let fromFinder = noteToReopenAtLaunch(lastOpenNote: trip, keepsWindows: true, launchedToOpen: true, names: fine)
-    let folderGone = noteToReopenAtLaunch(lastOpenNote: trip, keepsWindows: true, launchedToOpen: false) { _ in nil }
+    let fromFinder = noteToReopenAtLaunch(lastOpenNote: trip, launchedToOpen: true) { _ in ["Trip.excalidraw"] }
+    let folderGone = noteToReopenAtLaunch(lastOpenNote: trip, launchedToOpen: false) { _ in nil }
 
     #expect(fromFinder == nil)
     #expect(folderGone == nil)
@@ -65,9 +62,7 @@ import Testing
 
 @Test func aRelaunchNeverReopensANoteWithoutItsDrawing() {
     let reopened = { (names: [String]) in
-        noteToReopenAtLaunch(lastOpenNote: "/Users/me/Notes/Trip", keepsWindows: true, launchedToOpen: false) { _ in
-            names
-        }
+        noteToReopenAtLaunch(lastOpenNote: "/Users/me/Notes/Trip", launchedToOpen: false) { _ in names }
     }
 
     // A folder holding only the AI's memory would get a blank drawing written into it (.missing)

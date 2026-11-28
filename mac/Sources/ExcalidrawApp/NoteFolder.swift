@@ -185,18 +185,14 @@ func noteJSON(_ folder: URL) -> [String: JSON] {
     ]
 }
 
-/// The drawing a launch opens in place of Home: that of the note shown when Invic last quit, when
-/// the Mac keeps windows on quitting (System Settings > Desktop & Dock > "Close windows when
-/// quitting an application" off) and the launch is not for something opened in Finder (that wins).
-/// Only a note whose drawing is there: nil for Home, also when the folder is gone, could not be
-/// listed in time (`names` gives nil), holds no drawing (a launch never writes a blank one) or is no
-/// longer a note.
-// ponytail: decided from the setting only; Quit's ⌥ variants ("Quit and Keep Windows" / "Quit and
-// Close All Windows") are not told apart. Upgrade: AppKit's window restoration.
-func noteToReopenAtLaunch(
-    lastOpenNote: String?, keepsWindows: Bool, launchedToOpen: Bool, names: (URL) -> [String]?
-) -> URL? {
-    guard keepsWindows, !launchedToOpen, let lastOpenNote else { return nil }
+/// The drawing a launch opens in place of Home: that of the note shown when Invic last quit, as
+/// Apple Notes does, unless the launch is for something opened in Finder (that wins). Only a note
+/// whose drawing is there: nil for Home, also when the folder is gone, could not be listed in time
+/// (`names` gives nil), holds no drawing (a launch never writes a blank one) or is no longer a note.
+// ponytail: whatever the Mac's "Close windows when quitting an application" setting and Quit's ⌥
+// variants say, like Apple Notes. Upgrade: AppKit's window restoration, if that ever matters.
+func noteToReopenAtLaunch(lastOpenNote: String?, launchedToOpen: Bool, names: (URL) -> [String]?) -> URL? {
+    guard !launchedToOpen, let lastOpenNote else { return nil }
 
     let folder = URL(fileURLWithPath: lastOpenNote, isDirectory: true)
     guard let fileNames = names(folder) else { return nil }

@@ -20,7 +20,7 @@
 //       note: Note | null;          // the open note, non-null only once its scene is loaded in
 //                                   // the page; null: no note open, show Home
 //       opening: Note | null;       // the note Invic was launched with (Finder, `open`, or the
-//                                   // note shown at the last quit when the Mac keeps windows),
+//                                   // note shown at the last quit, as Apple Notes does),
 //                                   // or the one reopened after the page's process ended, while it is
 //                                   // opened: the page shows its canvas (title, location), not
 //                                   // Home. null once it opened or failed (then Home, with the
@@ -373,8 +373,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// The page's title bar (Figma "App / Title bar"), centred on the traffic lights.
     static let titlebarHeight: CGFloat = 40
 
-    /// `opening`: the note folder Invic was launched with (Finder, `open`), so the page's first
-    /// screen is that note's canvas, not Home (`opening` in ShellState); nil for Home.
+    /// `opening`: the note folder Invic was launched with (Finder, `open`, or the note shown at the
+    /// last quit), so the page's first screen is that note's canvas, not Home (`opening` in
+    /// ShellState); nil for Home.
     init(store: Store, server: ServerProcess, opening: URL? = nil) {
         openingNote = opening
         self.store = store

@@ -29,9 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // ends the page's process is not tried at every launch
         let lastOpenNote = pendingURL == nil ? store.takeLastOpenNote() : nil
         let reopening = noteToReopenAtLaunch(
-            lastOpenNote: lastOpenNote,
-            keepsWindows: UserDefaults.standard.bool(forKey: "NSQuitAlwaysKeepsWindows"),
-            launchedToOpen: pendingURL != nil
+            lastOpenNote: lastOpenNote, launchedToOpen: pendingURL != nil
         ) { contentsOfFolder($0, within: launchListingTimeout) }
         let opening = pendingURL.flatMap(noteFolderToOpen) ?? reopening?.deletingLastPathComponent()
         let canvas = CanvasController(store: store, server: server, opening: opening)
