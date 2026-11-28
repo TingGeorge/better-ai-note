@@ -19,9 +19,16 @@
 - **顏色都是 CSS 變數**：淺色的值一個都沒變；深色在各檔的 `:root[data-theme="dark"]`（`ai.css`、`shell.css`、`dialogs.css`），值是 Figma Tokens 的 Dark mode，加上 Figma 在深色畫面上直接設的值：浮動元件 `#2C2C32`、強調色當文字 `#8FAEFF`、遮罩黑 45%、選中的段 `#505056`、一般按鈕 `bg/active`、面板陰影。SVG 的顏色改成 `style="stroke: var(...)"`（`index.html` 和 React 一樣改）。
 - **Excalidraw 的深色**（`mac.css`）：紫色換成藍色；選取框 `#3c69fd`，深色濾鏡下看起來是 Figma 的 `#6A91FF`；選中的按鈕 `#1F2A4F`、圖示 `#8FAEFF`、滑桿 `#3A4C80`（圓鈕 `#E8E8ED`）、選中顏色的外框 `#8FAEFF`（Excalidraw 會把它套上深色濾鏡，所以拿掉濾鏡直接給顏色）、選單按鈕填滿 `#2C2C32`（不填的話中間透出深色畫布，像空心框）；其他幾個是從 Excalidraw 的深色紫推算的藍（標 derived）。
 - **我們自己選的值（設計裡沒有）**：鎖住元素上的薄紗在深色是畫布色 35%（淺色是白 35%）；佔位框的光帶在深色是白 6%（淺色 55%）。浮動元件的白色細線 Figma 匯出是 spread 0（看不到），我用 0.5px，和深色面板、Excalidraw 的浮動列一樣。
-- **Mac 外殼**：視窗一開始就用存好的主題（重做收回的 d6c383a）；之後跟著主題偏好，不跟網頁回報的主題。System 時是 `nil`，交給 Mac（以前每次 `appearance` 訊息都把視窗釘成 aqua／darkAqua，WKWebView 的 `prefers-color-scheme` 跟著視窗，System 可能就不再跟 Mac 變）。網頁畫出來之前，視窗和 WKWebView 的 `underPageBackgroundColor` 是網頁的底色（白／`#1E1E20`）。
+- **Mac 外殼**：視窗一開始就用存好的主題（重做收回的 d6c383a）；之後跟著主題偏好，不跟網頁回報的主題。System 時是 `nil`，交給 Mac（以前每次 `appearance` 訊息都把視窗釘成 aqua／darkAqua，WKWebView 的 `prefers-color-scheme` 跟著視窗，System 可能就不再跟 Mac 變）。網頁畫出來之前，視窗和 WKWebView 的 `underPageBackgroundColor` 是網頁的底色（白／`#1E1E20`），WKWebView 自己不畫白底（`drawsBackground` 關掉；沒有公開的 API，用 KVC，`swift test` 會抓到這個 key 不見）；網頁的 `<html>` 自己塗滿底色（`index.html` 的 `<style>`），所以沒有地方是透明的。
 - **Setup check 的 Copy**（Figma「UX polish (round 1)」P2／P2b）：指令框佔滿一列，Copy 是框裡最右邊 26×26 的圖示按鈕；按了圖示變灰色勾 1.5 秒，不再有「Copied」字，讀螢幕的「Copied」還在。它的提示「Copy」現在放進面板的 `<dialog>` 裡（放在 `<body>` 會被 modal 的 top layer 蓋住，以前在面板裡從來看不到）。
 - 測試：`web.test.mjs` 的「startup shell and session」首頁三種和側邊欄那項在淺色、深色各跑一次；新的「dark mode」查首頁、AI toast、Settings 的顏色和 token 一樣、文字對比 ≥ 4.5、選取框是藍不是紫（看像素）、System 即時跟著變、Excalidraw 自己的切換也讓整頁變深；Copy 的測試改成新的樣子（深淺色都查）。這些在改動前的程式上跑過，都會失敗（「Home in light: as it was」本來就該過，是確認淺色沒變）。`ShellBehaviourTests` 多兩項（主題 → 視窗外觀、畫之前的視窗顏色），沒有改動時編不過。
+- **審查後修正**（2026-11-29）：
+  - Dark／Light 改回 System：視窗剛解除釘住時，網頁的 `prefers-color-scheme` 可能還是舊的。Swift 每次因主題偏好改了視窗外觀，就送 `set_mac_appearance`（`NSApp.effectiveAppearance`，沒人釘它），只帶 Mac 的外觀、不帶偏好；網頁在 System 時用它。之後 Mac 再變，照樣跟 media query。
+  - 首頁即時切主題不再有卡片從舊顏色淡過去：`setPageTheme` 切換時關掉所有 transition，到下一格之後才打開。
+  - 首頁時視窗的顏色是首頁的（深色 `#1E1E20`），打開筆記才是畫布的。
+  - 深色：按住／正在打開的列，路徑和日期用 text/secondary（tertiary 在 bg/active 上只有 4.08:1）；提示框看 `<html data-theme>`；右鍵選單有深色浮動元件的細線和陰影。
+  - 「從筆記啟動、側邊欄開著」那項以前只比外殼和網頁，兩個都錯也會過（在改深色前的程式上也過）；現在查主題、視窗顏色、側邊欄文字，在改深色前的程式上會失敗。新的 4 項（兩條改回 System 的路、切主題不淡入、首頁的視窗顏色）拿掉各自的修正時都會失敗（View > Theme 那條另外試過：留著 `set_mac_appearance` 但不用它，也失敗）。
+  - 沒有 `__invicSession` 時（App 外）第一格跟 Mac，存的 Light／Dark 要等 React；App 一定會放 session，留了 `ponytail:` 註解。
 - 和設計不一樣、看得到的地方：Canvas 7（AI 工作中）鎖住的元素被深色薄紗壓暗了，Figma 的深色畫面上沒有壓暗（淺色也一樣是我們自己加的薄紗）。要不要拿掉請使用者決定。
 - 淺色沒變：同一組淺色畫面用改之前（`d8bbc41`）和現在各截一次、逐像素比：首頁、Settings、Setup check 1／3 完全一樣；畫布那幾張只有畫上去的長方形不同（Excalidraw 每次隨機的手繪線條），介面一樣；Setup check 2／4 只有 Copy（故意改的）。
 - 沒驗證：真的 App 裡啟動時有沒有閃（視窗、WKWebView 第一格之前畫什麼）、System 時 Mac 切深淺色網頁有沒有跟著變、紅綠燈在深色視窗的樣子、每個深色畫面在真的 App 裡和 Figma 對照。無頭 Chrome 裡和 `docs/figma/dark/` 對照過：Home 1、2，Canvas 1、2、3、4、5、6、7、8、9（6 和 8 是用測試的訊息做出來的近似狀態），側邊欄開 1、2，Settings 1、2，Setup check 1、2、3、4。沒對照：Canvas 10（Claude Code 有問題的 toast）、Settings 3、Setup check 5（檢查通過那一下）。
@@ -269,7 +276,7 @@
 - 重新 build 的 App：整條路（選取 → AI → 草稿 → 一次套上 → Undo）、單一視窗、首頁、側邊欄、設定、Setup check；App 被 `kill -9` 時伺服器跟著結束；包進 App 的那一份編好的伺服器真的叫模型。
 - 每個畫面在真的 App 裡和 Figma 對照（做的那一晚螢幕鎖著，沒截到圖）。
 - 啟動畫面用眼睛看：視窗出現時有沒有一瞬間全白、首頁的最近筆記是不是一開始就在、從 Finder 打開筆記時完全沒有首頁、畫布那塊不閃白也沒有「Loading scene…」、側邊欄開關在第一個畫面就在對的位置（紅綠燈的真實位置在 init 時已經算好，只在測試裡用假的值）、打開後不用點就能用快捷鍵、首頁圖示在 React 換掉外殼時不閃（無頭的 WKWebView 小程式裡同一個網址的圖不會再要一次、新的 `<img>` 立刻 complete，所以沒改；真的 App 裡沒看）。量的時候螢幕鎖著（網頁是「隱藏」狀態），只量到各步驟的時間，沒看到畫面。
-- 深色模式在真的 App 裡：啟動時視窗和 WKWebView 第一格之前不閃白、System 時切 Mac 的深淺色整個 App 跟著變、紅綠燈和深色視窗、每個深色畫面和 Figma「Dark mode」頁對照。
+- 深色模式在真的 App 裡：啟動時視窗和 WKWebView 第一格之前不閃白（`drawsBackground` 關掉之後）、Dark／Light 改回 System 時 Swift 解除釘住和訊息的先後、首頁 live resize 時視窗邊的顏色、System 時切 Mac 的深淺色整個 App 跟著變、紅綠燈和深色視窗、每個深色畫面和 Figma「Dark mode」頁對照。
 - ⌘W 的存檔問題還開著時網頁的程序結束：問題結束後回首頁（`closeNote` 結束 `opening`）。沒有測試能做到，沒驗證。
 - （舊設計的項目，已不適用：SDK 自動壓縮關掉了）在真的設定（門檻 267,000）下壓縮；Sonnet、Opus 上的自動壓縮；很長的真實對話壓縮後 AI 還記得多少。（自動壓縮本身在 Haiku、視窗 100000 時試過了，見下面的實驗。）
 
