@@ -976,7 +976,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
         isSwitching = true
         confirmClosing { ok in
-            defer { self.isSwitching = false }
+            defer {
+                self.isSwitching = false
+                // The page's process ended during the question: the note it would reopen waited
+                // for this switch (reopenAfterReload), so `opening` ends here, with Home
+                self.endOpening()
+            }
             guard ok, let file = self.file else { return }
 
             // Otherwise the agent keeps running, and its canvas tools act on the next note
