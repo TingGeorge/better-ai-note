@@ -1,0 +1,53 @@
+{
+    "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+    "files": {
+        "includes": [
+            "web/**",
+            "server/**",
+            "!**/node_modules",
+            "!web/dist",
+            "!web/licenses",
+            "!build",
+            "!docs",
+            "!.claude",
+            "!**/bun.lock"
+        ]
+    },
+    "formatter": {
+        "enabled": true,
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 100,
+        "lineEnding": "lf"
+    },
+    "javascript": {
+        "formatter": {
+            "quoteStyle": "double",
+            "semicolons": "always",
+            "trailingCommas": "all"
+        }
+    },
+    "linter": {
+        "enabled": true,
+        "rules": {
+            "recommended": true,
+            "style": {
+                "useBlockStatements": "error",
+                "useConst": "error",
+                "noNestedTernary": "error",
+                "useNamingConvention": "warn"
+            },
+            "suspicious": {
+                "noVar": "error",
+                "noExplicitAny": "error"
+            },
+            "correctness": {
+                "noUnusedVariables": "error",
+                "noUnusedImports": "error"
+            },
+            "complexity": {
+                "noExcessiveCognitiveComplexity": "warn"
+            }
+        }
+    }
+}

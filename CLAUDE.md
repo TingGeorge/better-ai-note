@@ -39,6 +39,7 @@ Read `docs/handoff.md` first: it says what is done, what is next, and what canno
 ## Checks
 
 - `cd server && bun test && bun run typecheck` (the canvas tests drive the real page: build `web/dist` first, and have Chromium: Playwright's `chromium-headless-shell`, or `PW_CHROMIUM` pointing at a Chromium or Chrome)
+- `cd server && bun run check` and `cd web && bun run check`: Biome format + lint (4-space indent; `bun run format` fixes formatting)
 - `cd web && bun install --frozen-lockfile && bun run build && bun run typecheck && bun run test` (Node ^20.19 or >=22.12 must be on PATH: the build and tests run on Node, and without it `bun run` silently uses Bun instead and the tests fail. `bun run test` needs Chromium: `bunx playwright-core install chromium-headless-shell`, or set `PW_CHROMIUM`)
 - `cd mac && swift build && swift test` and `scripts/build-app.sh` (macOS)
 - Never run `web/test/*-mac*` or `mouse.swift` on a person's Mac: they send keys and clicks to the frontmost app. CI runners only.
