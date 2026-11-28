@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type LogEntry, logResponse } from "./log.ts";
+import { type LogEntry, logResponse } from "../src/log.ts";
 
 const logDir = await mkdtemp(join(tmpdir(), "invic-log-test-"));
 const originalLogDir = Bun.env.LOG_DIR;

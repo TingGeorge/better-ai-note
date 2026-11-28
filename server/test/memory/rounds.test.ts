@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import { contextTokens, type Round, rewriteMark, roundsToKeep, splitRounds } from "./rounds.ts";
+import { contextTokens, type Round, rewriteMark, roundsToKeep, splitRounds } from "../../src/memory/rounds.ts";
 
 test("splits_at_each_new_prompt_with_bookkeeping_before_the_first_one_as_head", () => {
   const bookkeeping = { type: "session-owner" };

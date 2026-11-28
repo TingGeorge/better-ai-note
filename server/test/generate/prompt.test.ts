@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { buildPrompt } from "./prompt.ts";
+import { buildPrompt } from "../../src/generate/prompt.ts";
 
 test("puts_the_screenshot_request_and_selection_in_the_content", () => {
   const prompt = buildPrompt({ request: "make a bar chart", selectedIds: ["a1", "b2"], screenshot: "iVBORw0KGgo=" });

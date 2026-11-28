@@ -3,9 +3,9 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { compactAfterRound, openMemory } from "../memory/index.ts";
-import type { AgentInput, AgentResult } from "./agent.ts";
-import { generate } from "./index.ts";
+import { compactAfterRound, openMemory } from "../../src/memory/index.ts";
+import type { AgentInput, AgentResult } from "../../src/generate/agent.ts";
+import { generate } from "../../src/generate/index.ts";
 
 const SESSION = "2962d32b-1e70-4c87-aa63-9ce9196e65cf";
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Options, SessionStoreEntry, query } from "@anthropic-ai/claude-agent-sdk";
-import { writeSummary } from "./summarizer.ts";
+import { writeSummary } from "../../src/memory/summarizer.ts";
 
 const GOOD_SUMMARY =
   "Preferences: blue arrows\nTopic: a cat\nUnfinished work: none\nEarlier requests: drew a cat";

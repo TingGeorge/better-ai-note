@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import type { SessionKey, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import { openStore, readMemoryFile, rewriteMemoryFile } from "./store.ts";
+import { openStore, readMemoryFile, rewriteMemoryFile } from "../../src/memory/store.ts";
 
 const SESSION = "2962d32b-1e70-4c87-aa63-9ce9196e65cf";
 const KEY: SessionKey = {

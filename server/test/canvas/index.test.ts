@@ -9,8 +9,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Socket, UnixSocketListener } from "bun";
-import { callApp } from "./app-socket.ts";
-import { CANVAS_TOOL_NAMES, createCanvasMcpServer, showOrganizingMemory } from "./index.ts";
+import { callApp } from "../../src/canvas/app-socket.ts";
+import { CANVAS_TOOL_NAMES, createCanvasMcpServer, showOrganizingMemory } from "../../src/canvas/index.ts";
 
 const FAKE_APP = new URL("../../../web/test/fake-app.mjs", import.meta.url).pathname;
 const WEB_DIST_PAGE = new URL("../../../web/dist/index.html", import.meta.url).pathname;

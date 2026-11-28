@@ -1,8 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import type { Options, Query, SDKUserMessage, SessionStore, query } from "@anthropic-ai/claude-agent-sdk";
 
-import { CANVAS_TOOL_NAMES } from "../canvas/index.ts";
-import { type AgentInput, runAgent } from "./agent.ts";
+import { CANVAS_TOOL_NAMES } from "../../src/canvas/index.ts";
+import { type AgentInput, runAgent } from "../../src/generate/agent.ts";
 
 // What the fake Claude Code does, in order, once the user message has arrived
 type Script = {

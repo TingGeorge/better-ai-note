@@ -4,7 +4,7 @@ import { appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import { compactAfterRound, openMemory } from "./index.ts";
+import { compactAfterRound, openMemory } from "../../src/memory/index.ts";
 
 const SESSION = "2962d32b-1e70-4c87-aa63-9ce9196e65cf";
 const SUMMARY = "Preferences: none\nTopic: cats\nUnfinished work: none\nEarlier requests: drew cats";

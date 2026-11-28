@@ -7,6 +7,7 @@ Read `docs/handoff.md` first: it says what is done, what is next, and what canno
 - `mac/` Swift AppKit shell, kept thin: window, menus, open/save, starting the server, settings, the Claude Code check, recording. The old Swift canvas MCP server is removed; the canvas tools are in `server/src/canvas/`. Builds on macOS only.
 - `web/` React page shown in the app's WKWebView: the Excalidraw canvas and every screen around it (home, sidebar, title bar, status bar, settings, Setup check). Do not build new screens in AppKit.
 - `server/` Bun server that runs the Claude Agent SDK and the canvas MCP tools (in-process, TypeScript); `scripts/build-app.sh` compiles it into the app as `Contents/MacOS/invic-server`.
+  - Tests live in `server/test/`, mirroring `src/`.
 - `scripts/build-app.sh` builds `build/Invic.app` (macOS only).
 
 ## UI must follow the Figma design

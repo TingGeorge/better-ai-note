@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { transcribe } from "./index.ts";
+import { transcribe } from "../../src/transcribe/index.ts";
 
 type ReceivedUpload = {
   pathname: string;
