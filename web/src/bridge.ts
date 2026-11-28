@@ -770,6 +770,11 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
     window.dispatchEvent(new CustomEvent("ai-result", { detail: p }));
     return {};
   },
+  /** From the server: the running request waits for the note's memory (read by ai.tsx). */
+  memory_status: (_api, p) => {
+    window.dispatchEvent(new CustomEvent("memory-status", { detail: p }));
+    return {};
+  },
   /** Invic > Settings… (⌘,). */
   open_settings: () => {
     openSettings();

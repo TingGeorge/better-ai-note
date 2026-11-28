@@ -1,40 +1,41 @@
-import { appendFile, open, rename, stat, truncate } from "node:fs/promises";
+import { appendFile, open, rename, rm, stat, truncate } from "node:fs/promises";
 import type { SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 
 const MEMORY_FILE = "memory.jsonl";
+
+// Put before the Summarizer's text in the memory, so the model knows what the first entry is
+const SUMMARY_HEADING =
+  "Summary of the earlier requests on this note (older rounds were condensed into it):";
 
 export type Memory = {
   sessionStore: SessionStore;
   // The conversation to resume; undefined while the note has no memory yet
   resume: string | undefined;
+  noteFolder: string;
+  // True once the SDK's write of this request into the file failed (even if a retry worked)
+  hasFailedWrite: () => boolean;
 };
 
-// The part of a compact boundary's metadata that says which older messages the SDK still reads
-type CompactMetadata = {
-  preservedSegment?: unknown;
-  preservedMessages?: {
-    // The summary this boundary belongs to
-    anchorUuid?: unknown;
-    uuids?: unknown;
-    allUuids?: unknown;
-  };
-};
-
-type PreservedMessages = {
-  anchorUuid: string;
-  uuids: string[];
-  allUuids: string[];
+// The file as it was read, so a rewrite can tell that nothing changed it in between
+export type MemoryFile = {
+  text: string;
+  entries: SessionStoreEntry[];
 };
 
 // A note keeps its memory in one file: the SDK conversation record, one entry per line, images
 // included as they are. The conversation id is read from the entries, so no second file is needed.
 // Claude Code writes the entries and updates itself, so their format is not ours: whatever this
 // file does not recognise is left exactly as it is.
-export async function openMemory(noteFolder: string): Promise<Memory> {
+export async function openStore(noteFolder: string): Promise<Memory> {
   const path = `${noteFolder}/${MEMORY_FILE}`;
+
+  // A temporary file left by a kill during a rewrite holds conversation, and note folders get shared
+  await rm(temporaryPathOf(path), { force: true });
+
   const text = await readText(path);
   const entries = parseEntries(text, path);
-  const kept = keptForResume(entries, path);
+  const hasConversation = entries.some((entry) => entry.uuid !== undefined);
+  const kept = hasConversation ? entries : blankIfOnlyBookkeeping(entries, path);
 
   // Rewrite the file when something was dropped or an append was cut off before its newline
   const isCutOff = text !== "" && !text.endsWith("\n");
@@ -46,6 +47,7 @@ export async function openMemory(noteFolder: string): Promise<Memory> {
   const resume = lastWithSession?.sessionId as string | undefined;
   let sessionId = resume;
   const seenUuids = new Set(kept.map((entry) => entry.uuid));
+  let hasFailedWrite = false;
 
   // What the file holds, so load() need not read and parse it again
   const inFile = [...kept];
@@ -54,11 +56,13 @@ export async function openMemory(noteFolder: string): Promise<Memory> {
     async append(key: SessionKey, batch: SessionStoreEntry[]): Promise<void> {
       // ponytail: tools are [] so there are no subagents; their transcripts would need their own file
       if (key.subpath) {
+        hasFailedWrite = true;
         throw new Error(`Memory in ${path} has no place for subagent transcript ${key.subpath}`);
       }
 
       sessionId ??= key.sessionId;
       if (key.sessionId !== sessionId) {
+        hasFailedWrite = true;
         throw new Error(`Memory in ${path} belongs to session ${sessionId}, not ${key.sessionId}`);
       }
 
@@ -68,7 +72,13 @@ export async function openMemory(noteFolder: string): Promise<Memory> {
         return;
       }
 
-      await appendWhole(path, toLines(fresh));
+      try {
+        await appendWhole(path, toLines(fresh));
+      } catch (error) {
+        hasFailedWrite = true;
+        throw error;
+      }
+
       for (const entry of fresh) {
         seenUuids.add(entry.uuid);
         inFile.push(entry);
@@ -85,7 +95,65 @@ export async function openMemory(noteFolder: string): Promise<Memory> {
     },
   };
 
-  return { sessionStore, resume };
+  return {
+    sessionStore,
+    resume,
+    noteFolder,
+    hasFailedWrite: () => hasFailedWrite,
+  };
+}
+
+/** The memory file as it is now, parsed as openStore does, for a compaction; nothing is written. */
+export async function readMemoryFile(noteFolder: string): Promise<MemoryFile> {
+  const path = `${noteFolder}/${MEMORY_FILE}`;
+  const text = await readText(path);
+  return { text, entries: parseEntries(text, path) };
+}
+
+/**
+ * Replaces the file with one summary entry and the kept rounds as the SDK wrote them: the summary
+ * is a plain user entry starting the chain (parentUuid null, the note's sessionId), the first kept
+ * entry points to it, and lines without a uuid (bookkeeping) are left out. Measured in
+ * docs/experiments/self-compaction.ts ("bare"). `mark` is put on the summary entry as it is (see
+ * rewriteMark in rounds.ts). Throws, leaving the file as it was, when the file changed since
+ * `before` was read.
+ */
+export async function rewriteMemoryFile(
+  noteFolder: string,
+  rewrite: {
+    before: MemoryFile;
+    summary: string;
+    keptRounds: SessionStoreEntry[][];
+    mark: Record<string, string>;
+  },
+): Promise<void> {
+  const path = `${noteFolder}/${MEMORY_FILE}`;
+  const kept = rewrite.keptRounds.flat().filter((entry) => entry.uuid !== undefined);
+  const sessionId = kept.findLast((entry) => typeof entry.sessionId === "string")?.sessionId;
+  if (kept.length === 0 || sessionId === undefined) {
+    throw new Error(`${path}: the rounds to keep have no conversation entries`);
+  }
+
+  const summary: SessionStoreEntry = {
+    type: "user",
+    uuid: crypto.randomUUID(),
+    parentUuid: null,
+    sessionId,
+    message: {
+      role: "user",
+      content: [{ type: "text", text: `${SUMMARY_HEADING}\n\n${rewrite.summary}` }],
+    },
+    ...rewrite.mark,
+  };
+  const [firstKept, ...restKept] = kept;
+  const entries = [summary, { ...firstKept!, parentUuid: summary.uuid }, ...restKept];
+
+  // Nothing else writes the file during a compaction (a request waits for it); this makes sure
+  if ((await readText(path)) !== rewrite.before.text) {
+    throw new Error(`${path} changed while its memory was being organized; it was left as it is`);
+  }
+
+  await replaceFile(path, toLines(entries));
 }
 
 async function readText(path: string): Promise<string> {
@@ -108,70 +176,26 @@ function parseEntries(text: string, path: string): SessionStoreEntry[] {
     let entry: unknown;
     try {
       entry = JSON.parse(line);
-    } catch (error) {
+    } catch {
       // Quitting the app in the middle of an append leaves a broken last line: that entry is lost
       const isLastLine = index === lines.length - 1;
       if (isLastLine) {
         continue;
       }
 
-      throw new Error(`Line ${index + 1} of ${path} is not JSON: ${error}`);
+      // No parser detail: it would quote the conversation into logs
+      throw new Error(`Line ${index + 1} of ${path} is not JSON`);
     }
 
     const isObject = typeof entry === "object" && entry !== null && !Array.isArray(entry);
     if (!isObject) {
-      throw new Error(`Line ${index + 1} of ${path} is not a JSON object: ${line.slice(0, 100)}`);
+      throw new Error(`Line ${index + 1} of ${path} is not a JSON object`);
     }
 
     entries.push(entry as SessionStoreEntry);
   }
 
   return entries;
-}
-
-// What the SDK reads back on resume, so the file holds only that.
-// After a compaction the SDK starts at the last compact boundary: the summary after it, the
-// later turns, and the older messages the boundary lists as kept. Nothing else before the boundary
-// is sent to the model again, so it leaves the file and the file stays bounded.
-// Measured in docs/experiments/memory-compaction.ts (/compact) and auto-compaction.ts (automatic)
-// with Claude Code 2.1.332; any other shape is kept whole.
-function keptForResume(entries: SessionStoreEntry[], path: string): SessionStoreEntry[] {
-  const hasConversation = entries.some((entry) => entry.uuid !== undefined);
-  if (!hasConversation) {
-    return blankIfOnlyBookkeeping(entries, path);
-  }
-
-  const boundaryIndex = entries.findLastIndex(
-    (entry) => entry.type === "system" && entry.subtype === "compact_boundary",
-  );
-  if (boundaryIndex <= 0) {
-    return entries;
-  }
-
-  const preserved = preservedMessages(entries[boundaryIndex]!.compactMetadata);
-  if (preserved === undefined) {
-    return entries;
-  }
-
-  // The boundary names its summary (anchorUuid), as Claude Code itself checks. Not the summary's
-  // parentUuid: after an auto-compaction two attachments (session context, date) sit in between.
-  const hasItsSummary = entries
-    .slice(boundaryIndex + 1)
-    .some((entry) => entry.isCompactSummary === true && entry.uuid === preserved.anchorUuid);
-  if (!hasItsSummary) {
-    return entries;
-  }
-
-  // A kept message missing from the file (a batch that never arrived, say): Claude Code's own
-  // trimmer refuses then, so this does too
-  const uuidsInFile = new Set(entries.map((entry) => entry.uuid));
-  const hasEveryKeptMessage = preserved.uuids.every((uuid) => uuidsInFile.has(uuid));
-  if (!hasEveryKeptMessage) {
-    return entries;
-  }
-
-  const keptUuids = new Set([...preserved.uuids, ...preserved.allUuids]);
-  return entries.filter((entry, index) => index >= boundaryIndex || keptUuids.has(entry.uuid ?? ""));
 }
 
 // A request stopped before the conversation began leaves only bookkeeping lines without a uuid,
@@ -195,26 +219,8 @@ function blankIfOnlyBookkeeping(entries: SessionStoreEntry[], path: string): Ses
   return [];
 }
 
-// The kept messages, but only when the metadata has the shape that was measured
-// (preservedMessages with a string anchorUuid and string arrays uuids and allUuids);
-// undefined means "do not trim"
-function preservedMessages(compactMetadata: unknown): PreservedMessages | undefined {
-  const preserved = (compactMetadata as CompactMetadata | undefined)?.preservedMessages;
-  const isStringArray = (value: unknown) =>
-    Array.isArray(value) && value.every((item) => typeof item === "string");
-  const isMeasuredShape =
-    typeof preserved?.anchorUuid === "string" &&
-    isStringArray(preserved.uuids) &&
-    isStringArray(preserved.allUuids);
-  if (!isMeasuredShape) {
-    return undefined;
-  }
-
-  return preserved as PreservedMessages;
-}
-
 // A write that fails halfway would leave a broken line, and the SDK's retry would append after
-// it, so the broken line would end up in the middle of the file where openMemory refuses it.
+// it, so the broken line would end up in the middle of the file where openStore refuses it.
 // Cut the file back to its old size before passing the error on.
 async function appendWhole(path: string, text: string): Promise<void> {
   const sizeBefore = await sizeOf(path);
@@ -248,16 +254,26 @@ async function sizeOf(path: string): Promise<number> {
 // ponytail: on macOS fsync does not flush the drive's own cache (F_FULLFSYNC would), and the
 // folder itself is not synced after the rename
 async function replaceFile(path: string, text: string): Promise<void> {
-  const temporaryPath = `${path}.tmp`;
-  const file = await open(temporaryPath, "w");
+  const temporaryPath = temporaryPathOf(path);
   try {
-    await file.writeFile(text);
-    await file.datasync();
-  } finally {
-    await file.close();
-  }
+    const file = await open(temporaryPath, "w");
+    try {
+      await file.writeFile(text);
+      await file.datasync();
+    } finally {
+      await file.close();
+    }
 
-  await rename(temporaryPath, path);
+    await rename(temporaryPath, path);
+  } catch (error) {
+    // It holds conversation, and note folders get shared
+    await rm(temporaryPath, { force: true });
+    throw error;
+  }
+}
+
+function temporaryPathOf(path: string): string {
+  return `${path}.tmp`;
 }
 
 function toLines(entries: SessionStoreEntry[]): string {

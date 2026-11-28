@@ -67,6 +67,8 @@ export type SettingsMessage = {
 //   After aiCancel the aborted request has no response body: Swift answers { "error": "cancelled" }
 //   itself. Any other failure Swift sees on its own (server not running, 401, a body it can't read)
 //   is { "error": "agent_failed", "message": what went wrong }.
+//   While the request only waits for the note's memory to be organized, the server's
+//   memory_status { organizing } switches the working pill's label (CanvasController.swift).
 //   The page shows its own text for each kind; `message` is only shown for "done". Anything else
 //   (not an object, an unknown kind) is shown as agent_failed. "done" with an empty or missing
 //   message is still done (the model can end without a final text); the page shows "Done.".

@@ -18,6 +18,19 @@ export type LogEntry = {
   message: string;
 };
 
+// One compaction of a note's memory (memory/index.ts), so how often it runs and fails can be seen
+export type CompactionLogEntry = {
+  // "compacted" or "compaction_failed"
+  outcome: string;
+  roundsBefore: number;
+  roundsAfter: number;
+  // The conversation's size before the compaction
+  contextTokens: number;
+  durationMs: number;
+  // What went wrong; "" when it worked
+  message: string;
+};
+
 const KEEP_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // One file per day, e.g. 2026-11-28.jsonl
@@ -54,6 +67,35 @@ export async function logResponse(entry: LogEntry): Promise<void> {
     message: entry.message,
   });
 
+  await appendLine(logDir, today, line);
+}
+
+/** Like logResponse, for a compaction: its own line with endpoint "memory". */
+export async function logCompaction(entry: CompactionLogEntry): Promise<void> {
+  const logDir = Bun.env.LOG_DIR;
+  if (!logDir) {
+    throw new Error("LOG_DIR is not set, so the response log cannot be written");
+  }
+
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+
+  // Copied one by one, like logResponse
+  const line = JSON.stringify({
+    time: now.toISOString(),
+    endpoint: "memory",
+    outcome: entry.outcome,
+    roundsBefore: entry.roundsBefore,
+    roundsAfter: entry.roundsAfter,
+    contextTokens: entry.contextTokens,
+    durationMs: entry.durationMs,
+    message: entry.message,
+  });
+
+  await appendLine(logDir, today, line);
+}
+
+async function appendLine(logDir: string, today: string, line: string): Promise<void> {
   await mkdir(logDir, { recursive: true });
   await appendFile(join(logDir, `${today}.jsonl`), `${line}\n`);
   await deleteOldLogs(logDir, today);

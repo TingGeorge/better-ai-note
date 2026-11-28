@@ -415,14 +415,14 @@
   <p class="lead">後端是包在 App 裡的一個小伺服器：收下使用者的話，啟動 Agent 讓它用畫布工具直接動手；另外負責語音轉文字。</p>
 
   <div class="status">
-    <div class="s-done"><b>做完</b><span>/generate、/transcribe、<a href="#c-mcp">畫布工具 canvas/</a>、記憶、log 的程式</span></div>
+    <div class="s-done"><b>做完</b><span>/generate、/transcribe、<a href="#c-mcp">畫布工具 canvas/</a>、記憶（自己壓縮）、log 的程式</span></div>
     <div class="s-done"><b>做完</b><span>Swift 外殼：啟動伺服器、設定、Setup check、錄音</span></div>
     <div class="s-done"><b>測過</b><span>用真的模型跑過 <code>/generate</code> 和記憶（macOS，主要是 Haiku）</span></div>
-    <div class="s-todo"><b>定了還沒做</b><span>記憶改成自己壓縮，不用 SDK 內建的（2026-11-28 決定，<a href="#sec-memory">第 4 節</a>）</span></div>
+    <div class="s-done"><b>測過</b><span>記憶自己壓縮：真的 Haiku、真的 <code>generate</code> 路徑，兩次壓縮和一次失敗（<a href="#sec-compaction">第 4 節</a>）</span></div>
     <div class="s-todo"><b>還沒驗證</b><span>真的麥克風和 STT 服務、沒登入、額度用完（<a href="#sec-unverified">清單</a>）</span></div>
   </div>
 
-  <p class="muted">整個 App 的架構見 <a href="architecture.html">architecture.html</a>；舊的 iPad／獨立伺服器版本在 <a href="archive/backend-architecture.html">archive/backend-architecture.html</a>（舊版）。資料更新日 2026-11-28，照做出來的程式改寫；同一天決定記憶改成自己壓縮，這部分照新設計寫，程式還沒改。點圖上的方塊可以跳到它的說明。</p>
+  <p class="muted">整個 App 的架構見 <a href="architecture.html">architecture.html</a>；舊的 iPad／獨立伺服器版本在 <a href="archive/backend-architecture.html">archive/backend-architecture.html</a>（舊版）。資料更新日 2026-11-28，照做出來的程式改寫；同一天決定記憶改成自己壓縮，也照這樣做好了。點圖上的方塊可以跳到它的說明。</p>
 
   <p class="muted">標籤：<span class="tag t-ok">已定</span> 已經決定，程式照這樣做 · <span class="tag t-unv">未驗證</span> 沒有用真的東西測過（可能只有假的測試） · <span class="tag t-prop">還沒做</span> 已經決定，程式還沒改</p>
 
@@ -581,7 +581,7 @@
     <div class="note" id="c-generate" style="--c:#4a9eed">
       <h3>generate <span class="tag t-ok">已定</span></h3>
       <p>模組的主檔。解析請求，照順序叫小幫手，把結果變成回應。別的地方只能引用這個檔。</p>
-      <p><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 由它打開這份筆記的記憶，把存檔用的轉接器交給 Agent；回應送出後告訴 Memory「這一輪做完了」。現在是 <code>agent.ts</code> 自己打開記憶。</p>
+      <p><span class="tag t-ok">已定</span> 由它打開這份筆記的記憶（<code>openMemory</code>；壓縮還在跑就先等），把存檔用的轉接器交給 Agent；Agent 做完就告訴 Memory「這一輪做完了」（<code>compactAfterRound</code>，不等它），回應照常送出。</p>
     </div>
     <div class="note" id="c-prompt" style="--c:#4a9eed">
       <h3>Prompt builder <span class="tag t-ok">已定</span></h3>
@@ -589,17 +589,17 @@
     </div>
     <div class="note" id="c-agent" style="--c:#4a9eed">
       <h3>Agent <span class="tag t-ok">已定</span></h3>
-      <p>用 Claude Agent SDK 啟動 Claude Code，只接上畫布模組的工具（每次請求新建一個）；開始時檢查它實際拿到的工具清單，不對就停下。會因規定改變而要換掉的東西都關在這一個檔；例外是 Summarizer，它也自己啟動 Claude Code。</p>
+      <p>用 Claude Agent SDK 啟動 Claude Code，只接上畫布模組的工具（每次請求新建一個）；開始時檢查它實際拿到的工具清單，不對就停下。會因規定改變而要換掉的東西都關在這一個檔；例外是 Summarizer，它也啟動 Claude Code。兩邊用同一份啟動設定：<code>src/claude-code.ts</code>（程式的位置、工作資料夾、拿掉密鑰的環境變數）。</p>
     </div>
     <div class="note" id="c-memory" style="--c:#4a9eed">
       <h3>Memory <span class="tag t-ok">已定</span></h3>
       <p>Agent SDK 的儲存轉接器（<code>SessionStore</code>，只有 <code>append</code> 和 <code>load</code>）。把對話紀錄寫進筆記的資料夾。</p>
-      <p><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 自己一個模組 <code>server/src/memory/</code>。主檔 <code>index.ts</code> 只給別人叫兩件事：打開一份筆記的記憶；「一輪做完了，需要就壓縮」。小幫手：<code>store.ts</code>（讀寫 <code>memory.jsonl</code>）、<code>rounds.ts</code>（切成一輪一輪、看上下文多大）、<code>summarizer.ts</code>。它不往回叫 <code>generate</code>。現在的程式還在 <code>generate/memory.ts</code>。</p>
-      <p><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 也負責壓縮：每一輪回答完，看是不是滿 15 輪、或超過 25 萬 token；是的話在背景叫 Summarizer，把舊的幾輪換成一段摘要（<a href="#sec-memory">第 4 節</a>）。現在的程式還是讓 SDK 自己壓縮。</p>
+      <p><span class="tag t-ok">已定</span> 自己一個模組 <code>server/src/memory/</code>。主檔 <code>index.ts</code> 只給別人叫兩件事：打開一份筆記的記憶（<code>openMemory</code>）；「一輪做完了，需要就壓縮」（<code>compactAfterRound</code>）。小幫手：<code>store.ts</code>（讀寫 <code>memory.jsonl</code>）、<code>rounds.ts</code>（切成一輪一輪、看上下文多大、決定留幾輪）、<code>summarizer.ts</code>。它不往回叫 <code>generate</code>。</p>
+      <p><span class="tag t-ok">已定</span> 也負責壓縮：每一輪做完，看是不是滿 15 輪、或超過 25 萬 token；是的話在背景叫 Summarizer，把舊的幾輪換成一段摘要（<a href="#sec-memory">第 4 節</a>）。SDK 自己的壓縮關掉了。</p>
     </div>
     <div class="note" id="c-summarizer" style="--c:#4a9eed">
-      <h3>Summarizer <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></h3>
-      <p>另一個只寫摘要的 agent，模型用 Haiku，只有 Memory 叫它。檔案：<code>memory/summarizer.ts</code>。它自己啟動 Claude Code，不經過 Agent：兩邊的設定完全不同，所以不共用。拿舊摘要和最舊的 10 輪，寫出一段新摘要。實驗裡是另開一次 Haiku 的 <code>query()</code>：沒有工具、不存對話；舊的幾輪變成文字送進去（圖片變成「[image]」）。一次 3.8 秒、約 1,300 個提示 token。</p>
+      <h3>Summarizer <span class="tag t-ok">已定</span></h3>
+      <p>另一個只寫摘要的 agent，模型用 Haiku，只有 Memory 叫它。檔案：<code>memory/summarizer.ts</code>，規則在 <code>prompts/summarizer.txt</code>。它自己啟動 Claude Code，不經過 Agent；只有啟動的那一小塊和 Agent 共用（<code>claude-code.ts</code>），其他設定不同：另開一次 Haiku 的 <code>query()</code>，沒有工具、不存對話、一回合、不載入使用者的設定和 auto-memory、<code>strictMcpConfig</code>，最多等 60 秒。拿舊摘要和最舊的幾輪（通常 10 輪），寫出一段新摘要；舊的幾輪變成文字送進去（工具呼叫和結果各一行、太長截到 2,000 字，圖片變成「[image]」）。</p>
     </div>
     <div class="note" id="c-mcp" style="--c:#4a9eed">
       <h3>Canvas tools <span class="tag t-ok">已定</span></h3>
@@ -611,7 +611,7 @@
     </div>
     <div class="note" id="c-log" style="--c:#f08c00">
       <h3>Response log <span class="tag t-ok">已定</span></h3>
-      <p>一個共用的檔。每個請求記一行。</p>
+      <p>一個共用的檔。每個請求記一行；每次壓縮也記一行（<a href="#sec-log">第 7 節</a>）。</p>
     </div>
     <div class="note" id="c-prompts" style="--c:#0ca678">
       <h3>Prompts</h3>
@@ -627,7 +627,7 @@
     </div>
     <div class="note" id="c-cc" style="--c:#868e96">
       <h3>Claude Code</h3>
-      <p>使用者自己裝、自己登入的程式。伺服器裡有兩個地方啟動它：Agent（畫圖）和 Summarizer（寫摘要，還沒做）。它要用畫布工具時，SDK 把呼叫送回伺服器裡的畫布模組。使用者平常的設定、skills、其他 MCP 都不載入。</p>
+      <p>使用者自己裝、自己登入的程式。伺服器裡有兩個地方啟動它：Agent（畫圖）和 Summarizer（寫摘要）。它要用畫布工具時，SDK 把呼叫送回伺服器裡的畫布模組。使用者平常的設定、skills、其他 MCP 都不載入。</p>
     </div>
     <div class="note" id="c-app" style="--c:#868e96">
       <h3>App canvas</h3>
@@ -652,8 +652,8 @@
   </div>
 
   <div class="rows">
-    <div class="row"><b>模組</b><span><code>generate/</code>、<code>transcribe/</code>、<code>canvas/</code>；加上 <code>memory/</code>（<span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span>，2026-11-28 決定從 <code>generate/</code> 搬出來）。<code>index.ts</code> 是入口，<code>log.ts</code> 是共用的檔，都不算模組。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>沒有「外部服務」模組</b><span>每個外部的東西只在一個檔裡被呼叫。同一個服務被兩個模組用到時才抽出來。<span class="tag t-ok">已定</span> 例外：Claude Code 會被 <code>agent.ts</code> 和 <code>memory/summarizer.ts</code> 兩個地方啟動，因為兩邊的設定完全不同（一個有畫布工具、存對話、很多步；一個沒有工具、不存、一回合），不共用。</span></div>
+    <div class="row"><b>模組</b><span><code>generate/</code>、<code>transcribe/</code>、<code>canvas/</code>、<code>memory/</code>（2026-11-28 從 <code>generate/</code> 搬出來）。<code>index.ts</code> 是入口，<code>log.ts</code> 和 <code>claude-code.ts</code> 是共用的檔，都不算模組。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>沒有「外部服務」模組</b><span>每個外部的東西只在一個檔裡被呼叫。同一個服務被兩個模組用到時才抽出來。<span class="tag t-ok">已定</span> Claude Code 被 <code>agent.ts</code> 和 <code>memory/summarizer.ts</code> 兩個地方啟動。兩邊的設定不同（一個有畫布工具、存對話、很多步；一個沒有工具、不存、一回合），所以各自寫；只有怎麼啟動（位置、工作資料夾、環境變數）抽到共用的 <code>claude-code.ts</code>。</span></div>
     <div class="row"><b>伺服器不存狀態</b><span>記憶在筆記資料夾，log 在 App 的資料夾。<span class="tag t-ok">已定</span></span></div>
     <div class="row"><b>Swift 的 <code>excalidraw-mcp</code></b><span>已拿掉（<code>1e779fd</code>）：App 外面的 agent 不能操作畫布。App 聽的 socket 還在，只給伺服器的畫布工具連。</span></div>
   </div>
@@ -666,38 +666,39 @@
     <table class="files">
       <tr><th>檔案</th><th>種類</th><th>做什麼</th><th>對外的函式 <span class="tag t-ok">已定</span></th></tr>
       <tr><td><code>src/index.ts</code></td><td>入口</td><td>檢查 token、分派；只聽 127.0.0.1；stdin 關掉就結束</td><td><code class="long">export default { hostname, port, idleTimeout: 0, fetch }</code></td></tr>
-      <tr><td><code>src/generate/index.ts</code></td><td>主檔</td><td>一次 AI 請求的整個流程；一次只跑一個</td><td><code class="long">generate(request, run = runAgent): Promise&lt;Response&gt;</code></td></tr>
+      <tr><td><code>src/generate/index.ts</code></td><td>主檔</td><td>一次 AI 請求的整個流程；一次只跑一個；打開記憶、交給 Agent，回答後叫 Memory 壓縮</td><td><code class="long">generate(request, run = runAgent): Promise&lt;Response&gt;</code></td></tr>
       <tr><td><code>src/generate/request-body.ts</code></td><td>小幫手</td><td>讀 JSON、檢查每個欄位</td><td><code class="long">parseGenerateBody(request): Promise&lt;{ body } | { problem }&gt;</code></td></tr>
       <tr><td><code>src/generate/prompt.ts</code></td><td>小幫手</td><td>組出 <code>rules</code> 和 <code>content</code></td><td><code class="long">buildPrompt({ request, selectedIds, screenshot }): { rules, content }</code></td></tr>
-      <tr><td><code>src/generate/agent.ts</code></td><td>小幫手</td><td>啟動 Agent、接畫布工具、檢查工具、可中止、判斷結果</td><td><code class="long">runAgent({ rules, content, noteFolder, model, signal }, runQuery = query): Promise&lt;AgentResult&gt;</code></td></tr>
-      <tr><td><code>src/generate/memory.ts</code></td><td>小幫手</td><td>記憶轉接器；打開時裁掉壓縮點之前用不到的。現在的檔，之後搬到 <code>memory/</code>（<span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span>）</td><td><code class="long">openMemory(noteFolder): Promise&lt;{ sessionStore, resume }&gt;</code></td></tr>
+      <tr><td><code>src/generate/agent.ts</code></td><td>小幫手</td><td>啟動 Agent、接畫布工具、檢查工具、可中止、判斷結果</td><td><code class="long">runAgent({ rules, content, sessionStore, resume, model, signal }, runQuery = query): Promise&lt;AgentResult&gt;</code></td></tr>
       <tr><td><code>src/generate/respond.ts</code></td><td>小幫手</td><td>寫一行 log，再回 JSON 和 HTTP 狀態碼</td><td><code class="long">logAndAnswer(entry): Promise&lt;Response&gt;</code></td></tr>
       <tr><td><code>src/generate/types.ts</code></td><td>型別</td><td>模組裡共用的型別</td><td><code>Model</code>、<code>AgentErrorKind</code></td></tr>
-      <tr><td><code>src/memory/index.ts</code> <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></td><td>主檔</td><td>別的模組只叫兩件事：打開一份筆記的記憶；一輪做完了，需要就壓縮</td><td>還沒定</td></tr>
-      <tr><td><code>src/memory/store.ts</code> <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></td><td>小幫手</td><td>讀寫 <code>memory.jsonl</code>（今天 <code>generate/memory.ts</code> 做的搬到這裡）</td><td>還沒定</td></tr>
-      <tr><td><code>src/memory/rounds.ts</code> <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></td><td>小幫手</td><td>把紀錄切成一輪一輪，讀出上下文多大</td><td>還沒定</td></tr>
-      <tr><td><code>src/memory/summarizer.ts</code> <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></td><td>小幫手</td><td>叫 Haiku 把舊摘要和最舊的幾輪寫成一段新摘要</td><td>還沒定</td></tr>
-      <tr><td><code>src/canvas/index.ts</code></td><td>主檔</td><td>每次請求新建一個畫布 MCP 伺服器</td><td><code class="long">createCanvasMcpServer()</code>、<code>CANVAS_SERVER_NAME</code>、<code>CANVAS_TOOL_NAMES</code></td></tr>
+      <tr><td><code>src/memory/index.ts</code></td><td>主檔</td><td>別的模組只叫兩件事：打開一份筆記的記憶（壓縮還在跑就先等）；一輪做完了，需要就在背景壓縮</td><td><code class="long">openMemory(noteFolder, { signal, onCompactionWait }): Promise&lt;Memory&gt;</code>、<code class="long">compactAfterRound(memory, summarize = writeSummary): Promise&lt;void&gt;</code></td></tr>
+      <tr><td><code>src/memory/store.ts</code></td><td>小幫手</td><td>讀寫 <code>memory.jsonl</code>：SDK 的轉接器（從 <code>generate/memory.ts</code> 搬來）、讀出整份、改寫成「一筆摘要 + 留下的幾輪」</td><td><code class="long">openStore(noteFolder): Promise&lt;Memory&gt;</code>、<code class="long">readMemoryFile(noteFolder)</code>、<code class="long">rewriteMemoryFile(noteFolder, { before, summary, keptRounds, mark })</code></td></tr>
+      <tr><td><code>src/memory/rounds.ts</code></td><td>小幫手</td><td>把紀錄切成一輪一輪，讀出上下文多大，決定留幾輪</td><td><code class="long">splitRounds(entries): { head, rounds }</code>、<code class="long">contextTokens({ head, rounds })</code>、<code class="long">roundsToKeep({ head, rounds })</code>、<code class="long">rewriteMark(keptRounds)</code></td></tr>
+      <tr><td><code>src/memory/summarizer.ts</code></td><td>小幫手</td><td>叫 Haiku 把舊摘要和丟掉的幾輪寫成一段新摘要；缺三樣之一就算失敗</td><td><code class="long">writeSummary(oldSummary, droppedRounds, { runQuery = query, timeoutMs = 60_000 } = {}): Promise&lt;string&gt;</code></td></tr>
+      <tr><td><code>src/canvas/index.ts</code></td><td>主檔</td><td>每次請求新建一個畫布 MCP 伺服器；告訴網頁「正在整理記憶」</td><td><code class="long">createCanvasMcpServer()</code>、<code>CANVAS_SERVER_NAME</code>、<code>CANVAS_TOOL_NAMES</code>、<code class="long">showOrganizingMemory(isOrganizing)</code></td></tr>
       <tr><td><code>src/canvas/tools.ts</code></td><td>小幫手</td><td>六個工具的說明、參數、圖片上限</td><td><code>canvasTools</code>、<code>SERVER_INSTRUCTIONS</code></td></tr>
       <tr><td><code>src/canvas/app-socket.ts</code></td><td>小幫手</td><td>一條連到 App 的 socket，一行一個 JSON；斷了自己重連</td><td><code class="long">callApp(method, params, signal): Promise&lt;unknown&gt;</code></td></tr>
       <tr><td><code>src/transcribe/index.ts</code></td><td>主檔</td><td>音檔 → 文字</td><td><code class="long">transcribe(request): Promise&lt;Response&gt;</code></td></tr>
       <tr><td><code>src/transcribe/stt.ts</code></td><td>小幫手</td><td>唯一叫 STT API 的檔；訊息裡拿掉金鑰</td><td><code class="long">speechToText(audio, { baseUrl, apiKey, model }, signal): Promise&lt;{ text } | { problem }&gt;</code></td></tr>
       <tr><td><code>src/transcribe/respond.ts</code></td><td>小幫手</td><td>寫一行 log，再回 JSON 和 HTTP 狀態碼</td><td><code class="long">logAndAnswer(answer): Promise&lt;Response&gt;</code></td></tr>
-      <tr><td><code>src/log.ts</code></td><td>共用</td><td>寫一行 log、刪掉 30 天前的檔</td><td><code class="long">logResponse(entry): Promise&lt;void&gt;</code></td></tr>
-      <tr><td><code>prompts/rules.txt</code>、<code>prompts/no-request.txt</code></td><td>設定</td><td>規則；沒輸入需求時的那句話</td><td>—</td></tr>
+      <tr><td><code>src/log.ts</code></td><td>共用</td><td>寫一行 log、刪掉 30 天前的檔</td><td><code class="long">logResponse(entry): Promise&lt;void&gt;</code>、<code class="long">logCompaction(entry): Promise&lt;void&gt;</code></td></tr>
+      <tr><td><code>src/claude-code.ts</code></td><td>共用</td><td>Agent 和 Summarizer 怎麼啟動 Claude Code：<code>CLAUDE_CODE_PATH</code>、工作資料夾、拿掉 <code>ACCESS_TOKEN</code> 和 <code>STT_*</code> 的環境變數</td><td><code class="long">claudeCodeProcess(): { pathToClaudeCodeExecutable, cwd, env } | undefined</code></td></tr>
+      <tr><td><code>prompts/rules.txt</code>、<code>prompts/no-request.txt</code>、<code>prompts/summarizer.txt</code></td><td>設定</td><td>規則；沒輸入需求時的那句話；Summarizer 的規則</td><td>—</td></tr>
     </table>
   </div>
 
   <div class="rows">
     <div class="row"><b><code>rules</code> 和 <code>content</code></b><span>2a 定的：<code>rules</code> 是固定的系統提示；<code>content</code> 是這次請求的訊息（使用者的話、選取的 id、截圖）。分開是因為帶圖片一定要用串流輸入，而且系統提示每次要一模一樣，快取才命中。</span></div>
-    <div class="row"><b>呼叫方向</b><span>主檔 → 小幫手 → 更底層的小幫手（<code>agent.ts</code> 用 <code>memory.ts</code>，也用 <code>canvas/index.ts</code>；兩個 <code>respond.ts</code> 用 <code>log.ts</code>），不往回叫。別的模組只引用主檔。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>記憶搬出去之後</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> <code>generate/index.ts</code> → <code>memory/index.ts</code> → 它自己的小幫手。<code>generate</code> 打開記憶、把轉接器交給 <code>agent.ts</code>；<code>agent.ts</code> 不再直接用記憶。<code>memory</code> 不往回叫 <code>generate</code>。</span></div>
+    <div class="row"><b>呼叫方向</b><span>主檔 → 小幫手 → 更底層的小幫手（<code>generate/index.ts</code> 用 <code>memory/index.ts</code> 和 <code>canvas/index.ts</code>；<code>agent.ts</code> 用 <code>canvas/index.ts</code> 和 <code>claude-code.ts</code>；<code>memory/index.ts</code> 用自己的三個小幫手和 <code>log.ts</code>；<code>summarizer.ts</code> 用 <code>claude-code.ts</code>；兩個 <code>respond.ts</code> 用 <code>log.ts</code>），不往回叫。別的模組只引用主檔。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>記憶搬出去之後</b><span><span class="tag t-ok">已定</span> <code>generate/index.ts</code> → <code>memory/index.ts</code> → 它自己的小幫手。<code>generate</code> 打開記憶、把轉接器（<code>sessionStore</code>、<code>resume</code>）交給 <code>agent.ts</code>；<code>agent.ts</code> 不再碰記憶。<code>memory</code> 不往回叫 <code>generate</code>，也不知道網頁：「正在整理記憶」由 <code>generate</code> 交給它的 <code>onCompactionWait</code> 轉告。</span></div>
+    <div class="row"><b><code>claude-code.ts</code> 為什麼在這裡</b><span>Agent（<code>generate</code>）和 Summarizer（<code>memory</code>）要用同樣的方式啟動 Claude Code，但 <code>memory</code> 不能引用 <code>generate</code> 的小幫手。所以共用的那一小塊放在 <code>src/</code> 底下，和 <code>log.ts</code> 一樣是共用的檔，不算模組。</span></div>
     <div class="row"><b>測試</b><span>每個檔旁邊有 <code>*.test.ts</code>。Claude Code 用假的 <code>query()</code> 代替，App 用假的 socket 代替；<code>canvas/index.test.ts</code> 後半段在 headless Chromium 裡開真的網頁，要 build 好的 <code>web/dist</code> 和 Chromium（Playwright 的，或用 <code>PW_CHROMIUM</code> 指到 Chrome）。</span></div>
   </div>
 
   <!-- 3. Generate flow -->
   <h2 id="sec-generate">3. 一次 /generate 請求</h2>
-  <p>一個請求從進來到回應，在伺服器裡走八步；回應之後，第 9 步在背景整理記憶（已定，還沒做）。</p>
+  <p>一個請求從進來到回應，在伺服器裡走八步；Agent 做完之後，第 9 步在背景整理記憶。</p>
 
   <div class="diagram">
 <svg viewBox="0 0 862 554" style="max-width:820px" role="img" aria-label="backend-generate-flow diagram">
@@ -798,7 +799,8 @@
     </div>
     <div class="note" id="f-step4" style="--c:#4a9eed">
       <h3>4 Open memory</h3>
-      <p>現在是 <code>agent.ts</code> 打開記憶；<span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 改成 <code>generate</code> 主檔叫 <code>memory</code> 模組打開，再交給 Agent。讀筆記資料夾的 <code>memory.jsonl</code>，從裡面找出要接續的對話；沒有就是第一次。檔案裡永遠是一段摘要加最新幾輪（<a href="#sec-memory">第 4 節</a>）。現在的程式這時還會裁掉 SDK 壓縮點之前用不到的內容；改成自己壓縮後，這件事拿掉。</p>
+      <p><code>generate</code> 主檔叫 <code>memory</code> 模組打開（<code>openMemory</code>），再把轉接器和要接續的對話交給 Agent。讀筆記資料夾的 <code>memory.jsonl</code>，從裡面找出要接續的對話；沒有就是第一次。檔案裡是一段摘要加最新幾輪（<a href="#sec-memory">第 4 節</a>），打開時不改它。</p>
+      <p>上一輪的壓縮還在跑：先等它跑完（實測 6.6–8.0 秒）。這時網頁的工作中提示寫 <b>Organizing memory…</b>，Agent 開始前換回平常的字（<a href="#row-organizing">怎麼傳</a>）。按 Cancel 馬上結束等待，回 <code>cancelled</code>。</p>
     </div>
     <div class="note" id="f-step5" style="--c:#4a9eed">
       <h3>5 Start Agent</h3>
@@ -817,8 +819,8 @@
       <p>回 <code>done</code> 和 AI 的一兩句說明，或回錯誤。不逐字串流。網頁收到 <code>done</code> 才把草稿一次放上畫布（一個 ⌘Z）；其他結果整份草稿丟掉。</p>
     </div>
     <div class="note" id="f-step9" style="--c:#4a9eed">
-      <h3>9 Compact? <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></h3>
-      <p>回應送出後，<code>generate</code> 主檔告訴 <code>memory</code> 模組「這一輪做完了」，Memory 看兩件事：滿 15 輪了嗎？上下文超過 25 萬 token 嗎？有一個是，就在背景壓縮（Haiku 寫新摘要）。不在一輪中間做。回答完馬上自己開始，不等下一個請求；壓縮還沒跑完時來了新請求，請求等它跑完（狀態列顯示整理記憶）。失敗就這次不壓、下一輪再試，使用者已經拿到的回應不受影響。</p>
+      <h3>9 Compact? <span class="tag t-ok">已定</span></h3>
+      <p>Agent 做完（Claude Code 已結束、記憶已寫完），<code>generate</code> 主檔就告訴 <code>memory</code> 模組「這一輪做完了」（<code>compactAfterRound</code>，不等它），接著照常寫 log、送出回應。和原本說的「回應送出後」差一點：放在放開 <code>isRunning</code> 的同一步，否則在寫 log 的那一下，新請求可能在壓縮開始前打開記憶。回應不會因此變慢（要等的是之後幾秒的 Haiku）。Memory 看兩件事：滿 15 輪了嗎？上下文超過 25 萬 token 嗎？有一個是，就在背景壓縮（Haiku 寫新摘要）。不在一輪中間做，不等下一個請求；壓縮還沒跑完時來了新請求，請求等它跑完（第 4 步）。這一輪的記憶沒寫完整就不壓。失敗就這次不壓、下一輪再試，使用者拿到的回應不受影響。</p>
     </div>
     <div class="note" id="f-cc" style="--c:#868e96">
       <h3>Claude Code（第 6 步裡）</h3>
@@ -879,7 +881,7 @@ Authorization: Bearer &lt;token&gt;
       <tr><td><code>unexpected_tools</code></td><td>500</td><td>畫布工具 10 秒內沒接上，或工具清單不是剛好那六個（多了或少了都算）</td><td>Failed</td></tr>
       <tr><td><code>usage_limit</code></td><td>429</td><td>收到 <code>rate_limit_event</code> 的 <code>rejected</code>，或錯誤是 <code>rate_limit</code>、<code>billing_error</code> <span class="tag t-unv">未驗證</span> 訂閱額度用完實際回哪一個</td><td>Failed，顯示原因</td></tr>
       <tr><td><code>agent_failed</code></td><td>500</td><td>超過 12 步、中途出錯、記憶檔打不開或格式不認得、這次的對話沒能全部寫進記憶</td><td>Failed，可以再試一次</td></tr>
-      <tr><td><code>cancelled</code></td><td>499</td><td>App 斷線或按取消。499 借用 nginx 的「用戶端先關了」</td><td>記進 log；App 已經不在等，收不到</td></tr>
+      <tr><td><code>cancelled</code></td><td>499</td><td>App 斷線或按取消（也包括在等記憶整理的時候）。499 借用 nginx 的「用戶端先關了」</td><td>記進 log；App 已經不在等，收不到</td></tr>
     </table>
   </div>
 
@@ -895,18 +897,18 @@ Authorization: Bearer &lt;token&gt;
     <h3>Agent 的設定</h3>
     <table>
       <tr><th>設定</th><th>值</th><th>狀態</th></tr>
-      <tr><td>Claude Code 的位置 <code>pathToClaudeCodeExecutable</code></td><td><code>CLAUDE_CODE_PATH</code>；沒設就回 <code>claude_code_unavailable</code>，不啟動</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>工作資料夾 <code>cwd</code></td><td><code>process.cwd()</code>（外殼把伺服器的工作資料夾設成 App 的資料夾）。為什麼：編成單一程式後 <code>import.meta.dir</code> 是 <code>/$bunfs/root</code>，<code>claude</code> 會啟動失敗</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>Claude Code 的位置 <code>pathToClaudeCodeExecutable</code></td><td><code>CLAUDE_CODE_PATH</code>；沒設就回 <code>claude_code_unavailable</code>，不啟動。這一列、下一列和 <code>env</code> 在共用的 <code>claude-code.ts</code>，Summarizer 也用</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>工作資料夾 <code>cwd</code></td><td><code>process.cwd()</code>（外殼把伺服器的工作資料夾設成 App 的資料夾）。為什麼：編成單一程式後 <code>import.meta.dir</code> 是 <code>/$bunfs/root</code>，<code>claude</code> 會啟動失敗。每次請求都是同一個資料夾，所以 <code>~/.claude/projects/</code> 底下那份副本每次都在；實測：改寫記憶檔後接續，SDK 讀的是記憶檔，不是那份副本（被拿掉的事 AI 不知道）</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>內建工具 <code>tools</code></td><td><code>[]</code>（全部關掉）</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>使用者的設定 <code>settingSources</code></td><td><code>[]</code>（不載入）</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td><code>settings.autoMemoryEnabled</code></td><td><code>false</code>。為什麼：只靠 <code>settingSources: []</code>，使用者自己的 auto-memory 還是會被讀進提示（2026-11-28 用真的模型看到的，<code>cwd</code> 在 repo 裡時）</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td><code>settings.autoCompactWindow</code></td><td><b>要拿掉。</b>改成自己壓縮後，SDK 內建的自動壓縮要關掉或設得很遠，才不會在一輪中間插手（<a href="#sec-memory">第 4 節</a>）。實驗過的關法：<code>settings.autoCompactEnabled: false</code> 和 <code>idleCompaction: false</code>，超過舊門檻的請求沒有壓縮（Haiku）。現在的程式還是 <code>300000</code>（常數 <code>AUTO_COMPACT_WINDOW</code>），實際在 267,000 開始壓縮（固定留 33,000）</td><td><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 舊的 300000：三個模型都量過門檻；在 267,000 真的壓縮 <span class="tag t-unv">未驗證</span></td></tr>
+      <tr><td><code>settings.autoCompactEnabled</code>、<code>settings.idleCompaction</code></td><td>都是 <code>false</code>：SDK 自己的壓縮關掉，壓縮由 Memory 在一輪做完後做（<a href="#sec-memory">第 4 節</a>），SDK 不會在一輪中間插手。實驗（Haiku）：超過舊門檻的請求沒有壓縮。以前的 <code>autoCompactWindow</code>（300000）拿掉了</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>MCP</td><td>只有畫布那一個，在伺服器裡面（<code>createSdkMcpServer</code>，<code>type: "sdk"</code>），每次請求新建一個；<code>mcpServersDelivery: "initialize"</code>（不加會有 deprecation 警告）</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td><code>strictMcpConfig</code></td><td><code>true</code>。為什麼：不加的話 Claude Code 會連上使用者的 claude.ai 連接器（使用者的 Mac 上 131 個工具），<code>settingSources: []</code> 擋不住</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>允許的工具</td><td><code>allowedTools</code> 是六個 <code>mcp__canvas__*</code>：<code>get_scene</code>、<code>render_image</code>、<code>add_elements</code>、<code>update_elements</code>、<code>delete_elements</code>、<code>add_mermaid</code>；<code>permissionMode: "dontAsk"</code>，其他一律拒絕</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>不給的工具</td><td><code>clear_canvas</code>、<code>zoom_to_fit</code>：TS 的畫布模組根本沒有這兩個，所以不用 <code>disallowedTools</code></td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>記憶 <code>sessionStore</code> + <code>resume</code> + <code>persistSession: true</code></td><td>接續這份筆記的對話。<code>persistSession</code> 要開：SDK 的 store 是照著本機的紀錄寫的，不能和 <code>false</code> 一起用；所以 <code>~/.claude/projects/</code> 底下也會有一份</td><td><span class="tag t-ok">已定</span></td></tr>
-      <tr><td>環境變數 <code>env</code></td><td>伺服器自己的環境，拿掉 <code>ACCESS_TOKEN</code> 和 <code>STT_*</code>。為什麼：測試時發現 token 被 Claude Code 子程序繼承了</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>記憶 <code>sessionStore</code> + <code>resume</code> + <code>persistSession: true</code></td><td>接續這份筆記的對話；兩個都由 <code>generate</code> 從 <code>openMemory</code> 拿來交給 Agent。<code>persistSession</code> 要開：SDK 的 store 是照著本機的紀錄寫的，不能和 <code>false</code> 一起用；所以 <code>~/.claude/projects/</code> 底下也會有一份</td><td><span class="tag t-ok">已定</span></td></tr>
+      <tr><td>環境變數 <code>env</code></td><td>伺服器自己的環境，拿掉 <code>ACCESS_TOKEN</code> 和 <code>STT_*</code>。為什麼：測試時發現 token 被 Claude Code 子程序繼承了。Summarizer 用同一份</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>中止</td><td>請求的 <code>signal</code> 響了：先 <code>interrupt()</code>（最多等 1 秒），再 <code>abort()</code>；畫布工具用 <code>extra.signal</code>，取消後不再送，也不再等</td><td>順序用假的 <code>query()</code> 測過 <span class="tag t-unv">未驗證</span> 真的模型上 Agent 和工具真的停</td></tr>
       <tr><td>最多幾步 <code>maxTurns</code></td><td>12</td><td><span class="tag t-ok">已定</span></td></tr>
       <tr><td>模型 <code>model</code></td><td>請求裡的 <code>model</code>（<code>haiku</code>、<code>sonnet</code>、<code>opus</code>），每次明確交給 SDK，不用 SDK 的預設值。在 Mac 上量過：三個短名字分別對到 claude-haiku-5-5、claude-sonnet-5-5、claude-opus-5-5。伺服器自己先檢查名字，因為 SDK 收到不認得的名字不會一開始就報錯：量過，執行「成功」結束，但 <code>is_error: true</code>、<code>model_not_found</code></td><td><span class="tag t-ok">已定</span></td></tr>
@@ -967,7 +969,7 @@ Authorization: Bearer &lt;token&gt;
     <div class="note" id="m-memory" style="--c:#868e96">
       <h3>memory.jsonl <span class="tag t-ok">已定</span></h3>
       <p>Agent SDK 的對話紀錄，一行一筆，圖片照原樣存。放的是模型的上下文：文字、工具呼叫、工具結果、圖片。每次請求接續它，所以 AI 記得這份筆記以前說過什麼、做過什麼，可以叫它把東西還回來。裡面也有 Claude Code 寫進去的帳號 email 和一些 id。</p>
-      <p><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 永遠只有兩部分：一段摘要 + 最新幾輪原樣的對話（下一張圖）。</p>
+      <p><span class="tag t-ok">已定</span> 壓縮過之後只有兩部分：一段摘要 + 最新幾輪原樣的對話（下一張圖）。還沒滿 15 輪的筆記只有原樣的對話。</p>
     </div>
     <div class="note" id="m-shell" style="--c:#868e96">
       <h3>Swift shell</h3>
@@ -975,7 +977,7 @@ Authorization: Bearer &lt;token&gt;
     </div>
     <div class="note" id="m-server" style="--c:#4a9eed">
       <h3>Bun server (Memory)</h3>
-      <p>請求進行中，記憶的轉接器（現在是 <code>generate/memory.ts</code>，之後搬到 <code>memory/</code>）把對話紀錄寫進 <code>memory.jsonl</code>。回答完之後，太長就在背景壓縮（已定，還沒做）。畫布檔它不碰。</p>
+      <p>請求進行中，記憶的轉接器（<code>memory/store.ts</code>）把對話紀錄寫進 <code>memory.jsonl</code>。Agent 做完之後，太長就在背景壓縮（<code>memory/index.ts</code>）。畫布檔它不碰。</p>
     </div>
   </div>
 
@@ -991,11 +993,11 @@ Authorization: Bearer &lt;token&gt;
   </div>
 
   <div class="rows">
-    <div class="row"><b>自己一個模組</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 記憶的程式放在 <code>server/src/memory/</code>，和 <code>generate/</code> 並排（<a href="#c-memory">第 1 節</a>）。別人只叫兩件事：打開一份筆記的記憶；一輪做完了，需要就壓縮。</span></div>
+    <div class="row"><b>自己一個模組</b><span><span class="tag t-ok">已定</span> 記憶的程式放在 <code>server/src/memory/</code>，和 <code>generate/</code> 並排（<a href="#c-memory">第 1 節</a>）。別人只叫兩件事：打開一份筆記的記憶（<code>openMemory</code>）；一輪做完了，需要就壓縮（<code>compactAfterRound</code>）。</span></div>
   </div>
 
-  <h3 id="sec-compaction">自己壓縮 <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></h3>
-  <p>2026-11-28 決定：記憶的壓縮不交給 SDK，由我們的 Memory 模組自己做。檔案裡永遠是「一段摘要 + 最新幾輪」；滿 15 輪時，舊摘要和最舊的 10 輪換成一段新摘要。程式還沒改。</p>
+  <h3 id="sec-compaction">自己壓縮 <span class="tag t-ok">已定</span></h3>
+  <p>2026-11-28 決定、同一天做好：記憶的壓縮不交給 SDK，由我們的 Memory 模組自己做。壓縮後檔案裡是「一段摘要 + 最新幾輪」；滿 15 輪時，舊摘要和最舊的 10 輪換成一段新摘要。</p>
 
   <div class="diagram">
 <svg viewBox="0 0 860 372" style="max-width:820px" role="img" aria-label="memory-compaction diagram">
@@ -1043,7 +1045,7 @@ Authorization: Bearer &lt;token&gt;
   <div class="notes">
     <div class="note" id="mc-summary" style="--c:#f08c00">
       <h3>Summary</h3>
-      <p>檔案開頭的一段文字。一定留三樣：使用者的偏好、筆記的主題、還沒做完的事（讓 AI 接著做；都做完了寫「沒有」）。其他的濃縮。新摘要取代舊摘要，所以永遠只有一段。</p>
+      <p>檔案開頭的一段文字。一定留三樣：使用者的偏好、筆記的主題、還沒做完的事（讓 AI 接著做；都做完了寫「沒有」）。其他的濃縮。新摘要取代舊摘要，所以永遠只有一段。三樣各有固定的英文標籤（<code>Preferences:</code>、<code>Topic:</code>、<code>Unfinished work:</code>），少一個就當作壓縮失敗。</p>
     </div>
     <div class="note" id="mc-old" style="--c:#868e96">
       <h3>Rounds 1–10</h3>
@@ -1060,30 +1062,41 @@ Authorization: Bearer &lt;token&gt;
   </div>
 
   <div class="rows">
-    <div class="row"><b>一輪是什麼</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 使用者的一個請求，加上 AI 為它做的全部事情：工具呼叫、結果、圖片、回答。記憶只在輪與輪之間切，不會把一輪切成兩半。</span></div>
-    <div class="row"><b>滿 15 輪</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 最舊的 10 輪和舊摘要交給 Summarizer，寫成一段新摘要取代舊的；最新 5 輪原樣留著。</span></div>
-    <div class="row"><b>25 萬門檻</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 一輪做完後，上下文超過 25 萬 token 就壓縮，就算還沒滿 15 輪。30 萬是目標上限，不是硬性的：一輪做到一半超過了也不打斷，讓它做完、使用者拿到回答，再壓縮。永遠不在一輪中間壓縮。模型的視窗是 100 萬，超過 30 萬一點不會壞。</span></div>
-    <div class="row"><b>門檻先觸發時留幾輪</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 25 萬觸發時還沒滿 15 輪：一樣先留最新 5 輪；留 5 輪還是超過，就少留，但最少留 3 輪。留 3 輪還是超過也接受（30 萬不是硬性上限）。</span></div>
-    <div class="row"><b>什麼時候跑</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> AI 回答完之後馬上自己開始，在背景跑，摘要由 Haiku 寫；不等使用者的下一個請求。壓縮還在跑時使用者送了新請求：請求等它跑完（實驗約 4 秒）再開始，這樣記憶檔不會同時被兩邊改。等的時候狀態列顯示平常的工作中狀態，加一句「正在整理記憶」的字（英文怎麼寫還沒決定）。</span></div>
-    <div class="row"><b>還原</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 還原樣留著的那幾輪裡的東西，AI 能照原樣還回來；更早的，用 ⌘Z，或叫 AI 照摘要重畫。</span></div>
-    <div class="row"><b>壓縮失敗</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 例如 Haiku 那次呼叫出錯：這次不壓，記憶檔原樣留著，下一輪回答完再試。請求本身不受影響。一直失敗：每一輪回答完都再試一次；請求照常進行，不會因為記憶很大就失敗。</span></div>
-    <div class="row"><b>SDK 的自動壓縮</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 要關掉或設得很遠，才不會在一輪中間插手。改好之後，<a href="#agent-settings"><code>autoCompactWindow</code> 的 300000</a> 和「在 SDK 壓縮點裁檔」的規則（下面）都拿掉。</span></div>
-    <div class="row"><b>實驗過的做法</b><span><a href="experiments/self-compaction.ts"><code>experiments/self-compaction.ts</code></a>，Haiku，SDK 0.3.332。下面五條都量過，程式還沒照這樣改。</span></div>
-    <div class="row"><b>記憶怎麼交回 SDK</b><span>記憶檔還是 SDK 的對話紀錄，由我們自己改寫：開頭<b>一筆</b>普通的使用者訊息放摘要（<code>parentUuid</code> 是 null，用這份筆記的 <code>sessionId</code>），後面接最新幾輪，和 SDK 寫的一模一樣；第一筆留下來的訊息的 <code>parentUuid</code> 改成摘要那筆的 <code>uuid</code>。結果：SDK 接續不報錯；知道摘要裡和留下的幾輪裡的事，不知道被拿掉的；新的幾輪照常接上去；之後的請求快取照樣命中；已改寫過的檔再壓縮一次也可以。留下的幾輪裡的圖片會再送給模型。副作用：每次改寫後的第一個請求，SDK 會再加一次對話開始時的附件。</span></div>
+    <div class="row"><b>一輪是什麼</b><span><span class="tag t-ok">已定</span> 使用者的一個請求，加上 AI 為它做的全部事情：工具呼叫、結果、圖片、回答。記憶只在輪與輪之間切，不會把一輪切成兩半。被取消、失敗的請求也算一輪。程式：<code>rounds.ts</code> 的 <code>splitRounds</code>，<code>promptId</code> 換了就是新的一輪；第一輪之前的（我們的摘要、記帳的行）叫 head。</span></div>
+    <div class="row"><b>滿 15 輪</b><span><span class="tag t-ok">已定</span> 最舊的幾輪（通常 10 輪）和舊摘要交給 Summarizer，寫成一段新摘要取代舊的；最新 5 輪原樣留著。上一次壓縮失敗時輪數會超過 15，一樣留 5 輪。</span></div>
+    <div class="row"><b>25 萬門檻</b><span><span class="tag t-ok">已定</span> 一輪做完後，上下文超過 25 萬 token 就壓縮，就算還沒滿 15 輪。30 萬是目標上限，不是硬性的：一輪做到一半超過了也不打斷，讓它做完、使用者拿到回答，再壓縮。永遠不在一輪中間壓縮。模型的視窗是 100 萬，超過 30 萬一點不會壞。</span></div>
+    <div class="row"><b>門檻先觸發時留幾輪</b><span><span class="tag t-ok">已定</span> 25 萬觸發時還沒滿 15 輪：一樣先留最新 5 輪；留 5 輪還是超過，就少留，但最少留 3 輪。留 3 輪還是超過也接受（30 萬不是硬性上限）。輪數不超過要留的數目時沒東西可丟，不叫 Summarizer。程式：<code>roundsToKeep</code>。</span></div>
+    <div class="row"><b>上下文只看改寫之後的呼叫</b><span><span class="tag t-ok">已定</span> 留下來的那幾輪的 usage 是改寫之前量的，還算著當時被丟掉的輪。所以改寫時在摘要那筆加一個欄位 <code>invicLastKeptUuid</code>（最後一筆留下的紀錄），上下文只從它後面的呼叫讀；留下的幾輪一個字都不改。改寫之後還沒有新的模型呼叫（例如下一個請求在模型回答前就取消了）：上下文算不知道，25 萬那條不觸發，只看輪數。</span></div>
+    <div class="row"><b>留下的幾輪有多大</b><span>上下文 = 改寫之後最後一則 AI 訊息的輸入 + 快取讀取 + 快取建立（同一個 <code>message.id</code> 只算一次，全是 0 的不算）。留下的幾輪 = 從它們前面最後一次呼叫到最後一次呼叫，上下文每次變大的量加起來；跨過最後一次改寫的那一步、和上下文變小的地方（更早的改寫）不算，從那裡重新算。少算改寫後第一輪的提問本身（最多一張截圖，約 1.5K），也沒算系統提示、工具和新摘要（約 5K）。這是我們自己的估法（設計沒有規定），在 25 萬的情況才用得到，只有假的測試。</span></div>
+    <div class="row"><b>什麼時候跑</b><span><span class="tag t-ok">已定</span> Agent 做完之後馬上自己開始，在背景跑，摘要由 Haiku 寫；不等使用者的下一個請求。壓縮還在跑時使用者送了新請求：請求等它跑完（實測 6.6–8.0 秒）再開始，這樣記憶檔不會同時被兩邊改。等的時候網頁的工作中提示照常（轉圈、Cancel），字換成 <b>Organizing memory…</b>；Agent 一開始就換回平常的字。</span></div>
+    <div class="row" id="row-organizing"><b>「Organizing memory…」怎麼傳</b><span><span class="tag t-ok">已定</span> 用已經有的畫布 socket，不加新的連線或端點。<code>generate</code> 交給 <code>openMemory</code> 一個 <code>onCompactionWait</code>：開始等時叫 <code>true</code>，等完（或取消）叫 <code>false</code>。<code>canvas</code> 模組的 <code>showOrganizingMemory</code> 把它當網頁方法 <code>memory_status { organizing }</code> 送給 App，前一則回了（或 1 秒沒回）才送下一則，所以一則沒回不會卡住之後的；外殼原樣轉給網頁。<code>false</code> 在 Agent 啟動前排進去，通常在 Agent 開始前就到（實測如此）；App 1 秒內沒回 <code>true</code> 的話，<code>false</code> 也照送，但可能比 <code>true</code> 先被處理，字就留到這次請求結束。只在 Summarizer 真的在跑時才說：壓縮開頭判斷要不要壓的那一下（幾毫秒）新請求也會等，但不說。網頁只在請求進行中理它，每個請求都從平常的字開始。<code>memory</code> 不碰 <code>canvas</code>；<code>isRunning</code>、<code>busy</code> 不變。約定寫在 <code>CanvasController.swift</code> 開頭。</span></div>
+    <div class="row"><b>這一輪沒寫完整</b><span><span class="tag t-ok">已定</span> SDK 把這一輪寫進記憶檔時失敗過（就算後來重試成功）：這一輪做完不壓縮，下一輪再看。</span></div>
+    <div class="row"><b>還原</b><span><span class="tag t-ok">已定</span> 還原樣留著的那幾輪裡的東西，AI 能照原樣還回來；更早的，用 ⌘Z，或叫 AI 照摘要重畫。</span></div>
+    <div class="row"><b>壓縮失敗</b><span><span class="tag t-ok">已定</span> 例如 Haiku 那次呼叫出錯、60 秒沒回、寫出來的摘要缺了必留的三樣之一、寫檔失敗、檔案在這中間被改過：這次不壓，記憶檔一個 byte 都不動，記一行 log，下一輪做完再試。改寫用的暫存檔 <code>memory.jsonl.tmp</code>（裡面是對話）寫失敗時馬上刪掉，被強制結束而留下的，下次打開記憶時刪掉。請求本身不受影響。一直失敗：每一輪做完都再試一次；請求照常進行，不會因為記憶很大就失敗。</span></div>
+    <div class="row"><b>SDK 的自動壓縮</b><span><span class="tag t-ok">已定</span> 關掉了（<a href="#agent-settings"><code>autoCompactEnabled</code>、<code>idleCompaction</code> 都是 false</a>），不會在一輪中間插手。以前的 <code>autoCompactWindow</code> 的 300000 和「打開時在 SDK 壓縮點裁檔」都拿掉了。</span></div>
+    <div class="row"><b>以前的記憶檔</b><span><span class="tag t-ok">已定</span> 改之前的筆記，記憶檔裡可能有 SDK 自己的壓縮點。打開時照原樣不動，SDK 自己從最後一個壓縮點接續。分輪時，從頭到「最後一個壓縮點之後的第一個新請求」之前都算 head，第一次壓縮就連同舊摘要一起交給 Summarizer、從檔案拿掉，之後檔案裡就沒有 SDK 的壓縮點。實測見下面。</span></div>
+    <div class="row"><b>實驗過的做法</b><span><a href="experiments/self-compaction.ts"><code>experiments/self-compaction.ts</code></a>，Haiku，SDK 0.3.332。下面五條是那時量的，程式照這樣做了。</span></div>
+    <div class="row"><b>記憶怎麼交回 SDK</b><span><span class="tag t-ok">已定</span> 記憶檔還是 SDK 的對話紀錄，由我們自己改寫（<code>store.ts</code> 的 <code>rewriteMemoryFile</code>）：開頭<b>一筆</b>普通的使用者訊息放摘要（<code>parentUuid</code> 是 null，用這份筆記的 <code>sessionId</code>），後面接最新幾輪，和 SDK 寫的一模一樣；第一筆留下來的訊息的 <code>parentUuid</code> 改成摘要那筆的 <code>uuid</code>；沒有 <code>uuid</code> 的記帳行不寫回去；摘要那筆多一個我們的欄位 <code>invicLastKeptUuid</code>（上面「上下文只看改寫之後的呼叫」；SDK 不理它，實測照樣接續）；新檔先寫好、寫進磁碟再換掉舊檔。結果：SDK 接續不報錯；知道摘要裡和留下的幾輪裡的事，不知道被拿掉的；新的幾輪照常接上去；之後的請求快取照樣命中；已改寫過的檔再壓縮一次也可以。留下的幾輪裡的圖片會再送給模型。副作用：每次改寫後的第一個請求，SDK 會再加一次對話開始時的附件。</span></div>
     <div class="row"><b>怎麼認出一輪</b><span>同一個請求的每一筆使用者訊息都帶同一個 <code>promptId</code>；<code>promptId</code> 換了就是新的一輪，所以工具呼叫和它的結果不會被切開。也可以給請求我們自己的 <code>uuid</code> 並記下來。</span></div>
     <div class="row"><b>上下文多大</b><span>看最後一則 AI 訊息的 usage：輸入 + 快取讀取 + 快取建立的 token 加起來。不看整個請求的 usage：那是每次 API 呼叫加總的。</span></div>
     <div class="row"><b>一輪多大</b><span>小筆記（3–5 個東西）：帶截圖約 2–3K token，不帶約 1–1.5K，只聊天約 100；底約 4.8K。15 輪大約 50K，所以平常是「滿 15 輪」先觸發，25 萬是給大筆記的保險。幾百個東西的畫布上 <code>get_scene</code> 一次可能要 6–17K：這是推算的，沒有量。</span></div>
-    <div class="row"><b>還沒驗證</b><span><span class="tag t-unv">未驗證</span> Sonnet、Opus；改寫走真的 <code>memory.ts</code>；畫布很大的長筆記；關掉 SDK 壓縮後接近 100 萬時會怎樣。</span></div>
+    <div class="row" id="row-compaction-test"><b>用真的模型測過</b><span><span class="tag t-ok">測過</span> <a href="experiments/memory-module.ts"><code>experiments/memory-module.ts</code></a>：Haiku，走真的 <code>generate</code> → <code>openMemory</code> → <code>runAgent</code> → <code>compactAfterRound</code> → Summarizer，每次請求同一個工作資料夾。跑兩次，每次 27 輪、壓縮兩次。</span></div>
+    <div class="row"><b>接續讀的是記憶檔</b><span>改寫後用同一個 <code>sessionId</code> 接續：只在被丟掉的幾輪裡說過的事，AI 不知道；<code>~/.claude/projects/</code> 底下的副本明明還有。所以不用每次改寫換新的 <code>sessionId</code>。</span></div>
+    <div class="row"><b>故意失敗一次</b><span>第 15 輪後讓 Summarizer 啟動失敗：記一行 <code>compaction_failed</code>，記憶檔一個 byte 都沒變。第 16 輪後重試成功（16 → 5 輪，6.6–8.0 秒）。</span></div>
+    <div class="row"><b>新請求等壓縮</b><span>第 17 輪緊接著送：等了 6.6–8.0 秒；App 先收到 <code>organizing: true</code>，再收到 <code>false</code>，然後 Agent 才開始。</span></div>
+    <div class="row"><b>記得什麼</b><span>兩次壓縮後：偏好、主題、還沒做的事（只在摘要裡）記得；留下那幾輪裡的暗號記得；被丟掉、摘要也沒寫的（元素的 id、說了不重要的號碼）回答 UNKNOWN。第一次跑時 Summarizer 把「不重要」的號碼也寫進摘要，那次 AI 就知道。</span></div>
+    <div class="row"><b>以前的記憶檔</b><span>一份有 SDK 壓縮點的實驗紀錄（197 KB）：打開不改、能接續；15 輪後壓縮，壓縮點不見了，AI 還記得最早放的三件事。</span></div>
+    <div class="row"><b>中文的對話</b><span>另外直接叫 Summarizer（真的 Haiku）三次，五輪繁體中文的對話：三次都留著英文標籤、都算成功（5.2–6.7 秒）；兩次用中文寫內容，一次用英文。</span></div>
+    <div class="row"><b>編好的伺服器</b><span><code>build-app.sh</code> 編出的 <code>invic-server</code> 也壓縮過一次（<a href="#sec-unverified">驗證到哪裡</a>）。</span></div>
+    <div class="row"><b>還沒驗證</b><span><span class="tag t-unv">未驗證</span> Sonnet、Opus；畫布很大的長筆記、有截圖和畫布工具的真實輪；真的超過 25 萬（留 5／4／3 輪只有假的測試）；關掉 SDK 壓縮後接近 100 萬時會怎樣；在真的 App 裡看到「Organizing memory…」。</span></div>
   </div>
 
-  <h3>現在的程式還是舊做法 <span class="tag t-prop">改好後拿掉</span></h3>
-  <p class="muted">現在的程式讓 SDK 自己壓縮，打開記憶時在 SDK 的壓縮點裁檔。下面是這個做法的規則和量到的事實；改成自己壓縮後，這幾條就不再適用。</p>
+  <h3>以前的做法：SDK 自己壓縮（已拿掉）</h3>
+  <p class="muted">程式改之前讓 SDK 自己壓縮（<code>autoCompactWindow</code> 300000），打開記憶時在 SDK 的壓縮點裁檔。這兩件都拿掉了；下面留著還用得到的量測。</p>
   <div class="rows">
-    <div class="row"><b>壓縮</b><span>太長時 SDK 會自動把舊的部分整理成摘要，我們不寫壓縮。<span class="tag t-ok">已定</span> 使用者 2026-11-28 決定：大約 30 萬 token 時壓縮（<code>settings.autoCompactWindow</code> = 300000）。Haiku、Sonnet、Opus 都回報 100 萬的上下文；不設的話要到 967,000 才壓縮。Claude Code 在上限底下固定留 33,000 的空間，所以設 300000 實際是到 <b>267,000</b> 開始壓縮（三個模型都一樣）。小於 100000 的值會被忽略，回到 100 萬。</span></div>
-    <div class="row"><b>自動壓縮試過了</b><span><span class="tag t-ok">已定</span> 實驗（<a href="experiments/auto-compaction.ts"><code>experiments/auto-compaction.ts</code></a>，Haiku，視窗設最小的 100000、門檻 67,000，走真的 <code>runAgent</code> 和 <code>memory.ts</code>）：對話到 67,679 token 時 SDK 自己壓縮，請求照樣成功。壓縮點的格式和手動的一樣，只差一點：壓縮點和摘要中間多了兩筆附件（帳號資訊、日期），舊版 <code>memory.ts</code> 因此沒裁；已改成：壓縮點後面要有它指名的那份摘要（<code>preservedMessages.anchorUuid</code>，Claude Code 自己也這樣比），而且它列為保留的訊息都在檔案裡，否則整份留著不裁。之後打開記憶，檔案從 191,834 裁到 38,474 bytes；裁過和沒裁的送出一樣的 8,667 token。裁完接續兩次，都記得一開始放的三件事，快取命中 7,775／8,667 和 8,640／8,750。</span></div>
-    <div class="row"><b>在壓縮點裁掉</b><span><span class="tag t-ok">已定</span> 實驗（<a href="experiments/memory-compaction.ts"><code>experiments/memory-compaction.ts</code></a>，Haiku）：壓縮後接續時，SDK 只送最後一個壓縮點、摘要、之後的對話，和壓縮點列為「保留」的那幾則舊訊息。其他舊內容不會再送給模型，所以從檔案拿掉。裁過的檔照樣能接續、能再壓縮再裁，事實、規則、快取都還在。<b>保留的那幾則一定要留</b>：拿掉的話送出去的 token 會不一樣。</span></div>
-    <div class="row"><b>什麼時候裁</b><span><span class="tag t-ok">已定</span> 打開記憶的時候（每次請求開始）。先寫新檔、寫進磁碟，再換掉舊檔，中途當掉也不會丟。看不懂的壓縮點格式就整份留著不裁。</span></div>
-    <div class="row"><b>壓縮之後</b><span>手動和自動壓縮後都還記得實驗放進去的事實（自動那次是 6 萬多 token 的對話）。真的在 267,000 壓縮、很長的真實對話壓縮後記得多少：<span class="tag t-unv">未驗證</span></span></div>
+    <div class="row"><b>模型的視窗</b><span>Haiku、Sonnet、Opus 都回報 100 萬的上下文。SDK 在視窗底下固定留 33,000（設 300000 就在 267,000 開始壓縮）；小於 100000 的值會被忽略，回到 100 萬。現在 SDK 的壓縮關掉了，這些只在以後想再打開時有用。</span></div>
+    <div class="row"><b>SDK 怎麼讀有壓縮點的檔</b><span>實驗（<a href="experiments/memory-compaction.ts"><code>experiments/memory-compaction.ts</code></a>，Haiku）：接續時只送最後一個壓縮點、摘要、之後的對話，和壓縮點列為「保留」的那幾則舊訊息。自動壓縮（<a href="experiments/auto-compaction.ts"><code>experiments/auto-compaction.ts</code></a>）的格式和手動的一樣，只是壓縮點和摘要中間多兩筆附件（帳號資訊、日期）。所以以前的記憶檔不用我們裁也能接續（上面「以前的記憶檔」）。</span></div>
+    <div class="row"><b>自動壓縮試過</b><span>視窗設最小的 100000（門檻 67,000）時，對話到 67,679 token SDK 自己壓縮，請求照樣成功；之後接續兩次都記得一開始放的三件事。在 267,000 真的壓縮、Sonnet／Opus 上沒試過，現在也不需要了。</span></div>
   </div>
 
   <!-- 5. Voice -->
@@ -1316,7 +1329,7 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
     <table>
       <tr><th>欄位（依序）</th><th>是什麼</th></tr>
       <tr><td><code>time</code></td><td>時間，UTC，ISO 格式</td></tr>
-      <tr><td><code>endpoint</code></td><td><code>/generate</code> 或 <code>/transcribe</code></td></tr>
+      <tr><td><code>endpoint</code></td><td><code>/generate</code> 或 <code>/transcribe</code>；壓縮是 <code>memory</code>（欄位不同，見下面）</td></tr>
       <tr><td><code>request</code></td><td>使用者說的話；<code>/transcribe</code> 是轉出來的文字</td></tr>
       <tr><td><code>selectedCount</code></td><td>選了幾個東西</td></tr>
       <tr><td><code>hasScreenshot</code></td><td>有沒有附截圖（不存圖本身）</td></tr>
@@ -1336,6 +1349,7 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
     <div class="row"><b>哪些不記</b><span>401、404，和 Bun 自己回的 413。log 寫不進去時只印到 stderr，回應照常。</span></div>
     <div class="row" id="row-logwords"><b>記使用者說的話</b><span><span class="tag t-ok">已定</span> 調整提示詞需要它；檔案只在使用者自己的電腦上。</span></div>
     <div class="row"><b>和記憶的差別</b><span>記憶給 AI 讀、跟著筆記走；log 給開發的人看、跟著 App 走。</span></div>
+    <div class="row"><b>壓縮的那一行</b><span><span class="tag t-ok">已定</span> 每次真的壓縮（叫了 Summarizer，或想叫卻出錯）記一行，同一個檔：<code>time</code>、<code>endpoint: "memory"</code>、<code>outcome</code>（<code>compacted</code> 或 <code>compaction_failed</code>）、<code>roundsBefore</code>、<code>roundsAfter</code>、<code>contextTokens</code>（壓縮前）、<code>durationMs</code>、<code>message</code>（出了什麼錯，成功是空的；不放對話內容，筆記只寫資料夾名字，不寫完整路徑）。不用壓縮的輪不記。記憶檔裡有訊息卻一輪都切不出來（例如以後的 Claude Code 不再寫 <code>promptId</code>）：每份筆記記一次 <code>compaction_failed</code>（伺服器重啟後再記一次），不然壓縮會一直默默不做。函式是 <code>log.ts</code> 的 <code>logCompaction</code>。</span></div>
   </div>
 
   <!-- 8. Old vs new -->
@@ -1372,7 +1386,9 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
     <li>用真的模型跑 <code>/generate</code>，找出並修好三個問題：閒置逾時、連接器和 auto-memory、token 被繼承。</li>
     <li>記憶：一個檔、在壓縮點裁掉後還能接續、快取還在（<code>memory-compaction.ts</code>，Haiku，手動 <code>/compact</code>）。</li>
     <li>自動壓縮：視窗設 100000 時在 67,679 token 自己壓縮，裁檔、接續兩次、記得事實、快取命中（<code>auto-compaction.ts</code>，Haiku）。三個模型的視窗和門檻用 <code>getContextUsage()</code> 量過。</li>
-    <li>自己壓縮的做法（<code>self-compaction.ts</code>，Haiku，SDK 0.3.332）：改寫成「一筆摘要 + 最新幾輪」後接續、再壓縮、快取命中；用 <code>promptId</code> 分輪；關掉 SDK 自動壓縮；Haiku 寫摘要。程式還沒照這樣改。</li>
+    <li>自己壓縮的做法（<code>self-compaction.ts</code>，Haiku，SDK 0.3.332）：改寫成「一筆摘要 + 最新幾輪」後接續、再壓縮、快取命中；用 <code>promptId</code> 分輪；關掉 SDK 自動壓縮；Haiku 寫摘要。</li>
+    <li>編好的伺服器：<code>scripts/build-app.sh</code> 編出的 <code>invic-server</code> 直接啟動（沒經過 App，沒改程式、沒調低門檻），用 HTTP 送 16 個 Haiku 請求，跑兩次（第二次用最後 build 的版本）：第 15 輪後在它裡面壓縮（15 → 5 輪，5.0／6.8 秒），第 16 個請求等它、收到 <code>memory_status</code>，接續後記得摘要裡的偏好和留下那輪的暗號；第二次摘要沒寫的號碼回答 UNKNOWN。<code>prompts/summarizer.txt</code> 編進去也讀得到。</li>
+    <li>做好的 Memory 模組（<code>memory-module.ts</code>，Haiku，走真的 <code>generate</code>，同一個工作資料夾）：兩次壓縮、一次故意的失敗（檔案一個 byte 都沒變）、新請求等壓縮並收到 <code>memory_status</code>、被丟掉的事 AI 不知道、摘要和留下的幾輪裡的事知道；以前有 SDK 壓縮點的記憶檔能打開、接續、壓縮（<a href="#row-compaction-test">第 4 節</a>）。</li>
     <li>草稿：做法照 <code>draft-apply.mjs</code> 的實驗定的（headless Chromium 裡的真網頁，沒有模型；實驗印出的結果沒有記在文件裡）。</li>
   </ul>
 
@@ -1389,12 +1405,11 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
   <ul class="assume">
     <li>真的模型上，取消後 Agent 和畫布工具真的停下。</li>
     <li>訂閱額度用完實際回什麼；真的沒登入時回什麼。</li>
-    <li>自己壓縮（<a href="#sec-compaction">第 4 節</a>）：程式還沒做。實驗（<code>self-compaction.ts</code>，Haiku）以外沒驗證的：Sonnet、Opus；改寫走真的 <code>memory.ts</code>；畫布很大的長筆記；關掉 SDK 壓縮後接近 100 萬時會怎樣。</li>
-    <li>舊做法（程式改之前的 SDK 自動壓縮）：在真的設定（300000，門檻 267,000）下壓縮；Sonnet、Opus 上的自動壓縮；有畫布工具和截圖的請求中壓縮；已裁過的檔再自動壓縮一次；很長的真實對話壓縮後 AI 還記得多少；SDK 的背景預先摘要（<code>precomputeCompactionEnabled</code>）有沒有影響。</li>
+    <li>自己壓縮（<a href="#sec-compaction">第 4 節</a>）：Sonnet、Opus；畫布很大的長筆記、有截圖和畫布工具的真實輪；真的超過 25 萬（留 5／4／3 輪只有假的測試）；關掉 SDK 壓縮後接近 100 萬時會怎樣；在真的 App 裡看到「Organizing memory…」（只在 headless Chrome 的網頁測試裡看過）。</li>
     <li>請求被安全分類器擋掉後（被擋的那一輪會寫進 <code>memory.jsonl</code>），這份筆記還能不能繼續用。</li>
     <li>真的麥克風、權限視窗、真的 STT 服務、真的鑰匙圈。</li>
     <li>第 6、7、8 部分之後 App 沒有重新 build，整條路（網頁 → 外殼 → 伺服器 → 草稿 → 畫布）沒在真的 App 裡跑過；真的在畫布上選取後再叫 AI 也還沒。</li>
-    <li>包進 App 的那一份編好的伺服器真的叫模型；App 被 <code>kill -9</code> 時伺服器跟著結束。</li>
+    <li>由 App 啟動的那一份編好的伺服器真的叫模型（直接啟動編好的 <code>invic-server</code> 時叫過，見上面）；App 被 <code>kill -9</code> 時伺服器跟著結束。</li>
     <li>很大的圖（接近 5 MB 上限）。</li>
     <li>每次工具呼叫的逾時：沒有做（App 卡住就一直等，直到取消）。</li>
     <li>畫布工具在 Linux 上跑。</li>

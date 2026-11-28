@@ -36,9 +36,13 @@ ai-note-app/
 │   │   │   ├── request-body.ts    檢查請求的內容
 │   │   │   ├── prompt.ts          組提示詞（規則 + 使用者的話 + 截圖）
 │   │   │   ├── agent.ts           啟動 Agent、接上畫布工具、檢查工具清單
-│   │   │   ├── memory.ts          把對話紀錄存進筆記資料夾的轉接器
 │   │   │   ├── respond.ts         寫 log、回應
 │   │   │   └── types.ts           共用的型別
+│   │   ├── memory/                模組：每份筆記的記憶（筆記資料夾裡的 memory.jsonl）
+│   │   │   ├── index.ts           主檔：打開記憶；一輪做完，需要就壓縮
+│   │   │   ├── store.ts           讀寫 memory.jsonl（SDK 的儲存轉接器）
+│   │   │   ├── rounds.ts          切成一輪一輪、看上下文多大、決定留幾輪
+│   │   │   └── summarizer.ts      叫 Haiku 寫新摘要
 │   │   ├── canvas/                模組：六個畫布工具，連著 App 的 socket
 │   │   │   ├── index.ts           主檔
 │   │   │   ├── tools.ts
@@ -47,6 +51,7 @@ ai-note-app/
 │   │   │   ├── index.ts           主檔
 │   │   │   ├── stt.ts             叫 STT API
 │   │   │   └── respond.ts         寫 log、回應
+│   │   ├── claude-code.ts         Agent 和 Summarizer 共用的 Claude Code 啟動設定
 │   │   └── log.ts                 Response log
 │   │                              （每個檔旁邊有 *.test.ts）
 │   ├── prompts/                   給模型的提示詞文字檔

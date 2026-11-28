@@ -10,7 +10,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Socket, UnixSocketListener } from "bun";
 import { callApp } from "./app-socket.ts";
-import { CANVAS_TOOL_NAMES, createCanvasMcpServer } from "./index.ts";
+import { CANVAS_TOOL_NAMES, createCanvasMcpServer, showOrganizingMemory } from "./index.ts";
 
 const FAKE_APP = new URL("../../../web/test/fake-app.mjs", import.meta.url).pathname;
 const WEB_DIST_PAGE = new URL("../../../web/dist/index.html", import.meta.url).pathname;
@@ -38,10 +38,11 @@ const HALF_A_CHARACTER = new Uint8Array([0xe4, 0xb8]);
 /**
  * Stands in for the app: answers every call with its method name, except "hang" (no answer),
  * "garbage" (a line that is not JSON, then the answer) and "cut" (half a character, then it
- * closes the connection).
+ * closes the connection). `leaveUnanswered` names a method whose first call gets no answer.
  */
-function startStubApp() {
+function startStubApp(leaveUnanswered?: string) {
   const received: string[] = [];
+  const receivedParams: unknown[] = [];
   const stats = { opens: 0 };
   const listener: UnixSocketListener<undefined> = Bun.listen({
     unix: `${home}/bridge.sock`,
@@ -52,9 +53,12 @@ function startStubApp() {
       data(socket: Socket, chunk: Buffer) {
         // ponytail: assumes whole lines per chunk, true for the few small requests sent here
         for (const line of chunk.toString().split("\n").filter(Boolean)) {
-          const { id, method } = JSON.parse(line) as { id: number; method: string };
+          const { id, method, params } = JSON.parse(line) as { id: number; method: string; params: unknown };
           received.push(method);
-          if (method === "hang") {
+          receivedParams.push(params);
+          const isFirst = received.indexOf(method) === received.length - 1;
+          const isFirstOfIgnored = method === leaveUnanswered && isFirst;
+          if (method === "hang" || isFirstOfIgnored) {
             continue;
           }
 
@@ -80,7 +84,7 @@ function startStubApp() {
     await Bun.sleep(50);
   }
 
-  return { received, stats, stop };
+  return { received, receivedParams, stats, stop };
 }
 
 async function connectClient(): Promise<Client> {
@@ -217,6 +221,41 @@ describe("socket layer, against a stub app", () => {
     const error = await failed;
 
     expect(String(error)).toContain("the Invic app closed the connection");
+  });
+
+  test("tells_the_page_about_the_memory_in_order_and_only_prints_when_the_app_is_gone", async () => {
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    showOrganizingMemory(true);
+    await waitFor(() => stderr.mock.calls.length === 1);
+    const app = startStubApp();
+
+    showOrganizingMemory(true);
+    showOrganizingMemory(false);
+    await waitFor(() => app.received.length === 2);
+    const printed = String(stderr.mock.calls[0]?.[0]);
+    stderr.mockRestore();
+    await app.stop();
+
+    expect(printed).toContain("The Invic app is not running");
+    expect(app.received).toEqual(["memory_status", "memory_status"]);
+    expect(app.receivedParams).toEqual([{ organizing: true }, { organizing: false }]);
+  });
+
+  test("a_status_message_the_app_never_answers_does_not_hold_up_later_ones", async () => {
+    const app = startStubApp("memory_status");
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+
+    showOrganizingMemory(true);
+    showOrganizingMemory(false);
+    showOrganizingMemory(true);
+    await waitFor(() => app.received.length === 3);
+    const printed = stderr.mock.calls.map((call) => String(call[0]));
+    stderr.mockRestore();
+    await app.stop();
+
+    expect(app.receivedParams).toEqual([{ organizing: true }, { organizing: false }, { organizing: true }]);
+    expect(printed).toHaveLength(1);
+    expect(printed[0]).toContain("organizing=true");
   });
 
   test("a_tool_cancelled_before_it_runs_never_reaches_the_app", async () => {

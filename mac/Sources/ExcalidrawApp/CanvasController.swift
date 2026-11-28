@@ -101,6 +101,17 @@
 //     at api.openai.com answered HTTP 401: …", or a sentence about Invic's AI server not
 //     answering. Success has no design yet.
 //
+//   memory_status  { organizing: boolean }
+//     Not from the shell itself: the AI server sends it over the canvas socket (AppBridge
+//     forwards it, only while a note is open). organizing true: the running AI request is only
+//     waiting for the note's memory to be organized (the compaction after the last request), so
+//     the working pill reads "Organizing memory…" instead of its working label; false: the wait is
+//     over (the agent starts, or the request was cancelled), back to the working label. Sent only
+//     when a request really waits for the Summarizer, true then false, in that order; the server
+//     sends each one after the app answered the one before, or after 1 s without an answer, so
+//     false can arrive a moment after the agent started. Ignore it when no AI request is running,
+//     and start every request with the working label. Cancel works as always.
+//
 //   Voice input (the AI input's microphone; Canvas 5 and 6, proposals V1–V4). Dictation: the
 //   shell records the whole utterance, uploads it once, and the text goes into the AI input for
 //   the user to read; only Send sends it. For one "voiceStart" that is not ignored the page gets

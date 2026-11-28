@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import type { SessionKey, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import { openMemory } from "./memory.ts";
+import { openStore, readMemoryFile, rewriteMemoryFile } from "./store.ts";
 
 const SESSION = "2962d32b-1e70-4c87-aa63-9ce9196e65cf";
 const KEY: SessionKey = {
@@ -22,7 +22,7 @@ afterAll(async () => {
 test("starts_blank_when_the_memory_file_is_missing", async () => {
   const folder = await newNoteFolder();
 
-  const memory = await openMemory(folder);
+  const memory = await openStore(folder);
 
   expect(memory.resume).toBeUndefined();
   expect(await memory.sessionStore.load(KEY)).toBeNull();
@@ -31,7 +31,7 @@ test("starts_blank_when_the_memory_file_is_missing", async () => {
 
 test("loads_back_what_was_appended_and_resumes_that_session", async () => {
   const folder = await newNoteFolder();
-  const first = await openMemory(folder);
+  const first = await openStore(folder);
   const entries = [
     message("u1", "user"),
     { type: "last-prompt", sessionId: SESSION },
@@ -40,16 +40,17 @@ test("loads_back_what_was_appended_and_resumes_that_session", async () => {
 
   await first.sessionStore.append(KEY, entries.slice(0, 2));
   await first.sessionStore.append(KEY, entries.slice(2));
-  const reopened = await openMemory(folder);
+  const reopened = await openStore(folder);
 
   expect(reopened.resume).toBe(SESSION);
   expect(await reopened.sessionStore.load(KEY)).toEqual(entries);
   expect(await reopened.sessionStore.load({ ...KEY, sessionId: "another-session" })).toBeNull();
+  expect(first.hasFailedWrite()).toBe(false);
 });
 
 test("ignores_a_batch_the_sdk_sends_again", async () => {
   const folder = await newNoteFolder();
-  const memory = await openMemory(folder);
+  const memory = await openStore(folder);
 
   await memory.sessionStore.append(KEY, [message("u1", "user")]);
   await memory.sessionStore.append(KEY, [message("u1", "user"), message("a1", "assistant")]);
@@ -60,130 +61,13 @@ test("ignores_a_batch_the_sdk_sends_again", async () => {
 
 test("refuses_entries_of_another_session", async () => {
   const folder = await newNoteFolder();
-  const memory = await openMemory(folder);
+  const memory = await openStore(folder);
   await memory.sessionStore.append(KEY, [message("u1", "user")]);
 
   const otherKey = { ...KEY, sessionId: "another-session" };
   const append = memory.sessionStore.append(otherKey, [message("u2", "user")]);
 
   await expect(append).rejects.toThrow("belongs to session");
-});
-
-test("drops_everything_before_the_last_summary_except_kept_messages", async () => {
-  const folder = await newNoteFolder();
-  const old = message("u1", "user");
-  const kept = message("a1", "assistant");
-  const boundary = compactBoundary("b1", ["a1"]);
-  const summary = compactSummary("s1", "b1");
-  const later = message("u2", "user");
-  const header = { type: "session-owner", sessionId: SESSION };
-  await writeMemory(folder, [header, old, kept, boundary, summary, later]);
-
-  const memory = await openMemory(folder);
-
-  const expected = [kept, boundary, summary, later];
-  expect(memory.resume).toBe(SESSION);
-  expect(await memory.sessionStore.load(KEY)).toEqual(expected);
-  expect(await readMemory(folder)).toEqual(expected);
-});
-
-// Shaped like what Claude Code 2.1.332 wrote when it compacted by itself
-// (docs/experiments/auto-compaction.ts): the kept messages are the last reply and the new request,
-// and a bookkeeping line and two attachments sit between the boundary and the summary
-test("drops_everything_before_an_automatic_summary_that_follows_attachments", async () => {
-  const folder = await newNoteFolder();
-  const old = message("u1", "user");
-  const kept = [message("a1", "assistant"), message("u2", "user"), attachment("t2")];
-  const compaction = autoCompaction("1", ["a1", "u2", "t2"]);
-  const reply = message("a2", "assistant");
-  await writeMemory(folder, [old, ...kept, ...compaction, reply]);
-
-  await openMemory(folder);
-
-  expect(await readMemory(folder)).toEqual([...kept, ...compaction, reply]);
-});
-
-test("trims_an_already_trimmed_file_to_its_second_compaction", async () => {
-  const folder = await newNoteFolder();
-  const first = [message("a1", "assistant"), ...autoCompaction("1", ["a1"])];
-  const kept = [message("a2", "assistant"), message("u3", "user"), attachment("t3")];
-  const second = autoCompaction("2", ["a2", "u3", "t3"]);
-  const reply = message("a3", "assistant");
-  await writeMemory(folder, [...first, ...kept, ...second, reply]);
-
-  await openMemory(folder);
-
-  expect(await readMemory(folder)).toEqual([...kept, ...second, reply]);
-});
-
-test("keeps_the_file_when_an_automatic_boundary_has_no_summary_yet", async () => {
-  const folder = await newNoteFolder();
-  const withoutSummary = autoCompaction("1", ["a1"]).slice(0, -1);
-  const entries = [message("u1", "user"), message("a1", "assistant"), ...withoutSummary];
-
-  await expectFileUnchangedByOpen(folder, entries);
-});
-
-test("keeps_the_file_when_a_second_compaction_has_no_summary_yet", async () => {
-  const folder = await newNoteFolder();
-  const first = [message("a1", "assistant"), ...autoCompaction("1", ["a1"])];
-  const kept = [message("a2", "assistant"), message("u3", "user")];
-  const secondWithoutSummary = autoCompaction("2", ["a2", "u3"]).slice(0, -1);
-  const entries = [...first, ...kept, ...secondWithoutSummary];
-
-  await expectFileUnchangedByOpen(folder, entries);
-});
-
-test("keeps_the_file_when_the_summary_is_not_the_one_the_boundary_names", async () => {
-  const folder = await newNoteFolder();
-  const withoutSummary = autoCompaction("1", ["a1"]).slice(0, -1);
-  const straySummary = compactSummary("x1", "d1");
-  const before = [message("u1", "user"), message("a1", "assistant")];
-  const entries = [...before, ...withoutSummary, straySummary];
-
-  await expectFileUnchangedByOpen(folder, entries);
-});
-
-test("keeps_the_file_when_the_named_summary_comes_before_the_boundary", async () => {
-  const folder = await newNoteFolder();
-  const [boundary, ...between] = autoCompaction("1", ["a1"]).slice(0, -1);
-  const summary = compactSummary("s1", "d1");
-  const before = [message("u1", "user"), message("a1", "assistant")];
-  const entries = [...before, summary, boundary!, ...between];
-
-  await expectFileUnchangedByOpen(folder, entries);
-});
-
-test("keeps_the_file_when_a_kept_message_is_missing_from_it", async () => {
-  const folder = await newNoteFolder();
-  const compaction = autoCompaction("1", ["a1", "u2"]);
-  const entries = [message("u1", "user"), message("a1", "assistant"), ...compaction];
-
-  await expectFileUnchangedByOpen(folder, entries);
-});
-
-test("keeps_the_file_when_the_summary_has_not_arrived", async () => {
-  const folder = await newNoteFolder();
-  const entries = [message("u1", "user"), compactBoundary("b1", [])];
-  await writeMemory(folder, entries);
-
-  await openMemory(folder);
-
-  expect(await readMemory(folder)).toEqual(entries);
-});
-
-test("keeps_the_file_when_kept_messages_are_only_named_by_a_chain", async () => {
-  const folder = await newNoteFolder();
-  const boundary = {
-    ...compactBoundary("b1", []),
-    compactMetadata: { preservedSegment: { headUuid: "a1", anchorUuid: "s1", tailUuid: "a1" } },
-  };
-  const entries = [message("a1", "assistant"), boundary, compactSummary("s1", "b1")];
-  await writeMemory(folder, entries);
-
-  await openMemory(folder);
-
-  expect(await readMemory(folder)).toEqual(entries);
 });
 
 test("starts_blank_when_a_request_stopped_before_the_conversation_began", async () => {
@@ -194,7 +78,7 @@ test("starts_blank_when_a_request_stopped_before_the_conversation_began", async 
   ];
   await writeMemory(folder, bookkeeping);
 
-  const memory = await openMemory(folder);
+  const memory = await openStore(folder);
   await memory.sessionStore.append({ ...KEY, sessionId: "new-session" }, [message("u1", "user")]);
 
   expect(memory.resume).toBeUndefined();
@@ -206,7 +90,7 @@ test("drops_a_last_line_cut_off_by_a_crash_and_appends_after_it", async () => {
   const first = message("u1", "user");
   await Bun.write(`${folder}/memory.jsonl`, `${JSON.stringify(first)}\n{"type":"user","uuid":"a1","mess`);
 
-  const memory = await openMemory(folder);
+  const memory = await openStore(folder);
   await memory.sessionStore.append(KEY, [message("a1", "assistant")]);
 
   expect(memory.resume).toBe(SESSION);
@@ -223,17 +107,17 @@ test("round_trips_a_multi_megabyte_image_line", async () => {
       content: [{ type: "image", source: { type: "base64", media_type: "image/png", data } }],
     },
   };
-  const memory = await openMemory(folder);
+  const memory = await openStore(folder);
 
   await memory.sessionStore.append(KEY, [screenshot]);
-  const loaded = await (await openMemory(folder)).sessionStore.load(KEY);
+  const loaded = await (await openStore(folder)).sessionStore.load(KEY);
 
   expect(loaded).toEqual([screenshot]);
 });
 
 test("cuts_a_failed_append_back_so_the_retry_leaves_no_broken_line", async () => {
   const folder = await newNoteFolder();
-  const memory = await openMemory(folder);
+  const memory = await openStore(folder);
   await memory.sessionStore.append(KEY, [message("u1", "user")]);
   const realAppend = fs.appendFile;
   const failingAppend = spyOn(fs, "appendFile").mockImplementationOnce(async (path, data) => {
@@ -247,8 +131,93 @@ test("cuts_a_failed_append_back_so_the_retry_leaves_no_broken_line", async () =>
   failingAppend.mockRestore();
   await memory.sessionStore.append(KEY, [message("a1", "assistant")]);
 
-  const reopened = await openMemory(folder);
+  const reopened = await openStore(folder);
   expect((await reopened.sessionStore.load(KEY))?.map((entry) => entry.uuid)).toEqual(["u1", "a1"]);
+  expect(memory.hasFailedWrite()).toBe(true);
+});
+
+// Files written before our own compaction: the SDK compacted them itself and reads them from the
+// last boundary on, so they are opened as they are
+test("opens_and_resumes_an_old_file_with_sdk_compactions_without_changing_it", async () => {
+  const folder = await newNoteFolder();
+  const first = [message("u1", "user"), message("a1", "assistant"), ...autoCompaction("1", ["a1"])];
+  const second = [message("u2", "user"), ...autoCompaction("2", ["u2"]), message("a2", "assistant")];
+
+  await expectFileUnchangedByOpen(folder, [...first, ...second]);
+
+  const memory = await openStore(folder);
+  expect(memory.resume).toBe(SESSION);
+  expect(await memory.sessionStore.load(KEY)).toEqual([...first, ...second]);
+});
+
+test("rewrites_to_one_summary_entry_and_the_kept_rounds_as_the_sdk_wrote_them", async () => {
+  const folder = await newNoteFolder();
+  const dropped = [message("u1", "user"), message("a1", "assistant")];
+  const kept = [
+    { ...message("u2", "user"), parentUuid: "a1" },
+    { type: "last-prompt", sessionId: SESSION },
+    { ...message("a2", "assistant"), parentUuid: "u2" },
+  ];
+  await writeMemory(folder, [{ type: "session-owner", sessionId: SESSION }, ...dropped, ...kept]);
+  const before = await readMemoryFile(folder);
+
+  const mark = { invicLastKeptUuid: "a2" };
+  await rewriteMemoryFile(folder, { before, summary: "Topic: cats", keptRounds: [kept], mark });
+
+  const [summary, ...rest] = await readMemory(folder);
+  expect(summary).toEqual({
+    type: "user",
+    uuid: expect.any(String),
+    parentUuid: null,
+    sessionId: SESSION,
+    message: { role: "user", content: [{ type: "text", text: expect.stringContaining("\n\nTopic: cats") }] },
+    invicLastKeptUuid: "a2",
+  });
+  expect(rest).toEqual([{ ...kept[0]!, parentUuid: summary!.uuid }, kept[2]!]);
+  expect((await openStore(folder)).resume).toBe(SESSION);
+});
+
+test("refuses_to_rewrite_a_file_that_changed_since_it_was_read", async () => {
+  const folder = await newNoteFolder();
+  await writeMemory(folder, [message("u1", "user")]);
+  const before = await readMemoryFile(folder);
+  await writeMemory(folder, [message("u1", "user"), message("a1", "assistant")]);
+  const changed = await Bun.file(`${folder}/memory.jsonl`).text();
+
+  const keptRounds = [[message("u1", "user")]];
+
+  const rewrite = rewriteMemoryFile(folder, { before, summary: "x", keptRounds, mark: {} });
+
+  await expect(rewrite).rejects.toThrow("changed while its memory was being organized");
+  expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(changed);
+});
+
+test("a_failed_rewrite_leaves_the_file_and_no_temporary_file", async () => {
+  const folder = await newNoteFolder();
+  await writeMemory(folder, [message("u1", "user"), message("a1", "assistant")]);
+  const before = await readMemoryFile(folder);
+  const failingRename = spyOn(fs, "rename").mockImplementationOnce(async () => {
+    throw new Error("EIO: i/o error");
+  });
+
+  const keptRounds = [[message("a1", "assistant")]];
+  const rewrite = rewriteMemoryFile(folder, { before, summary: "x", keptRounds, mark: {} });
+  await expect(rewrite).rejects.toThrow("EIO");
+  failingRename.mockRestore();
+
+  expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(before.text);
+  expect(await Bun.file(`${folder}/memory.jsonl.tmp`).exists()).toBe(false);
+});
+
+test("opening_removes_a_temporary_file_left_by_a_kill", async () => {
+  const folder = await newNoteFolder();
+  await writeMemory(folder, [message("u1", "user")]);
+  await Bun.write(`${folder}/memory.jsonl.tmp`, "half a rewrite");
+
+  await openStore(folder);
+
+  expect(await Bun.file(`${folder}/memory.jsonl.tmp`).exists()).toBe(false);
+  expect((await readMemory(folder)).map((entry) => entry.uuid)).toEqual(["u1"]);
 });
 
 test("refuses_and_keeps_a_file_in_a_format_it_does_not_know", async () => {
@@ -256,7 +225,7 @@ test("refuses_and_keeps_a_file_in_a_format_it_does_not_know", async () => {
   const unknown = '{"kind":"turn","text":"from a future Claude Code"}\n{"kind":"turn","text":"more"}\n';
   await Bun.write(`${folder}/memory.jsonl`, unknown);
 
-  const opening = openMemory(folder);
+  const opening = openStore(folder);
 
   await expect(opening).rejects.toThrow("format this version of Invic does not know");
   expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(unknown);
@@ -268,7 +237,7 @@ test("refuses_and_keeps_messages_that_come_without_a_uuid", async () => {
   const text = `${JSON.stringify(withoutUuid)}\n`;
   await Bun.write(`${folder}/memory.jsonl`, text);
 
-  await expect(openMemory(folder)).rejects.toThrow("format this version of Invic does not know");
+  await expect(openStore(folder)).rejects.toThrow("format this version of Invic does not know");
   expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(text);
 });
 
@@ -277,25 +246,11 @@ test("refuses_a_line_that_is_not_an_object_with_a_clear_error", async () => {
   const text = `null\n${JSON.stringify(message("u1", "user"))}\n`;
   await Bun.write(`${folder}/memory.jsonl`, text);
 
-  const opening = openMemory(folder);
+  const opening = openStore(folder);
 
   await expect(opening).rejects.toThrow("Line 1 of");
-  await expect(openMemory(folder)).rejects.toThrow("is not a JSON object");
+  await expect(openStore(folder)).rejects.toThrow("is not a JSON object");
   expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(text);
-});
-
-test("keeps_the_file_when_the_boundary_lists_kept_messages_in_an_unknown_shape", async () => {
-  const folder = await newNoteFolder();
-  const boundary = {
-    ...compactBoundary("b1", []),
-    compactMetadata: { preservedMessages: { keptIds: ["a1"] } },
-  };
-  const entries = [message("u1", "user"), message("a1", "assistant"), boundary, compactSummary("s1", "b1")];
-  await writeMemory(folder, entries);
-
-  await openMemory(folder);
-
-  expect(await readMemory(folder)).toEqual(entries);
 });
 
 async function newNoteFolder(): Promise<string> {
@@ -318,22 +273,6 @@ function compactSummary(uuid: string, boundaryUuid: string): SessionStoreEntry {
     ...message(uuid, "user"),
     parentUuid: boundaryUuid,
     isCompactSummary: true,
-  };
-}
-
-// Shaped like the boundary Claude Code 2.1.332 writes after /compact
-function compactBoundary(uuid: string, preservedUuids: string[]): SessionStoreEntry {
-  return {
-    type: "system",
-    subtype: "compact_boundary",
-    uuid,
-    parentUuid: null,
-    sessionId: SESSION,
-    compactMetadata: {
-      trigger: "manual",
-      preservedSegment: { headUuid: preservedUuids[0], anchorUuid: "s1", tailUuid: preservedUuids.at(-1) },
-      preservedMessages: { anchorUuid: "s1", uuids: preservedUuids, allUuids: preservedUuids },
-    },
   };
 }
 
@@ -386,7 +325,7 @@ async function expectFileUnchangedByOpen(
   await writeMemory(folder, entries);
   const before = await Bun.file(`${folder}/memory.jsonl`).text();
 
-  await openMemory(folder);
+  await openStore(folder);
 
   expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(before);
 }

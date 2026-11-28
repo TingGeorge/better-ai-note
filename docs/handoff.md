@@ -11,9 +11,22 @@
 - 兩個 HTML 頁面原本是用不在 repo 裡的腳本產生的：要改就直接改 HTML，圖的原始檔在 `docs/excalidraw/`。2026-11-28 直接在 HTML 裡改了幾個圖上的字，原始檔沒跟著改（頁尾有寫是哪幾個）。
 - Figma（畫面的唯一來源）：<https://www.figma.com/design/5DfsHafSo4iqhnIUUlmVWN/Untitled?node-id=0-1>，file key `5DfsHafSo4iqhnIUUlmVWN`，`App` 頁，22 個畫面：Home 2、Canvas 側邊欄關 10、Canvas 側邊欄開 2、Settings 3、Setup check 5，加元件和設計變數。兩個 Archive 頁是舊版，不要照它們做。另有 agent 畫的「缺少的畫面」頁（見「要使用者決定的事」）。匯出的尺寸、元件、圖示在 `docs/figma/`。
 
-## 進行中的討論：記憶改成自己壓縮（2026-11-28 深夜，先讀這一節）
+## 記憶改成自己壓縮：做好了（2026-11-28 深夜到 29 日，先讀這一節）
 
-使用者決定**壓縮不用 SDK 內建的，由我們自己的 Memory 模組做**。還沒動任何程式；設計圖要先給他看，同意了才改（記憶是後端設計，他細看）。
+使用者決定**壓縮不用 SDK 內建的，由我們自己的 Memory 模組做**。文件先改、他確認、然後才改程式；現在程式做好了，獨立審查過（兩個問題和幾個小地方都修了），沒 push。
+
+**做出來的樣子**
+- `server/src/memory/`：`index.ts`（`openMemory`：先等正在跑的壓縮；`compactAfterRound`：背景跑、不會丟例外、每次寫一行 log）、`store.ts`（從 `generate/memory.ts` 搬來，裁檔邏輯拿掉）、`rounds.ts`、`summarizer.ts`（規則在 `server/prompts/summarizer.txt`）。
+- `server/src/claude-code.ts`：Agent 和 Summarizer 共用的 Claude Code 行程設定（路徑、cwd、去掉 `ACCESS_TOKEN`／`STT_*` 的環境）。
+- `generate/index.ts` 打開記憶、交給 Agent、Agent 結束的同一刻啟動壓縮（在回應送出之前啟動，回應不會被拖慢；這樣新請求不可能在壓縮算「正在跑」之前打開記憶）。`agent.ts` 設 `autoCompactEnabled: false`、`idleCompaction: false`。
+- 改寫時我們的摘要紀錄多一欄 `invicLastKeptUuid`；上下文大小只看這之後的模型呼叫（審查抓到的：不然 25 萬壓完、下一個請求沒叫到模型時會用舊數字再壓）。
+- "Organizing memory…"：請求在等 Summarizer 時，伺服器經畫布 socket 送 `memory_status { organizing }` 給 app，殼原樣轉給頁面，頁面換掉工作中膠囊的字（底下的狀態列本來沒有工作中的顯示）。每則通知 1 秒沒回應就跳過。
+- 實作自己加的（設計沒寫）：Summarizer 60 秒逾時；工具那幾行各截到 2,000 字；摘要缺 `Preferences:`／`Topic:`／`Unfinished work:` 任一個標籤算失敗；摘要最多 400 字；整個伺服器同時只有一個壓縮（別的筆記的請求也會等）。
+- 測試：server 150、web 139、mac 51 都過；`scripts/build-app.sh` 過。實驗程式 `docs/experiments/memory-module.ts`（Haiku，27 輪跑兩次，另在編譯好的 `invic-server` 跑 16 輪三次）。
+- **沒驗證**：Sonnet／Opus；25 萬那條路只有單元測試；真的跑的每輪都是純文字（沒截圖、沒畫布工具）；大畫布；字樣只在測試瀏覽器看過，沒在真的 app 看；由 app 啟動的伺服器。
+- **要使用者決定的**（審查提出，沒改）：最新 3 輪就超過 25 萬時每輪都會壓一次；Summarizer 一直失敗時沒有提醒、記憶一直變大；摘要用 user 身分放進去（畫布文字被濃縮後地位變高）；Haiku 的摘要偶爾不準。
+- 舊的兩個實驗程式（`auto-compaction.ts`、`memory-compaction.ts`）import 的檔搬走了，不能直接跑，留作紀錄。
+
 
 **他的想法**（和我原本提的「只記摘要」不同）：記憶檔存的仍然是模型的上下文（文字、工具呼叫、圖片），只是壓縮這個動作自己做。
 
@@ -47,10 +60,6 @@
 - **真實的一輪多大**（3 到 5 個元素的小筆記）：有截圖約 2 到 3K token，沒截圖 1 到 1.5K，純聊天約 100；底約 4.8K。15 輪約 5 萬，所以平常先撞到 15 輪；25 萬是大筆記的保險（幾百個元素的 `get_scene` 一次可能 6 到 17K，這是推估，沒量過）。
 - **沒驗證的**：Sonnet/Opus；改寫的檔走真的 `memory.ts`；大畫布的長筆記；關掉壓縮後接近 100 萬會怎樣。副作用：每次改寫後的第一個請求會重新加一次 SDK 的開場附件（裡面有帳號 email）。
 - 實驗留下的暫存資料夾沒刪（scratchpad 的 `selfcompact/`、`~/.claude/projects/` 底下兩個 `…selfcompact-base`、`…selfcompact-autooff`）。
-
-**實驗回來之後**：在對話裡畫 Memory 模組設計圖給使用者看 → 同意 → 改程式（`memory.ts` 的裁檔規則和 `autoCompactWindow` 會拿掉）→ 一起更新 `backend-architecture.html`（元件圖、請求流程、第 4 節記憶、Agent 設定）、`architecture.html`、`AI筆記App_技術架構.md`（記憶段落）和這份筆記的「記憶和快取」。
-
-**文件還沒跟上的**：`docs/architecture.html` 和 `docs/AI筆記App_技術架構.md` 還沒寫 30 萬的壓縮設定和 trim 的新條件（`backend-architecture.html` 和這份筆記有）。這兩份會和後端設計頁一起照新規則改，不用另外補。
 
 **其他還沒做完的**（用真的點擊走流程時看到的，沒查）：按 ⌃⌘F 沒有進全螢幕卻打開了 Excalidraw 的搜尋側欄；畫完方塊後直接進入打字狀態；新筆記的存檔視窗只看到跳出來，沒建出筆記；Cancel 沒按到（Haiku 太快）。
 
@@ -148,7 +157,7 @@
 - 真的模型上按 Cancel 後 Agent 和畫布工具真的停下、`claude` 子程序消失。
 - 重新 build 的 App：整條路（選取 → AI → 草稿 → 一次套上 → Undo）、單一視窗、首頁、側邊欄、設定、Setup check；App 被 `kill -9` 時伺服器跟著結束；包進 App 的那一份編好的伺服器真的叫模型。
 - 每個畫面在真的 App 裡和 Figma 對照（做的那一晚螢幕鎖著，沒截到圖）。
-- 在真的設定（門檻 267,000）下壓縮；Sonnet、Opus 上的自動壓縮；很長的真實對話壓縮後 AI 還記得多少。（自動壓縮本身在 Haiku、視窗 100000 時試過了，見下面的實驗。）
+- （舊設計的項目，已不適用：SDK 自動壓縮關掉了）在真的設定（門檻 267,000）下壓縮；Sonnet、Opus 上的自動壓縮；很長的真實對話壓縮後 AI 還記得多少。（自動壓縮本身在 Haiku、視窗 100000 時試過了，見下面的實驗。）
 
 這些在 PR 或這份筆記裡明白列成「沒驗證」，不要寫成已完成。
 
@@ -205,9 +214,9 @@
 ### 記憶和快取
 
 - 一份筆記是一個一般資料夾，裡面一個畫布檔 `<資料夾名>.excalidraw`（標準格式）和一個記憶檔 `memory.jsonl`。打開時缺畫布檔就補一個空白的；缺記憶檔就從空白的記憶開始。
-- 記憶是 Agent SDK 的對話紀錄，透過 `SessionStore` 轉接器（`server/src/generate/memory.ts`）存在筆記的資料夾裡。一個檔就夠：要接續的對話編號從檔案裡讀。
+- 記憶是 Agent SDK 的對話紀錄，透過 `SessionStore` 轉接器（`server/src/memory/store.ts`）存在筆記的資料夾裡。一個檔就夠：要接續的對話編號從檔案裡讀。
 - **記憶檔只放 AI 下次會讀到的內容，不是流水紀錄。** 不設保留期限。每次打開記憶時，把最後一個壓縮點之前、SDK 不會再送給模型的內容拿掉（壓縮點列為「保留」的訊息要留著）。看不懂的格式永遠不清空，請求改成失敗。
-- **大約 30 萬 token 時壓縮**：使用者 2026-11-28 自己決定的，知道實際在 267,000 開始壓縮後確認維持 300000。`agent.ts` 的 `AUTO_COMPACT_WINDOW` = 300000 傳給 `settings.autoCompactWindow`。Haiku、Sonnet、Opus 都回報 100 萬的上下文，不設要到 967,000 才壓縮。Claude Code 固定留 33,000，所以實際在 **267,000** 開始壓縮；真的要在 30 萬壓縮得設約 333,000，由使用者決定要不要改。小於 100000 的值會被忽略。
+- **壓縮自己做**（2026-11-28 取代「SDK 在 30 萬自動壓縮」）：規則和做法見最上面那一節。舊設計量到的數字（視窗 100 萬、固定留 33,000、小於 100000 的值被忽略）留在下面「記憶的實驗」。
 - **圖片照原樣存進記憶檔**（請求附的截圖和 `render_image` 的結果），不換成文字。原因是快取：快取從頭比對，截圖在每次請求的最開頭，換成字之後下一次讀回來會整段對不上，要用原價重算。
 - 快取有效期是 1 小時（使用者說的，沒有另外查證）。
 - **寫提示詞要守的規則**：系統提示只放固定的規則文字；這次請求才有的東西（使用者的話、選了哪些東西、截圖）放在對話訊息裡。不然每次都從最前面整個重算。

@@ -6,16 +6,19 @@ import {
   type SDKMessage,
   type SDKResultMessage,
   type SDKUserMessage,
+  type SessionStore,
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { CANVAS_SERVER_NAME, CANVAS_TOOL_NAMES, createCanvasMcpServer } from "../canvas/index.ts";
-import { type Memory, openMemory } from "./memory.ts";
+import { claudeCodeProcess } from "../claude-code.ts";
 import type { AgentErrorKind, Model } from "./types.ts";
 
 export type AgentInput = {
   rules: string;
   content: SDKUserMessage["message"]["content"];
-  noteFolder: string;
+  // The note's memory (memory/index.ts): the store adapter and the conversation to resume
+  sessionStore: SessionStore;
+  resume: string | undefined;
   model: Model;
   signal: AbortSignal;
 };
@@ -55,34 +58,19 @@ const CANVAS_WAIT_MS = 10_000;
 const CANVAS_POLL_MS = 100;
 const INTERRUPT_WAIT_MS = 1_000;
 
-// The owner's choice (2026-11-28): compact a note's conversation at about 300K tokens instead of
-// near the models' 1M window. It bounds how much memory.jsonl holds between two compactions and
-// how much each request resends. Claude Code keeps a fixed 33K reserve below the window, so the
-// compaction starts at 267K. Values under 100000 are ignored (the window goes back to 1M). Measured
-// with getContextUsage() on haiku, sonnet and opus: docs/experiments/auto-compaction.ts
-const AUTO_COMPACT_WINDOW = 300_000;
-
 /**
  * Runs Claude Code once on this request with only the six canvas tools, continuing the note's
- * conversation from its memory file, and waits until it ends.
+ * conversation from its memory, and waits until it ends.
  * Whatever goes wrong in Claude Code comes back as an outcome from the error table, not thrown.
  * `runQuery` is the SDK's query(); tests pass a fake that plays back messages.
  */
 export async function runAgent(input: AgentInput, runQuery = query): Promise<AgentResult> {
-  const claudeCodePath = Bun.env.CLAUDE_CODE_PATH;
-  if (!claudeCodePath) {
+  const claudeCode = claudeCodeProcess();
+  if (!claudeCode) {
     return failedBeforeStart("claude_code_unavailable", "CLAUDE_CODE_PATH is not set", input.model);
   }
 
-  let memory: Memory;
-  try {
-    memory = await openMemory(input.noteFolder);
-  } catch (error) {
-    const message = `The memory of this note could not be opened: ${errorText(error)}`;
-    return failedBeforeStart("agent_failed", message, input.model);
-  }
-
-  // After the last await before the abort listener is added, so no cancel slips through
+  // Right before the abort listener is added, with no await in between, so no cancel slips through
   if (input.signal.aborted) {
     return failedBeforeStart("cancelled", "The request was cancelled before the start", input.model);
   }
@@ -113,15 +101,17 @@ export async function runAgent(input: AgentInput, runQuery = query): Promise<Age
 
   const abortController = new AbortController();
   const options: Options = {
-    pathToClaudeCodeExecutable: claudeCodePath,
-    // Not import.meta.dir: after `bun build --compile` it is /$bunfs/root and claude fails to start
-    cwd: process.cwd(),
+    // The program, working folder and environment, the same as the Summarizer's
+    ...claudeCode,
     settingSources: [],
-    // settingSources: [] does not stop Claude Code from reading the user's own auto-memory for
-    // the working directory into the prompt (seen 2026-11-28 with cwd inside a repo)
     settings: {
+      // settingSources: [] does not stop Claude Code from reading the user's own auto-memory for
+      // the working directory into the prompt (seen 2026-11-28 with cwd inside a repo)
       autoMemoryEnabled: false,
-      autoCompactWindow: AUTO_COMPACT_WINDOW,
+      // The memory module compacts after a round (memory/index.ts); the SDK's own compaction
+      // could start in the middle of one. Both off: measured in docs/experiments/self-compaction.ts
+      autoCompactEnabled: false,
+      idleCompaction: false,
     },
     systemPrompt: input.rules,
     model: input.model,
@@ -138,11 +128,11 @@ export async function runAgent(input: AgentInput, runQuery = query): Promise<Age
     abortController,
     // The note's earlier conversation: read from its memory.jsonl, and this run is appended to it
     // The store mirrors the local transcript, so it needs the local write (sdk.d.ts: it cannot be
-    // used with persistSession: false); that leaves a copy under ~/.claude/projects too
+    // used with persistSession: false); that leaves a copy under ~/.claude/projects too. On resume
+    // the SDK reads the store, not that copy (checked after a rewrite with the same working folder)
     persistSession: true,
-    sessionStore: memory.sessionStore,
-    resume: memory.resume,
-    env: claudeCodeEnv(),
+    sessionStore: input.sessionStore,
+    resume: input.resume,
   };
   const q = runQuery({ prompt: prompt(), options });
 
@@ -233,19 +223,6 @@ function failedBeforeStart(outcome: AgentErrorKind, message: string, model: Mode
     cacheReadInputTokens: null,
     model,
   };
-}
-
-// Claude Code gets the server's environment (PATH, HOME, …) without the server's secrets
-function claudeCodeEnv(): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = {};
-  for (const [name, value] of Object.entries(Bun.env)) {
-    const isServerSecret = name === "ACCESS_TOKEN" || name.startsWith("STT_");
-    if (!isServerSecret) {
-      env[name] = value;
-    }
-  }
-
-  return env;
 }
 
 // interrupt() is the fast stop (about 40 ms): tool calls not yet run are rejected. abort() then

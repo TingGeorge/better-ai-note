@@ -1,5 +1,7 @@
 // The generate module: one AI request, from the JSON body to the answer.
 // Design: docs/backend-architecture.html, section 3.
+import { showOrganizingMemory } from "../canvas/index.ts";
+import { compactAfterRound, type Memory, openMemory } from "../memory/index.ts";
 import { type AgentResult, runAgent } from "./agent.ts";
 import { buildPrompt } from "./prompt.ts";
 import { parseGenerateBody } from "./request-body.ts";
@@ -12,9 +14,10 @@ const ENDPOINT = "/generate";
 let isRunning = false;
 
 /**
- * POST /generate: checks the body, runs the agent on the note (a client that disconnects
- * cancels it), writes one log line for every request and answers `{ status: "done", message }`
- * or `{ error, message }`. `run` is runAgent; tests pass a fake.
+ * POST /generate: checks the body, opens the note's memory, runs the agent on the note (a client
+ * that disconnects cancels it), writes one log line for every request and answers
+ * `{ status: "done", message }` or `{ error, message }`. Then the memory module compacts the
+ * memory in the background when it is due. `run` is runAgent; tests pass a fake.
  */
 export async function generate(request: Request, run = runAgent): Promise<Response> {
   const startedAt = Date.now();
@@ -59,22 +62,42 @@ export async function generate(request: Request, run = runAgent): Promise<Respon
   }
 
   isRunning = true;
+  let memory: Memory | undefined;
   let result: AgentResult;
   try {
+    // Waits while the memory is still being compacted after the last request: the page then
+    // reads "Organizing memory…" instead of its working label
+    memory = await openMemory(body.noteFolder, {
+      signal: request.signal,
+      onCompactionWait: showOrganizingMemory,
+    });
     const { rules, content } = buildPrompt(body);
     result = await run({
       rules,
       content,
-      noteFolder: body.noteFolder,
+      sessionStore: memory.sessionStore,
+      resume: memory.resume,
       model: body.model,
       signal: request.signal,
     });
   } catch (error) {
-    // runAgent reports failures as outcomes, so this is a bug (e.g. query() throwing at once);
-    // the shell still gets the usual JSON and the log still gets its line
+    const reason = error instanceof Error ? error.message : String(error);
+
+    // runAgent reports failures as outcomes, so a throw from it is a bug (e.g. query() throwing at
+    // once); the shell still gets the usual JSON and the log still gets its line
+    let outcome: AgentResult["outcome"] = "agent_failed";
+    let message = `The agent crashed: ${reason}`;
+    const isCancelledWhileOpening = memory === undefined && request.signal.aborted;
+    if (isCancelledWhileOpening) {
+      outcome = "cancelled";
+      message = reason;
+    } else if (memory === undefined) {
+      message = `The memory of this note could not be opened: ${reason}`;
+    }
+
     result = {
-      outcome: "agent_failed",
-      message: `The agent crashed: ${error instanceof Error ? error.message : String(error)}`,
+      outcome,
+      message,
       toolsUsed: [],
       turns: null,
       cacheReadInputTokens: null,
@@ -83,6 +106,12 @@ export async function generate(request: Request, run = runAgent): Promise<Respon
   } finally {
     // Only now: runAgent returns after Claude Code has ended and the memory is written
     isRunning = false;
+  }
+
+  // In the same tick as isRunning = false, so a new request cannot open the memory before the
+  // compaction counts as running. It runs in the background while the answer goes out.
+  if (memory !== undefined) {
+    void compactAfterRound(memory);
   }
 
   return logAndAnswer({

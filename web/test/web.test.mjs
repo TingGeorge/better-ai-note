@@ -1081,6 +1081,26 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-placeholder"), false);
   });
 
+  await t.test("memory_status: the pill reads Organizing memory… only while the request waits for it", async () => {
+    ok(await h.call("memory_status", { organizing: true }));
+    await ask("Wait for the memory");
+    assert.equal(await text(".ai-pill-label"), "AI is working…", "ignored before the request, normal label first");
+    ok(await h.call("memory_status", { organizing: true }));
+    await waitFor(async () => (await text(".ai-pill-label")) === "Organizing memory…", 3000, "organizing label");
+    ok(await h.call("memory_status", { organizing: false }));
+    await waitFor(async () => (await text(".ai-pill-label")) === "AI is working…", 3000, "working label again");
+    ok(await h.call("memory_status", { organizing: true }));
+    await waitFor(async () => (await text(".ai-pill-label")) === "Organizing memory…", 3000, "organizing again");
+    const cancels = () => h.messages.filter((m) => m.type === "aiCancel").length;
+    const cancelsBefore = cancels();
+    await p.click(".ai-pill-cancel");
+    await waitFor(() => cancels() === cancelsBefore + 1, 3000, "Cancel still works while organizing");
+    await answer({ error: "cancelled" });
+    await ask("The next request");
+    assert.equal(await text(".ai-pill-label"), "AI is working…", "a new request starts with the working label");
+    await answer({ error: "cancelled" });
+  });
+
   await t.test("failed, Try Again sends the same request; done shows the reply, clears the selection, Undo undoes",
     async () => {
     await select();

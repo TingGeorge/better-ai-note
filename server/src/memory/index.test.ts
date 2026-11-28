@@ -1,0 +1,312 @@
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { appendFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
+import { compactAfterRound, openMemory } from "./index.ts";
+
+const SESSION = "2962d32b-1e70-4c87-aa63-9ce9196e65cf";
+const SUMMARY = "Preferences: none\nTopic: cats\nUnfinished work: none\nEarlier requests: drew cats";
+
+const logDir = await mkdtemp(join(tmpdir(), "memory-logs-"));
+const createdFolders = [logDir];
+const originalLogDir = Bun.env.LOG_DIR;
+
+beforeEach(async () => {
+  Bun.env.LOG_DIR = logDir;
+  for (const name of await readdir(logDir)) {
+    await rm(join(logDir, name));
+  }
+});
+
+afterAll(async () => {
+  // Assigning undefined would store the string "undefined"
+  if (originalLogDir === undefined) {
+    delete Bun.env.LOG_DIR;
+  } else {
+    Bun.env.LOG_DIR = originalLogDir;
+  }
+
+  for (const folder of createdFolders) {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("compacts_fifteen_rounds_into_a_summary_and_the_newest_five_and_logs_it", async () => {
+  const folder = await noteWith([{ type: "session-owner", sessionId: SESSION }, ...rounds(1, 15)]);
+  const summarizer = fakeSummarizer();
+
+  await compactAfterRound(await open(folder), summarizer.summarize);
+
+  expect(summarizer.calls).toHaveLength(1);
+  expect(summarizer.calls[0]!.head).toEqual([{ type: "session-owner", sessionId: SESSION }]);
+  expect(summarizer.calls[0]!.dropped).toEqual(Array.from({ length: 10 }, (_, i) => round(i + 1)));
+  const [summary, ...kept] = await readMemory(folder);
+  expect(summary!.parentUuid).toBeNull();
+  expect(JSON.stringify(summary!.message)).toContain("Topic: cats");
+  const keptAsWritten = rounds(11, 15).filter((line) => line.uuid !== undefined);
+  expect(kept).toEqual([{ ...keptAsWritten[0]!, parentUuid: summary!.uuid }, ...keptAsWritten.slice(1)]);
+  expect(await readLog()).toEqual([
+    expect.objectContaining({
+      endpoint: "memory",
+      outcome: "compacted",
+      roundsBefore: 15,
+      roundsAfter: 5,
+      contextTokens: 15_000,
+      message: "",
+    }),
+  ]);
+});
+
+test("does_not_call_the_summarizer_when_there_is_nothing_to_drop", async () => {
+  const fewRounds = await noteWith(rounds(1, 14));
+  const fewButHuge = await noteWith([...rounds(1, 2), ...round(3, 300_000)]);
+  const summarizer = fakeSummarizer();
+  const before = await Bun.file(`${fewButHuge}/memory.jsonl`).text();
+
+  await compactAfterRound(await open(fewRounds), summarizer.summarize);
+  await compactAfterRound(await open(fewButHuge), summarizer.summarize);
+
+  expect(summarizer.calls).toHaveLength(0);
+  expect(await Bun.file(`${fewButHuge}/memory.jsonl`).text()).toBe(before);
+  expect(await readLog()).toEqual([]);
+});
+
+test("leaves_the_file_byte_identical_and_logs_when_the_summarizer_fails", async () => {
+  const folder = await noteWith(rounds(1, 15));
+  const before = await Bun.file(`${folder}/memory.jsonl`).text();
+
+  await compactAfterRound(await open(folder), async () => {
+    throw new Error("Haiku is down");
+  });
+
+  expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(before);
+  expect(await readLog()).toEqual([
+    expect.objectContaining({ outcome: "compaction_failed", roundsBefore: 15, message: "Haiku is down" }),
+  ]);
+});
+
+test("does_not_compact_after_a_round_the_sdk_could_not_write", async () => {
+  const folder = await noteWith(rounds(1, 15));
+  const memory = await open(folder);
+  const summarizer = fakeSummarizer();
+
+  await compactAfterRound({ ...memory, hasFailedWrite: () => true }, summarizer.summarize);
+
+  expect(summarizer.calls).toHaveLength(0);
+});
+
+test("a_request_waits_for_a_running_compaction_and_says_so", async () => {
+  const folder = await noteWith(rounds(1, 15));
+  const summarizer = fakeSummarizer();
+  summarizer.hold();
+  const compacting = compactAfterRound(await open(folder), summarizer.summarize);
+  const waits: boolean[] = [];
+  let opened = false;
+
+  const opening = openMemory(folder, {
+    signal: new AbortController().signal,
+    onCompactionWait: (isWaiting) => waits.push(isWaiting),
+  });
+  opening.then(() => {
+    opened = true;
+  });
+  await Bun.sleep(50);
+  expect([waits, opened]).toEqual([[true], false]);
+  summarizer.release();
+  const memory = await opening;
+  await compacting;
+
+  expect(waits).toEqual([true, false]);
+  expect(memory.resume).toBe(SESSION);
+  expect(await memory.sessionStore.load({ projectKey: "p", sessionId: SESSION })).toHaveLength(1 + 5 * 2);
+});
+
+test("a_cancel_ends_the_wait_for_a_compaction", async () => {
+  const folder = await noteWith(rounds(1, 15));
+  const summarizer = fakeSummarizer();
+  summarizer.hold();
+  const compacting = compactAfterRound(await open(folder), summarizer.summarize);
+  const cancel = new AbortController();
+  const waits: boolean[] = [];
+
+  const opening = openMemory(folder, {
+    signal: cancel.signal,
+    onCompactionWait: (isWaiting) => waits.push(isWaiting),
+  });
+  while (waits.length === 0) {
+    await Bun.sleep(5);
+  }
+  cancel.abort();
+  const failure = await opening.catch((error: Error) => error);
+  summarizer.release();
+  await compacting;
+
+  expect(String(failure)).toContain("cancelled while the note's memory was being organized");
+  expect(waits).toEqual([true, false]);
+});
+
+test("opens_without_waiting_when_no_compaction_runs", async () => {
+  const folder = await noteWith(rounds(1, 2));
+  const waits: boolean[] = [];
+
+  const memory = await openMemory(folder, {
+    signal: new AbortController().signal,
+    onCompactionWait: (isWaiting) => waits.push(isWaiting),
+  });
+
+  expect(waits).toEqual([]);
+  expect(memory.resume).toBe(SESSION);
+});
+
+test("a_request_during_the_short_check_waits_without_being_told", async () => {
+  const folder = await noteWith(rounds(1, 2));
+  const summarizer = fakeSummarizer();
+  const waits: boolean[] = [];
+
+  const compacting = compactAfterRound(await open(folder), summarizer.summarize);
+  const memory = await openMemory(folder, {
+    signal: new AbortController().signal,
+    onCompactionWait: (isWaiting) => waits.push(isWaiting),
+  });
+  await compacting;
+
+  expect(waits).toEqual([]);
+  expect(memory.resume).toBe(SESSION);
+});
+
+// Usage kept from before a rewrite must not count: the next round may make no model call at all
+test("after_a_250k_compaction_a_cancelled_round_does_not_compact_again", async () => {
+  const growing = Array.from({ length: 10 }, (_, i) => round(i + 1, (i + 1) * 26_000)).flat();
+  const folder = await noteWith(growing);
+  const summarizer = fakeSummarizer();
+  await compactAfterRound(await open(folder), summarizer.summarize);
+  const cancelled = { ...entry("user", "u11", "a10"), promptId: "p11" };
+  await appendFile(`${folder}/memory.jsonl`, `${JSON.stringify(cancelled)}\n`);
+
+  await compactAfterRound(await open(folder), summarizer.summarize);
+
+  expect(summarizer.calls).toHaveLength(1);
+  expect(summarizer.calls[0]!.dropped).toHaveLength(5);
+  expect((await readLog()).map((line) => line.roundsBefore)).toEqual([10]);
+});
+
+test("logs_once_when_the_file_has_messages_but_no_rounds", async () => {
+  const withoutPromptIds = [entry("user", "u1", "x"), entry("assistant", "a1", "u1")];
+  const folder = await noteWith(withoutPromptIds);
+  const summarizer = fakeSummarizer();
+
+  await compactAfterRound(await open(folder), summarizer.summarize);
+  await compactAfterRound(await open(folder), summarizer.summarize);
+
+  expect(summarizer.calls).toHaveLength(0);
+  expect(await readLog()).toEqual([
+    expect.objectContaining({ outcome: "compaction_failed", message: expect.stringContaining("no rounds") }),
+  ]);
+});
+
+test("logs_the_note_by_its_folder_name_only", async () => {
+  const folder = await noteWith(rounds(1, 15));
+
+  await compactAfterRound(await open(folder), async () => {
+    throw new Error(`could not write ${folder}/memory.jsonl`);
+  });
+
+  const [line] = await readLog();
+  expect(line?.message).toBe(`could not write ${basename(folder)}/memory.jsonl`);
+});
+
+// A file from before our own compaction: the SDK compacted it in the middle of request p0
+test("compacts_an_old_file_with_an_sdk_compaction_and_leaves_no_boundary", async () => {
+  const sdkCompaction = [
+    { ...round(0)[0]! },
+    { type: "system", subtype: "compact_boundary", uuid: "b0", parentUuid: null, sessionId: SESSION },
+    { ...entry("user", "s0", "b0"), promptId: "p0", isCompactSummary: true },
+    entry("assistant", "r0", "s0"),
+  ];
+  const folder = await noteWith([...sdkCompaction, ...rounds(1, 15)]);
+  const summarizer = fakeSummarizer();
+
+  await compactAfterRound(await open(folder), summarizer.summarize);
+
+  expect(summarizer.calls[0]!.head).toEqual(sdkCompaction);
+  const rewritten = await readMemory(folder);
+  expect(rewritten.some((line) => line.subtype === "compact_boundary")).toBe(false);
+  expect(rewritten).toHaveLength(1 + 5 * 2);
+});
+
+function open(folder: string) {
+  return openMemory(folder, { signal: new AbortController().signal, onCompactionWait: () => {} });
+}
+
+// Round n: the prompt (promptId pn), a bookkeeping line, the reply; the reply's call sees n * 1000
+// tokens unless `context` says otherwise
+function round(n: number, context = n * 1_000): SessionStoreEntry[] {
+  const prompt = { ...entry("user", `u${n}`, `a${n - 1}`), promptId: `p${n}` };
+  const reply = entry("assistant", `a${n}`, `u${n}`);
+  const message = reply.message as Record<string, unknown>;
+  message.id = `m${n}`;
+  message.usage = { input_tokens: 2, cache_read_input_tokens: context - 2, cache_creation_input_tokens: 0 };
+  return [prompt, { type: "last-prompt", sessionId: SESSION }, reply];
+}
+
+function rounds(from: number, to: number): SessionStoreEntry[] {
+  const entries: SessionStoreEntry[] = [];
+  for (let n = from; n <= to; n += 1) {
+    entries.push(...round(n));
+  }
+
+  return entries;
+}
+
+function entry(type: "user" | "assistant", uuid: string, parentUuid: string): SessionStoreEntry {
+  return {
+    type,
+    uuid,
+    parentUuid,
+    sessionId: SESSION,
+    message: { role: type, content: `text of ${uuid}` },
+  };
+}
+
+function fakeSummarizer() {
+  const calls: { head: SessionStoreEntry[]; dropped: SessionStoreEntry[][] }[] = [];
+  let held: PromiseWithResolvers<void> | undefined;
+  async function summarize(head: SessionStoreEntry[], dropped: SessionStoreEntry[][]): Promise<string> {
+    calls.push({ head, dropped });
+    await held?.promise;
+    return SUMMARY;
+  }
+
+  return {
+    summarize,
+    calls,
+    hold: () => {
+      held = Promise.withResolvers<void>();
+    },
+    release: () => held?.resolve(),
+  };
+}
+
+async function noteWith(entries: SessionStoreEntry[]): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "memory-note-"));
+  createdFolders.push(folder);
+  await Bun.write(`${folder}/memory.jsonl`, entries.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  return folder;
+}
+
+async function readMemory(folder: string): Promise<SessionStoreEntry[]> {
+  const text = await Bun.file(`${folder}/memory.jsonl`).text();
+  return text.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line));
+}
+
+async function readLog(): Promise<Record<string, unknown>[]> {
+  const lines: Record<string, unknown>[] = [];
+  for (const name of await readdir(logDir)) {
+    const text = await Bun.file(join(logDir, name)).text();
+    lines.push(...text.split("\n").filter(Boolean).map((line) => JSON.parse(line)));
+  }
+
+  return lines;
+}

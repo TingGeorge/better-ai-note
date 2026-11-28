@@ -3,8 +3,11 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { compactAfterRound, openMemory } from "../memory/index.ts";
 import type { AgentInput, AgentResult } from "./agent.ts";
 import { generate } from "./index.ts";
+
+const SESSION = "2962d32b-1e70-4c87-aa63-9ce9196e65cf";
 
 const noteFolder = await mkdtemp(join(tmpdir(), "generate-note-"));
 const createdFolders = [noteFolder];
@@ -30,7 +33,7 @@ afterAll(async () => {
   }
 });
 
-test("answers_done_with_the_agents_message_and_passes_the_prompt_folder_model_and_signal", async () => {
+test("answers_done_with_the_agents_message_and_passes_the_prompt_memory_model_and_signal", async () => {
   const fake = fakeAgent(agentResult({ outcome: "done", message: "I added a bar chart." }));
   const request = postGenerate(validBody());
 
@@ -39,11 +42,78 @@ test("answers_done_with_the_agents_message_and_passes_the_prompt_folder_model_an
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ status: "done", message: "I added a bar chart." });
   const input = fake.inputs[0]!;
-  expect(input.noteFolder).toBe(noteFolder);
+  expect(input.resume).toBeUndefined();
+  expect(typeof input.sessionStore.append).toBe("function");
   expect(input.model).toBe("haiku");
   expect(input.signal).toBe(request.signal);
   expect(input.rules.length).toBeGreaterThan(0);
   expect(JSON.stringify(input.content)).toContain("make a bar chart");
+});
+
+test("resumes_the_conversation_kept_in_the_notes_memory_file", async () => {
+  const folder = await newNoteFolder([{ type: "user", uuid: "u1", sessionId: SESSION }]);
+  const fake = fakeAgent(agentResult({ outcome: "done" }));
+
+  await generate(postGenerate(body({ noteFolder: folder })), fake.run);
+
+  expect(fake.inputs[0]?.resume).toBe(SESSION);
+});
+
+test("answers_agent_failed_without_running_the_agent_when_the_memory_file_is_broken", async () => {
+  const folder = await newNoteFolder([]);
+  await Bun.write(join(folder, "memory.jsonl"), "{broken\n{}\n");
+  const fake = fakeAgent(agentResult({ outcome: "done" }));
+
+  const response = await generate(postGenerate(body({ noteFolder: folder })), fake.run);
+
+  expect(response.status).toBe(500);
+  expect(await response.json()).toMatchObject({
+    error: "agent_failed",
+    message: expect.stringContaining("The memory of this note could not be opened"),
+  });
+  expect(fake.inputs).toEqual([]);
+});
+
+test("compacts_the_memory_in_the_background_after_the_round", async () => {
+  const folder = await newNoteFolder(fifteenRounds());
+  const originalPath = Bun.env.CLAUDE_CODE_PATH;
+  delete Bun.env.CLAUDE_CODE_PATH;
+  const fake = fakeAgent(agentResult({ outcome: "done" }));
+
+  const response = await generate(postGenerate(body({ noteFolder: folder })), fake.run);
+  // The next open waits for the compaction the answer left running
+  await openMemory(folder, { signal: new AbortController().signal, onCompactionWait: () => {} });
+  restoreEnv("CLAUDE_CODE_PATH", originalPath);
+
+  // Without Claude Code the Summarizer fails, which shows that it was asked
+  expect(response.status).toBe(200);
+  const memoryLine = (await readLogLines()).find((line) => line.endpoint === "memory");
+  expect(memoryLine).toMatchObject({ outcome: "compaction_failed", message: "CLAUDE_CODE_PATH is not set" });
+});
+
+test("a_cancel_while_waiting_for_a_compaction_answers_cancelled_without_running_the_agent", async () => {
+  const folder = await newNoteFolder(fifteenRounds());
+  const summaryMayEnd = Promise.withResolvers<void>();
+  const memory = await openMemory(folder, { signal: new AbortController().signal, onCompactionWait: () => {} });
+  const compacting = compactAfterRound(memory, async () => {
+    await summaryMayEnd.promise;
+    throw new Error("not needed here");
+  });
+  const stderr = spyOn(console, "error").mockImplementation(() => {});
+  const fake = fakeAgent(agentResult({ outcome: "done" }));
+  const client = new AbortController();
+
+  const answering = generate(postGenerate(body({ noteFolder: folder }), client.signal), fake.run);
+  await Bun.sleep(20);
+  client.abort();
+  const response = await answering;
+  summaryMayEnd.resolve();
+  await compacting;
+  stderr.mockRestore();
+
+  expect(response.status).toBe(499);
+  expect(await response.json()).toMatchObject({ error: "cancelled" });
+  expect(fake.inputs).toEqual([]);
 });
 
 test.each([
@@ -262,8 +332,32 @@ function body(changes: Record<string, unknown>): string {
   });
 }
 
-function postGenerate(rawBody: string): Request {
-  return new Request("http://127.0.0.1/generate", { method: "POST", body: rawBody });
+function postGenerate(rawBody: string, signal?: AbortSignal): Request {
+  return new Request("http://127.0.0.1/generate", { method: "POST", body: rawBody, signal });
+}
+
+async function newNoteFolder(entries: object[]): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "generate-note-"));
+  createdFolders.push(folder);
+  await Bun.write(join(folder, "memory.jsonl"), entries.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  return folder;
+}
+
+// A memory file of 15 small rounds, so the next finished round compacts it
+function fifteenRounds(): object[] {
+  return Array.from({ length: 15 }, (_, i) => [
+    { type: "user", uuid: `u${i}`, promptId: `p${i}`, sessionId: SESSION, message: { role: "user", content: "hi" } },
+    { type: "assistant", uuid: `a${i}`, sessionId: SESSION, message: { role: "assistant", content: "hello" } },
+  ]).flat();
+}
+
+// Assigning undefined to Bun.env stores the string "undefined", so an unset variable is deleted
+function restoreEnv(name: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete Bun.env[name];
+  } else {
+    Bun.env[name] = value;
+  }
 }
 
 async function readLogLines(): Promise<Record<string, unknown>[]> {

@@ -126,6 +126,8 @@ const TEXT = {
   microphone: "Voice input",
   send: "Send",
   working: "AI is working…",
+  /** While the request only waits for the server to compact the note's memory. */
+  organizingMemory: "Organizing memory…",
   cancel: "Cancel",
   actions: { undo: "Undo", retry: "Try Again", setup: "Open Setup" },
   transcribing: "Turning your voice into text…",
@@ -161,6 +163,8 @@ export function AiPanel({ api }: { api: Api }) {
   const [lastRequest, setLastRequest] = useState<AiRequest | null>(null);
   /** Cancel was pressed during the current request (it can be before the aiSend went out). */
   const cancelPressed = useRef(false);
+  /** The server said the current request waits for the note's memory (memory_status). */
+  const [organizingMemory, setOrganizingMemory] = useState(false);
   const [voice, setVoice] = useState<Voice>({ name: "off" });
   const [voiceToast, setVoiceToast] = useState<VoiceToast | null>(null);
   /** For screen readers: the dictated text that just landed in the input. */
@@ -198,6 +202,19 @@ export function AiPanel({ api }: { api: Api }) {
     return () => window.removeEventListener("ai-result", onResult);
     // phase.ids does not change while the request runs.
   }, [api, isWorking]);
+
+  // The server's memory_status (CanvasController.swift): only a running request takes it.
+  useEffect(() => {
+    if (!isWorking) {
+      return;
+    }
+
+    const onMemoryStatus = (e: Event) => {
+      setOrganizingMemory((e as CustomEvent<{ organizing?: unknown }>).detail?.organizing === true);
+    };
+    window.addEventListener("memory-status", onMemoryStatus);
+    return () => window.removeEventListener("memory-status", onMemoryStatus);
+  }, [isWorking]);
 
   // The shell's voice messages, for the panel's whole life: a recording the page has left must
   // still be stopped.
@@ -320,6 +337,7 @@ export function AiPanel({ api }: { api: Api }) {
   const send = async (request: AiRequest) => {
     setLastRequest(request);
     setPhase({ name: "working", ids: request.ids });
+    setOrganizingMemory(false);
     cancelPressed.current = false;
     // The draft is taken before the lock, so it holds the elements as they are, unlocked.
     openDraft(api);
@@ -477,7 +495,7 @@ export function AiPanel({ api }: { api: Api }) {
         {phase.name === "working" && (
           <div className="ai-pill">
             {SpinnerIcon}
-            <span className="ai-pill-label">{TEXT.working}</span>
+            <span className="ai-pill-label">{organizingMemory ? TEXT.organizingMemory : TEXT.working}</span>
             <div className="ai-divider" />
             <button className="ai-pill-cancel" onClick={cancel}>
               {TEXT.cancel}

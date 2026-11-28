@@ -9,10 +9,11 @@ import BridgeCore
 final class AppBridge {
     /// Methods that work even when no drawing is open.
     static let anytime: Set<String> = ["ping", "diagnostics", "status", "window_info"]
-    /// Page methods the server may call.
+    /// Page methods the server may call. memory_status is the working pill's label (see the top of
+    /// CanvasController.swift).
     static let forwarded: Set<String> = [
         "ping", "diagnostics", "status", "get_scene", "add_elements", "add_mermaid", "update_elements",
-        "delete_elements", "clear_canvas", "export_image", "zoom_to_fit",
+        "delete_elements", "clear_canvas", "export_image", "zoom_to_fit", "memory_status",
     ]
 
     /// The window the server works on; nil only before it exists.

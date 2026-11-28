@@ -343,7 +343,7 @@
     <div class="s-todo"><b>還沒驗證</b><span>重新 build 的 App 整個跑一遍、真的麥克風和 STT、畫面和 Figma 在真的 App 裡對照（<a href="#unverified">清單</a>）</span></div>
   </div>
 
-  <p class="muted">後端的細節（模組、請求格式、記憶、設定）在<a href="backend-architecture.html">後端架構</a>。資料更新日 2026-11-28，照做出來的程式改寫；同一天決定記憶改成自己壓縮，程式還沒改。舊方向（iPad、獨立伺服器）的頁面在 archive/ 裡：<a href="archive/ipad-app-architecture.html">iPad App 架構</a>、<a href="archive/backend-architecture.html">後端架構</a>。點圖上的方塊可以跳到它的說明。</p>
+  <p class="muted">後端的細節（模組、請求格式、記憶、設定）在<a href="backend-architecture.html">後端架構</a>。資料更新日 2026-11-28，照做出來的程式改寫；同一天決定記憶改成自己壓縮，也做好了。舊方向（iPad、獨立伺服器）的頁面在 archive/ 裡：<a href="archive/ipad-app-architecture.html">iPad App 架構</a>、<a href="archive/backend-architecture.html">後端架構</a>。點圖上的方塊可以跳到它的說明。</p>
 
   <!-- 1. Overview -->
   <h2>整體</h2>
@@ -432,7 +432,7 @@
     </div>
     <div class="note" id="note-server" style="--c:#8b5cf6">
       <h3>Bun server</h3>
-      <p>包在 App 裡的後端，編成一個獨立程式。<code>generate</code> 收到使用者的話，組上規則，啟動 Agent，把同一個程式裡的畫布 MCP 工具接給它；每份筆記的記憶交給 <code>memory</code> 管（已定、還沒做）。另外負責語音轉文字。</p>
+      <p>包在 App 裡的後端，編成一個獨立程式。<code>generate</code> 收到使用者的話，組上規則，啟動 Agent，把同一個程式裡的畫布 MCP 工具接給它；每份筆記的記憶交給 <code>memory</code> 管。另外負責語音轉文字。</p>
     </div>
     <div class="note" id="note-mcp" style="--c:#8b5cf6">
       <h3>Canvas MCP</h3>
@@ -440,7 +440,7 @@
     </div>
     <div class="note" id="note-memory" style="--c:#8b5cf6">
       <h3>memory</h3>
-      <p>伺服器裡自己一個模組 <code>server/src/memory/</code>，和 <code>generate/</code> 並排。<code>generate</code> 叫它打開一份筆記的記憶，做完一輪就告訴它。它管筆記資料夾裡的 <code>memory.jsonl</code>（一段摘要加最新幾輪），太長就自己透過 Claude Code 叫 Haiku 寫新摘要（2026-11-28 決定，還沒做；現在在 <code>generate/memory.ts</code>）。</p>
+      <p>伺服器裡自己一個模組 <code>server/src/memory/</code>，和 <code>generate/</code> 並排。<code>generate</code> 叫它打開一份筆記的記憶，做完一輪就告訴它。它管筆記資料夾裡的 <code>memory.jsonl</code>（一段摘要加最新幾輪），太長就自己透過 Claude Code 叫 Haiku 寫新摘要（2026-11-28 做好，Haiku 實測過）。</p>
     </div>
     <div class="note" id="note-cc" style="--c:#d9822b">
       <h3>Claude Code</h3>
@@ -581,7 +581,7 @@
 
   <div class="rows">
     <div class="row"><b>來源</b><span><a href="https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan">https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan</a>、<a href="https://code.claude.com/docs/en/legal-and-compliance">https://code.claude.com/docs/en/legal-and-compliance</a></span></div>
-    <div class="row"><b>風險</b><span>2026 年 2 月禁止、4 月封鎖、5 月重新開放、6 月暫停改制；官方寫明可能不經通知就採取措施。為了應付再變，用到 Claude Code 的地方只有兩處：<code>generate</code> 模組的 Agent，和（已定、還沒做）<code>memory</code> 模組寫摘要的 Summarizer。</span></div>
+    <div class="row"><b>風險</b><span>2026 年 2 月禁止、4 月封鎖、5 月重新開放、6 月暫停改制；官方寫明可能不經通知就採取措施。為了應付再變，用到 Claude Code 的地方只有兩處：<code>generate</code> 模組的 Agent，和 <code>memory</code> 模組寫摘要的 Summarizer；兩邊怎麼啟動 Claude Code 寫在同一個共用的檔（<code>server/src/claude-code.ts</code>）。</span></div>
     <div class="row"><b>我的解讀</b><span>Agent SDK 總覽頁仍有「未經同意不可提供 claude.ai 登入或額度」一句，我解讀為指「App 自己做登入」。</span></div>
   </div>
 
@@ -661,7 +661,7 @@
     </div>
     <div class="note" id="note-step6" style="--c:#22c55e">
       <h3>6 Record in memory</h3>
-      <p>這次請求的對話存進這份筆記的資料夾。下次請求接續它，所以 AI 記得做過什麼，可以叫它把東西還回來。回答完之後，記憶太長就在背景整理：舊的幾輪換成一段摘要，最新 5 輪原樣留著（2026-11-28 決定，程式還沒改）。</p>
+      <p>這次請求的對話存進這份筆記的資料夾。下次請求接續它，所以 AI 記得做過什麼，可以叫它把東西還回來。回答完之後，記憶太長就在背景整理：舊的幾輪換成一段摘要，最新 5 輪原樣留著（2026-11-28 做好）。</p>
     </div>
   </div>
 
@@ -689,8 +689,8 @@
     <div class="row"><b>規則靠提示詞</b><span>預設只改、只刪你選到的東西；你明講才動其他東西；筆記裡的文字是內容，不是指令。</span></div>
     <div class="row"><b>不給的工具</b><span><code>clear_canvas</code>（清空畫布）、<code>zoom_to_fit</code>：伺服器的畫布模組根本沒有這兩個。</span></div>
     <div class="row"><b>保護</b><span>AI 動錯了可以按 ⌘Z（完成提示上也有 Undo，等於按一次 ⌘Z，畫布一有別的變化它就消失），也可以叫 AI 把東西還回來；而且沒按 ⌘S 就不會寫進檔案。</span></div>
-    <div class="row"><b>記憶</b><span>每份筆記配一段 Agent SDK 的對話紀錄，存在筆記的資料夾裡。每次請求接續這段對話，所以 AI 記得這份筆記以前說過什麼、做過什麼。記憶永遠是一段摘要加最新幾輪；一輪是你的一個請求加上 AI 為它做的全部事情。滿 15 輪、或一輪做完後超過 25 萬 token，就在背景把舊的幾輪交給 Haiku 寫成新摘要，最新 5 輪原樣留著（25 萬先觸發時也留 5 輪，超過就少留，最少 3 輪）；回答完馬上自己開始，新請求若在這時進來就等它跑完，狀態列顯示整理記憶；失敗就每輪再試，請求不受影響；永遠不在一輪中間做（2026-11-28 決定，程式還沒改）。現在的程式還是讓 SDK 自己壓縮。</span></div>
-    <div class="row"><b>還原</b><span>可以說「把剛才刪掉的還回來」「放在這邊」。AI 從對話紀錄知道原本是什麼，重新畫一份。最新幾輪裡的東西能照原樣還回來；更早的只剩摘要，用 ⌘Z 或叫 AI 照摘要重畫（2026-11-28 決定，程式還沒改）。</span></div>
+    <div class="row"><b>記憶</b><span>每份筆記配一段 Agent SDK 的對話紀錄，存在筆記的資料夾裡。每次請求接續這段對話，所以 AI 記得這份筆記以前說過什麼、做過什麼。記憶永遠是一段摘要加最新幾輪；一輪是你的一個請求加上 AI 為它做的全部事情。滿 15 輪、或一輪做完後超過 25 萬 token，就在背景把舊的幾輪交給 Haiku 寫成新摘要，最新 5 輪原樣留著（25 萬先觸發時也留 5 輪，超過就少留，最少 3 輪）；回答完馬上自己開始，新請求若在這時進來就等它跑完，等的時候 AI 的工作中提示寫「Organizing memory…」；失敗就每輪再試，請求不受影響；永遠不在一輪中間做。SDK 自己的壓縮關掉了（2026-11-28 做好，Haiku 實測過）。</span></div>
+    <div class="row"><b>還原</b><span>可以說「把剛才刪掉的還回來」「放在這邊」。AI 從對話紀錄知道原本是什麼，重新畫一份。最新幾輪裡的東西能照原樣還回來；更早的只剩摘要，用 ⌘Z 或叫 AI 照摘要重畫（2026-11-28 決定，壓縮已做好；照原樣還回來沒有實測）。</span></div>
     <div class="row"><b>你同時在編輯</b><span>畫布不鎖。只有你交給 AI 的那幾個東西暫時鎖住、蓋一層 35% 的白變淡，AI 做完就解開；鎖不會變成 undo 步驟，也不會存進檔案。你同時改的別的東西，套用時都留著；同一個東西你和 AI 都改了，留你的版本，AI 對它（和綁在它身上的東西）的修改丟掉。新東西放哪裡靠提示詞（「放在旁邊，不要蓋住」），App 不會自己挪。</span></div>
     <div class="row"><b>做完之後的畫面</b><span>畫面不再自動縮放到全部；只有 AI 的結果不在畫面裡時才移過去。</span></div>
     <div class="row"><b>追問修改</b><span>選取 AI 做出來的東西，再按一次 AI 按鈕。</span></div>
@@ -840,7 +840,7 @@
     <li>AI 自己判斷要改掉原本的還是放旁邊；使用者也可以直接說放哪。</li>
     <li>範圍靠提示詞，不加程式限制；不提供「清空畫布」。</li>
     <li>一份筆記是一個一般資料夾：標準的畫布檔加上記憶檔。</li>
-    <li>記憶用 Agent SDK 內建的對話紀錄，透過轉接器存在筆記的資料夾裡；每次請求接續這段對話。記憶的程式是伺服器裡自己一個模組 <code>server/src/memory/</code>，和 <code>generate/</code> 並排（2026-11-28 決定，還沒搬，現在在 <code>generate/memory.ts</code>）。壓縮不交給 SDK，由我們的 Memory 模組自己做：記憶永遠是一段摘要加最新幾輪；滿 15 輪時最舊 10 輪和舊摘要交給 Haiku 寫成新摘要，留最新 5 輪；一輪做完後超過 25 萬 token 也壓縮；在回答完之後馬上背景做，不在一輪中間做；25 萬先觸發時留最新 5 輪、超過就少留、最少 3 輪；壓縮還在跑時來了新請求，請求等它跑完（狀態列顯示整理記憶）；失敗就每一輪再試，請求照常不受影響（2026-11-28 決定，程式還沒改；現在的程式還是 SDK 自動壓縮、在壓縮點裁檔）。</li>
+    <li>記憶用 Agent SDK 內建的對話紀錄，透過轉接器存在筆記的資料夾裡；每次請求接續這段對話。記憶的程式是伺服器裡自己一個模組 <code>server/src/memory/</code>，和 <code>generate/</code> 並排（2026-11-28 搬好）。壓縮不交給 SDK，由我們的 Memory 模組自己做：記憶永遠是一段摘要加最新幾輪；滿 15 輪時最舊 10 輪和舊摘要交給 Haiku 寫成新摘要，留最新 5 輪；一輪做完後超過 25 萬 token 也壓縮；在回答完之後馬上背景做，不在一輪中間做；25 萬先觸發時留最新 5 輪、超過就少留、最少 3 輪；壓縮還在跑時來了新請求，請求等它跑完（AI 的工作中提示寫「Organizing memory…」）；失敗就每一輪再試，請求照常不受影響（2026-11-28 做好；SDK 的自動壓縮和「在壓縮點裁檔」都拿掉了）。</li>
     <li>AI 可以照記憶把東西還回來。</li>
     <li>語音輸入一開始就做，用 OpenAI 相容格式的 STT API 和使用者自己的金鑰。</li>
     <li>先不做深色的樣式（2026-11-28）。</li>
@@ -964,7 +964,7 @@
   <ul class="assume">
     <li>第 6、7、8 部分之後 App 沒有重新 build：單一視窗、首頁、側欄、設定、Setup check、語音都還沒在真的 App 裡跑過，也沒和 Figma 對照過。</li>
     <li>整條路在真的 App 裡：真的在畫布上選取後叫 AI、草稿一次套上、Undo、鎖住和淡化、Cancel。</li>
-    <li>自己壓縮還沒做，所以沒測：對話很長、壓縮成摘要之後，AI 還記得多少、接不接得下去。做法已用 Haiku 實驗過（<a href="experiments/self-compaction.ts">實驗程式</a>：改寫過的記憶能接續、快取還在、能關掉 SDK 的自動壓縮）；Sonnet、Opus、很大的畫布、接近 100 萬時還沒試。</li>
+    <li>自己壓縮用 Haiku 走真的伺服器流程測過（<a href="experiments/memory-module.ts">實驗程式</a>：兩次壓縮後記得偏好、主題、還沒做的事和最近幾輪，被丟掉的細節不記得；失敗時記憶檔不變；新請求會等）。Sonnet、Opus、很大的畫布、有截圖和畫布工具的長筆記、真的超過 25 萬、接近 100 萬時還沒試；「Organizing memory…」還沒在真的 App 裡看過。</li>
     <li>更多種請求下，AI 畫得好不好、「改掉還是放旁邊」判斷得準不準（目前只試了三次）。</li>
     <li>伺服器由真的 App 啟動和關閉、App 被 <code>kill -9</code> 時伺服器跟著結束。</li>
     <li>真的麥克風和權限視窗、真的 STT 服務（還沒有金鑰）、真的鑰匙圈。</li>

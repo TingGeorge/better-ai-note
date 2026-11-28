@@ -1,8 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Options, Query, SDKUserMessage, query } from "@anthropic-ai/claude-agent-sdk";
+import type { Options, Query, SDKUserMessage, SessionStore, query } from "@anthropic-ai/claude-agent-sdk";
 
 import { CANVAS_TOOL_NAMES } from "../canvas/index.ts";
 import { type AgentInput, runAgent } from "./agent.ts";
@@ -22,16 +19,17 @@ type Script = {
 
 const SIX_TOOLS = [...CANVAS_TOOL_NAMES];
 
+// Stands in for the note's memory (memory/index.ts); these tests never write to it
+const FAKE_STORE: SessionStore = {
+  append: async () => {},
+  load: async () => null,
+};
+
 const originalClaudeCodePath = Bun.env.CLAUDE_CODE_PATH;
 Bun.env.CLAUDE_CODE_PATH = "/fake/claude";
 
-const createdFolders: string[] = [];
-
-afterAll(async () => {
+afterAll(() => {
   restoreEnv("CLAUDE_CODE_PATH", originalClaudeCodePath);
-  for (const folder of createdFolders) {
-    await rm(folder, { recursive: true, force: true });
-  }
 });
 
 // Assigning undefined to Bun.env stores the string "undefined", so an unset variable is deleted
@@ -74,7 +72,7 @@ test("passes_only_the_canvas_tools_and_every_option_explicitly", async () => {
     pathToClaudeCodeExecutable: "/fake/claude",
     cwd: process.cwd(),
     settingSources: [],
-    settings: { autoMemoryEnabled: false, autoCompactWindow: 300_000 },
+    settings: { autoMemoryEnabled: false, autoCompactEnabled: false, idleCompaction: false },
     systemPrompt: "the rules",
     model: "sonnet",
     maxTurns: 12,
@@ -86,35 +84,20 @@ test("passes_only_the_canvas_tools_and_every_option_explicitly", async () => {
     permissionMode: "dontAsk",
     abortController: expect.any(AbortController),
     persistSession: true,
-    sessionStore: { append: expect.any(Function), load: expect.any(Function) },
+    sessionStore: agentInput().sessionStore,
     resume: undefined,
     env: expect.objectContaining({ PATH: Bun.env.PATH }),
   });
 });
 
-test("resumes_the_conversation_kept_in_the_notes_memory_file", async () => {
-  const noteFolder = await mkdtemp(join(tmpdir(), "agent-note-"));
-  createdFolders.push(noteFolder);
-  const firstEntry = { type: "user", uuid: "u1", sessionId: "s-1" };
-  await Bun.write(join(noteFolder, "memory.jsonl"), `${JSON.stringify(firstEntry)}\n`);
+test("resumes_the_notes_conversation_through_the_memory_store_it_is_given", async () => {
+  const input = { ...agentInput(), resume: "s-1" };
   const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
 
-  await runAgent({ ...agentInput(), noteFolder }, fake.runQuery);
+  await runAgent(input, fake.runQuery);
 
   expect(fake.options()?.resume).toBe("s-1");
-});
-
-test("reports_agent_failed_without_starting_when_the_memory_file_is_broken", async () => {
-  const noteFolder = await mkdtemp(join(tmpdir(), "agent-note-"));
-  createdFolders.push(noteFolder);
-  await Bun.write(join(noteFolder, "memory.jsonl"), "{broken\n{}\n");
-  const fake = fakeClaudeCode({});
-
-  const result = await runAgent({ ...agentInput(), noteFolder }, fake.runQuery);
-
-  expect(result.outcome).toBe("agent_failed");
-  expect(result.message).toContain("memory");
-  expect(fake.options()).toBeUndefined();
+  expect(fake.options()?.sessionStore).toBe(input.sessionStore);
 });
 
 test("keeps_the_access_token_and_stt_settings_out_of_claude_codes_environment", async () => {
@@ -351,13 +334,12 @@ test("interrupts_then_aborts_when_cancelled_mid_run", async () => {
   expect(fake.events.indexOf("interrupt")).toBeLessThan(fake.events.indexOf("abort"));
 });
 
-test("reports_cancelled_without_starting_when_cancelled_while_the_memory_opens", async () => {
+test("reports_cancelled_without_starting_when_cancelled_before_the_start", async () => {
   const fake = fakeClaudeCode({ messages: [initMessage(SIX_TOOLS), resultMessage({})] });
   const request = new AbortController();
-
-  const running = runAgent({ ...agentInput(), signal: request.signal }, fake.runQuery);
   request.abort();
-  const result = await running;
+
+  const result = await runAgent({ ...agentInput(), signal: request.signal }, fake.runQuery);
 
   expect(result.outcome).toBe("cancelled");
   expect(fake.options()).toBeUndefined();
@@ -370,7 +352,8 @@ function agentInput(): AgentInput {
       { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } },
       { type: "text", text: "make a bar chart" },
     ],
-    noteFolder: "/notes/Statistics HW",
+    sessionStore: FAKE_STORE,
+    resume: undefined,
     model: "sonnet",
     signal: new AbortController().signal,
   };
