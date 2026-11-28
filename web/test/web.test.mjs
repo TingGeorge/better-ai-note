@@ -1655,6 +1655,19 @@ test("startup shell and session", async (t) => {
                         `${part} looks the same`,
                     );
                 }
+                // In the theme, the shell as the page: the window's colour and the sidebar's text
+                const looks = (page) =>
+                    page.evaluate(() => [
+                        document.documentElement.dataset.theme,
+                        getComputedStyle(document.querySelector(".titlebar")).backgroundColor,
+                        getComputedStyle(document.querySelector(".shell-sidebar-label")).color,
+                    ]);
+                const expected =
+                    theme === "dark"
+                        ? ["dark", "rgb(30, 30, 32)", "rgb(152, 152, 162)"]
+                        : ["light", "rgb(255, 255, 255)", "rgb(160, 160, 170)"];
+                assert.deepEqual(await looks(shell.page), expected, "the shell in the theme");
+                assert.deepEqual(await looks(mounted.page), expected, "the page in the theme");
             },
         );
     }
