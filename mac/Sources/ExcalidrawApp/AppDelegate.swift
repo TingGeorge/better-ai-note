@@ -25,11 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Launched by opening a note (Finder, `open`), or into the note shown at the last quit: the
         // page starts on that note's canvas, so Home never shows first. A share that stalls or an
         // iCloud folder being fetched must not hold every launch up: listed for a second at most
-        // Forgotten before it is tried (loading it remembers it again): a note that fails, hangs or
-        // ends the page's process is not tried at every launch
-        let lastOpenNote = pendingURL == nil ? store.takeLastOpenNote() : nil
         let reopening = noteToReopenAtLaunch(
-            lastOpenNote: lastOpenNote, launchedToOpen: pendingURL != nil
+            lastOpenNote: store.lastOpenNote, launchedToOpen: pendingURL != nil
         ) { contentsOfFolder($0, within: launchListingTimeout) }
         let opening = pendingURL.flatMap(noteFolderToOpen) ?? reopening?.deletingLastPathComponent()
         let canvas = CanvasController(store: store, server: server, opening: opening)
@@ -61,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let pendingURL {
             openNote(pendingURL)
         } else if let reopening {
+            // Forgotten before it is tried (loading it remembers it again): a note that fails, hangs
+            // or ends the page's process is not tried at every launch
+            _ = store.takeLastOpenNote()
             // Its drawing is there (checked above): straight to it, without listing the folder again
             openCanvas(reopening, writingFirst: nil)
         }
