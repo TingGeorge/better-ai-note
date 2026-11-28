@@ -432,7 +432,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        if #available(macOS 13.3, *) { webView.isInspectable = true }
+        webView.isInspectable = true
         // The page fills the whole window, title bar included: it draws its own title bar around
         // the traffic lights. A transparent layer over that row drags the window wherever the
         // page has no button.
