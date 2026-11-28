@@ -1,6 +1,6 @@
 # 交接筆記
 
-更新：2026-11-28（第 1–8 部分寫完之後）；2026-11-29 加了 AI 失敗的原因代碼。給接手的人（或壓縮後的 Claude）看：現在做到哪、還沒驗證什麼、要使用者決定什麼、設計文件裡沒有的東西。
+更新：2026-11-28（第 1–8 部分寫完之後）；2026-11-29 加了 AI 失敗的原因代碼，同一天改成照 Claude Code 自己的 `api_error` 判斷用量上限。給接手的人（或壓縮後的 Claude）看：現在做到哪、還沒驗證什麼、要使用者決定什麼、設計文件裡沒有的東西。
 
 設計在這幾份，這份筆記不重複細節：
 
@@ -35,9 +35,9 @@
 | reason | 誰給、什麼時候 | 畫面上 | Try Again |
 | --- | --- | --- | --- |
 | `unreachable` | Swift：伺服器沒在跑、連不上；伺服器：Claude Code 回報 API 錯誤但沒有 HTTP 回應（斷線、逾時） | Couldn’t reach the AI. | 有 |
-| `server_error` | Swift：伺服器回了網頁不認得的東西（401、404、不是 JSON）；伺服器：API 回 5xx | The AI server had a problem. | 有 |
+| `server_error` | Swift：伺服器回了網頁不認得的東西（401、404、不是 JSON），或 URLSession 讀不懂回應（`URLError.badServerResponse`）；伺服器：API 回 5xx | The AI server had a problem. | 有 |
 | `timeout` | Swift：`URLError.timedOut`（看錯誤碼，不看字） | The AI took too long. | 有 |
-| `overloaded` | 伺服器：API 529（重試完還是 529），或 429 但沒有 `rate_limit_event` 的 `rejected` | The AI is busy right now. Try again in a moment. | 有 |
+| `overloaded` | 伺服器：API 529（重試完還是 529），或 429 但 Claude Code 沒標成用量上限（沒有 `api_error`，見下面） | The AI is busy right now. Try again in a moment. | 有 |
 | `crashed` | 伺服器：`runAgent` 丟出例外、Claude Code 沒給結果就結束 | The AI stopped unexpectedly. | 有 |
 | `max_turns` | 伺服器：超過 12 步 | The AI stopped after too many steps. | **沒有** |
 | `memory_open` | 伺服器：記憶檔打不開或格式不認得 | Couldn’t open this note’s memory. | 有 |
@@ -47,9 +47,10 @@
 截圖失敗是網頁自己的（Couldn’t take a picture of the canvas.），不經過伺服器。Try Again 出現的地方和以前一樣（只有步數上限、用量上限、unexpected_tools、bad_request 沒有）。
 
 - **Claude Code 實際回報什麼**（讀 SDK 0.3.332 附的 `claude` 執行檔 2.1.332，沒有真的打到 API）：重試完的 assistant 訊息 `error`，529 是 `server_error`（文字「Repeated 529 Overloaded errors…」），5xx、斷線、逾時也都是 `server_error`；結果是 `subtype: "success"`、`is_error: true`，`api_error_status` 是 HTTP 碼（529、5xx；沒有 HTTP 回應時是 `null`）。529 那個：重試完丟出的錯誤包著原本的 529 回應（`cause`），轉成訊息時拿它的 status，所以也是 529（讀程式確認的）。`"overloaded"` 只出現在重試時的 `system/api_retry` 訊息。所以伺服器看 `api_error_status`，也接受 assistant 的 `overloaded`（以防之後的版本改）。都是結構化的欄位，沒有比對文字。
-- **行為改了（要使用者確認）**：每個 429 的 assistant `error` 都是 `rate_limit`，包括「Server is temporarily limiting requests (not your usage limit)」這種一下子就好的。以前 `rate_limit` 一律算 `usage_limit`（沒有 Try Again），現在要有 `rate_limit_event` 的 `rejected`（或 `billing_error`）才算用量上限；只有 `rate_limit` 的算 `agent_failed` + `overloaded`。**沒驗證**：真的用完額度時如果沒有 `rejected` 事件，會顯示「busy, try again」。只在這一個 commit（`94e2c55`），要退回就 revert 它。這也和 `backend-architecture.html` 錯誤種類表的 `usage_limit` 那一列不同。
-- 程式：`server/src/generate/types.ts`（`FailureReason`、`Ending`：型別上 agent_failed 一定要有 reason）、`agent.ts`（`apiFailureReason`、`errorKind`）、`index.ts`、`respond.ts`、`log.ts`；`mac/Sources/ExcalidrawApp/AIRequest.swift`（`requestFailed`、`answerForPage`；伺服器的 body 照原樣轉，reason 不動）；`web/src/ai.tsx` 的 `AGENT_FAILED_REASONS`、`toastFor`，`web/src/native.ts` 的說明和 `AiResult`。
-- 測試（拿掉對應的改動都會失敗，有跑過）：`server/test/generate/agent.test.ts`（每個 reason，529 照真的形狀：`api_retry` → assistant `server_error` → 結果帶 `api_error_status`；429 有沒有 `rejected` 的兩種）、`index.test.ts`（回應和 log 都有 reason）、`log.test.ts`（欄位順序）、`mac/Tests/ExcalidrawAppTests/AIRequestTests.swift`（`URLError` → timeout／unreachable、看不懂的回應 → server_error；「伺服器的 reason 照原樣轉」那個測的是本來就有的行為）、`web.test.mjs` 的「agent_failed shows the text for its reason」（每個 reason 的字和有沒有 Try Again）。截圖失敗的字沒有測試（以前也沒有）。
+- **用量上限怎麼判斷（使用者選的做法 A）**：照 Claude Code 自己的規則：結果或 assistant 的錯誤訊息帶 `api_error` 是 `usage_limit_reached` 或 `model_requires_usage_credits` 才算 `usage_limit`（`billing_error` 也算）。原因：用訂閱登入時，Claude Code 2.1.332 碰到**每一個** 429 都送 `rate_limit_event` 的 `rejected`，連「Server is temporarily limiting requests (not your usage limit)」這種一下子就好的也是，所以 `rejected` 分不出來；那種暫時的 429 沒有 `api_error`，算 `agent_failed` + `overloaded`（有 Try Again）。`rejected` 事件只在 Claude Code 沒在 API 錯誤訊息上標 `is_api_error_message` 時（2.1.332 每個都標，所以只有更舊的版本）才拿來判斷，而且 `isUsingOverage: true`（正在用額外用量）的 `rejected` 不算，之後的 5xx 不會被當成用量上限。這和 `backend-architecture.html` 錯誤種類表的 `usage_limit` 那一列不同（文件沒改，建議的句子交給使用者審）。
+- **靠的是 @internal 欄位，升級 Claude Code 後要重查**：`api_error`、`is_api_error_message` 是 Claude Code 2.1.332 的 @internal 欄位，不在 `sdk.d.ts`（SDK 把 Claude Code 每一行輸出原樣轉過來，所以讀得到）。都是讀 `server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude` 確認的，**沒有真的用完額度看過**。升級 SDK／Claude Code 後，在新的執行檔裡找 `api_error==="usage_limit_reached"` 和 `is_api_error_message`，確認還在；改名了的話，真的用完額度會顯示「busy, try again」。log 那一行有 `reason` 和 `message`，用完額度時看 message（例如「You've hit your limit」）就知道有沒有判斷錯。另外：Claude Code 只在額度訊息是它認得的開頭（「You've hit your」「You've reached your」等）時才加 `usage_limit_reached`，認不得的也會顯示「busy, try again」。
+- 程式：`server/src/generate/types.ts`（`FailureReason`、`Ending`：型別上 agent_failed 一定要有 reason）、`agent.ts`（`apiFailureReason`、`errorKind`）、`index.ts`、`respond.ts`、`log.ts`（型別上只有 agent_failed 能帶 reason）；`mac/Sources/ExcalidrawApp/AIRequest.swift`（`requestFailed`、`answerForPage`；伺服器的 body 照原樣轉，reason 不動）；`web/src/ai.tsx` 的 `AGENT_FAILED_REASONS`、`toastFor`，`web/src/native.ts` 的說明和 `AiResult`。
+- 測試（拿掉對應的改動都會失敗，有跑過）：`server/test/generate/agent.test.ts`（每個 reason，529 照真的形狀：`api_retry` → assistant `server_error` → 結果帶 `api_error_status`；429：帶 `api_error` 的兩種是用量上限；暫時的 429 照 2.1.332 真的會送的 `rejected` 事件來，還是 overloaded；不標 `is_api_error_message` 的舊版退回看 `rejected`（這個測的是本來就有的行為）；額外用量的 `rejected` 之後的 5xx 是 server_error）、`index.test.ts`（回應和 log 都有 reason；agent_failed 少了 reason 編譯不過）、`log.test.ts`（欄位順序）、`mac/Tests/ExcalidrawAppTests/AIRequestTests.swift`（`URLError` → timeout／unreachable／`badServerResponse` 是 server_error、看不懂的回應 → server_error；「伺服器的 reason 照原樣轉」那個測的是本來就有的行為）、`web.test.mjs` 的「agent_failed shows the text for its reason」（每個 reason 的字和有沒有 Try Again）和「an error kind the page does not know, even toString」（不認得的 error 用 `Object.hasOwn` 查，`toString` 也算 agent_failed）。截圖失敗的字沒有測試（以前也沒有）。
 
 ## 自動存檔：做好了（2026-11-28，使用者決定拿掉「要不要儲存」）
 
@@ -250,7 +251,7 @@
 - **HTTP 碼**：`cancelled` 499（借 nginx 的）、`stt_failed` 502、`stt_not_configured` 503。
 - **看不懂格式的記憶檔**：不清空，這次請求回 `agent_failed`，檔案原封不動。
 - **畫布工具 10 秒內沒接上**也回 `unexpected_tools`。
-- **錯誤分類**：`authentication_failed`、`oauth_org_not_allowed`、`account_on_hold`、`verification_required`、`cloud_credential_error` 算 `claude_code_unavailable`；`billing_error`、`rate_limit_event` 的 `rejected` 算 `usage_limit`（2026-11-29 起只有 `rate_limit` 的不算，見「AI 失敗的原因代碼」）。實際的訂閱額度用完回哪一個沒驗證。
+- **錯誤分類**：`authentication_failed`、`oauth_org_not_allowed`、`account_on_hold`、`verification_required`、`cloud_credential_error` 算 `claude_code_unavailable`；`billing_error` 和 Claude Code 的 `api_error`（`usage_limit_reached`、`model_requires_usage_credits`）算 `usage_limit`；`rate_limit` 不算，`rate_limit_event` 的 `rejected` 只在不標 `is_api_error_message` 的舊版 Claude Code 才算（2026-11-29 改的，見「AI 失敗的原因代碼」）。實際的訂閱額度用完回哪一個沒驗證。
 - **記憶寫不進去時**：AI 做完也回 `agent_failed`，網頁把草稿丟掉、畫布不變（因為 AI 下次不會記得這次）。
 - **設定改了之後的重啟**：等送出的請求都回來，再等 3 秒；連改幾個欄位只重啟一次。
 - **Claude Code 最低版本 `2.1.332`**（量 SDK 時用的那一版）；更新的版本當作可以用。
