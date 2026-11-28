@@ -7748,6 +7748,32 @@ test("agent_failed shows the text for its reason, never the message", async (t) 
     }
 });
 
+test("an error kind the page does not know, even toString, shows the agent_failed text", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const p = h.page;
+
+    await p.click(".ai-button");
+    await p.keyboard.type("Draw a cat");
+    await p.keyboard.press("Enter");
+    await waitFor(() => h.messages.some((m) => m.type === "aiSend"), 5000, "aiSend");
+    ok(await h.call("ai_result", { error: "toString", message: "x" }));
+    await waitFor(
+        () => p.evaluate(() => document.querySelector(".ai-toast:not([data-leaving])") !== null),
+        3000,
+        "toast",
+    );
+
+    const shown = await p.evaluate(() => {
+        const toast = document.querySelector(".ai-toast:not([data-leaving])");
+        return [
+            toast.querySelector(".ai-toast-message").textContent,
+            toast.querySelector(".ai-toast-action")?.textContent ?? null,
+        ];
+    });
+    assert.deepEqual(shown, ["The AI request failed.", "Try Again"]);
+});
+
 test("Setup check: Copy beside a command to paste; it reads Copied for a moment", async (t) => {
     const h = await startHarness({ session: { shellState: panelShellState(), theme: "light" } });
     t.after(() => h.close());

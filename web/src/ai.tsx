@@ -1449,7 +1449,9 @@ function toastFor(result: unknown): Toast {
         return { icon: "ai", message, action: "undo", isReply: hasMessage, isStatus: true };
     }
     const kind = typeof fields.error === "string" ? fields.error : "";
-    const toast = kind in FAILURES ? FAILURES[kind as AiErrorKind] : FAILURES.agent_failed;
+    const toast = Object.hasOwn(FAILURES, kind)
+        ? FAILURES[kind as AiErrorKind]
+        : FAILURES.agent_failed;
     const reason = typeof fields.reason === "string" ? fields.reason : "";
     const known = Object.hasOwn(AGENT_FAILED_REASONS, reason)
         ? AGENT_FAILED_REASONS[reason]
