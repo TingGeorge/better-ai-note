@@ -368,13 +368,14 @@ function failure(facts: RunFacts, message: string, reason: FailureReason): Endin
 }
 
 // ponytail: which of these a used-up subscription really reports is not verified (cannot be tested
-// without using up the plan); all three count as usage_limit
+// without using up the plan); a rejected rate_limit_event and billing_error count as usage_limit.
+// A bare "rate_limit" error does not: Claude Code 2.1.332 gives it to every 429, also the
+// short-lived "Server is temporarily limiting requests (not your usage limit)", so without the
+// rejected event it is agent_failed, overloaded (apiFailureReason). Ceiling: a real usage limit
+// that comes without that event reads "busy, try again"; upgrade when one is seen in the log.
 function errorKind(facts: RunFacts): AgentErrorKind {
     const { assistantError } = facts;
-    const hitUsageLimit =
-        facts.usageLimitRejected ||
-        assistantError === "rate_limit" ||
-        assistantError === "billing_error";
+    const hitUsageLimit = facts.usageLimitRejected || assistantError === "billing_error";
     if (hitUsageLimit) {
         return "usage_limit";
     }
@@ -398,15 +399,21 @@ function errorKind(facts: RunFacts): AgentErrorKind {
 // a lost connection or timeout, and also for repeated 529s ("Repeated 529 Overloaded errors"); the
 // result's api_error_status tells them apart (529, 5xx, or null when no HTTP answer came).
 // "overloaded" itself only appears on the api_retry messages, and is taken here too in case a
-// later Claude Code puts it on the assistant message.
+// later Claude Code puts it on the assistant message. A 429 ("rate_limit") that errorKind did not
+// take as the usage limit is the API asking to slow down, so it counts as overloaded too.
 function apiFailureReason(result: SDKResultMessage, facts: RunFacts): FailureReason {
     const status = result.subtype === "success" ? result.api_error_status : undefined;
-    const isOverloaded = status === 529 || facts.assistantError === "overloaded";
+    const { assistantError } = facts;
+    const isOverloaded =
+        status === 529 ||
+        status === 429 ||
+        assistantError === "overloaded" ||
+        assistantError === "rate_limit";
     if (isOverloaded) {
         return "overloaded";
     }
 
-    if (facts.assistantError !== "server_error") {
+    if (assistantError !== "server_error") {
         return "unknown";
     }
 

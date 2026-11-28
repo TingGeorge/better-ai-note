@@ -374,6 +374,40 @@ test.each([
     expect(result.outcome).toBe("claude_code_unavailable");
 });
 
+test("a_429_is_the_usage_limit_only_with_a_rejected_rate_limit_event_and_overloaded_without", async () => {
+    // What Claude Code 2.1.332 writes for a 429 that is not the plan's limit (read in its binary)
+    const shortLivedText =
+        "API Error: Server is temporarily limiting requests (not your usage limit) \u00b7 Rate limited";
+    const usedUp = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
+            assistantErrorMessage("rate_limit", "You've hit your limit"),
+            resultMessage({
+                is_error: true,
+                api_error_status: 429,
+                result: "You've hit your limit",
+            }),
+        ],
+        thenThrow: "Claude Code returned an error result: limit",
+    });
+    const shortLived = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            apiRetryMessage("rate_limit", 429),
+            assistantErrorMessage("rate_limit", shortLivedText),
+            resultMessage({ is_error: true, api_error_status: 429, result: shortLivedText }),
+        ],
+        thenThrow: "Claude Code returned an error result: 429",
+    });
+
+    const fromUsedUp = await runAgent(agentInput(), usedUp.runQuery);
+    const fromShortLived = await runAgent(agentInput(), shortLived.runQuery);
+
+    expect(fromUsedUp.outcome).toBe("usage_limit");
+    expect(fromShortLived).toMatchObject({ outcome: "agent_failed", reason: "overloaded" });
+});
+
 test("a_rejected_memory_append_does_not_hide_a_usage_limit", async () => {
     const fake = fakeClaudeCode({
         messages: [
