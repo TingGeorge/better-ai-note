@@ -1564,23 +1564,41 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         // The microphone goes off at once; nobody is left to answer
         voiceInput.discard()
         ready = false
+        let now = Date()
+        let isLoop = isCrashLoop(previousCrash: lastPageCrash, now: now)
+        lastPageCrash = now
 
         // The new page starts empty: detach the note first, so that no save can write it over the
         // note. Changes that could not be saved come back from the recovery copy when the note is
         // opened again (once the page is ready).
         // ponytail: changes made since the last save (at most the 2 s autosave pause) are lost
+        let shownNote = file
         if let file {
             if dirty { store.keepForRecovery(file) }
-            noteToReopen = file
-            // The reloaded page shows this note's canvas until it is back, not Home
-            openingNote = file.deletingLastPathComponent()
+            // Again so soon: the page likely stops on this very drawing, so it opens to Home
+            if !isLoop {
+                noteToReopen = file
+                // The reloaded page shows this note's canvas until it is back, not Home
+                openingNote = file.deletingLastPathComponent()
+            }
             self.file = nil
             dirty = false
             updateTitle()
         }
 
+        // ponytail: a page that stops at Home itself reloads each time; nothing else can show it
         loadPage()
+        if isLoop, let shownNote {
+            showError(
+                "“\(shownNote.deletingLastPathComponent().lastPathComponent)” keeps stopping the canvas",
+                "The canvas stopped twice within a few seconds while showing this note, so Invic did not open "
+                    + "it again. Its drawing file has everything saved until then. To try again, open the note "
+                    + "from the list.")
+        }
     }
+
+    /// When the page's process last ended (isCrashLoop).
+    private var lastPageCrash: Date?
 
     /// The note that was open when the page's process ended.
     private var noteToReopen: URL?
@@ -1697,6 +1715,16 @@ final class CanvasWebView: WKWebView {
             undoManager?.redo()
         }
     }
+}
+
+/// Two ends of the page's process this close together: it likely ends on what it was given (the
+/// note's drawing, reopened after the first), so reopening it again would loop.
+let crashLoopWindow: TimeInterval = 10
+
+func isCrashLoop(previousCrash: Date?, now: Date) -> Bool {
+    guard let previousCrash else { return false }
+
+    return now.timeIntervalSince(previousCrash) < crashLoopWindow
 }
 
 /// Menu shortcuts the page would otherwise take for its own: Excalidraw opens its search on ⌃⌘F

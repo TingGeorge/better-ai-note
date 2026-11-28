@@ -25,6 +25,16 @@ import Testing
     #expect(!goesToMenuFirst(key: "f", modifiers: .control))
 }
 
+@Test func aSecondPageCrashWithinTenSecondsIsALoop() {
+    let first = Date(timeIntervalSince1970: 1_000_000)
+
+    #expect(!isCrashLoop(previousCrash: nil, now: first))
+    #expect(isCrashLoop(previousCrash: first, now: first.addingTimeInterval(3)))
+    #expect(isCrashLoop(previousCrash: first, now: first.addingTimeInterval(9.9)))
+    #expect(!isCrashLoop(previousCrash: first, now: first.addingTimeInterval(10)))
+    #expect(!isCrashLoop(previousCrash: first, now: first.addingTimeInterval(3600)))
+}
+
 @Test func newNoteSuggestsTheFirstNameNotTakenInTheFolder() {
     #expect(uniqueNoteName("Untitled note", notIn: ["Trip", ".DS_Store"]) == "Untitled note")
     #expect(uniqueNoteName("Untitled note", notIn: ["Untitled note"]) == "Untitled note 2")
