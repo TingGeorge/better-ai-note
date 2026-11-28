@@ -1,6 +1,7 @@
 // Run: cd mac && swift test
 // The window's pure decisions: which shortcuts the menu bar gets first, and the like.
 import AppKit
+import BridgeCore
 import Testing
 
 @testable import ExcalidrawApp
@@ -90,4 +91,99 @@ import Testing
 @Test func newNoteTreatsNFCAndNFDSpellingsAsTheSameName() {
     // "Café" as stored on disk (NFD) against the suggestion typed as NFC
     #expect(uniqueNoteName("Caf\u{E9}", notIn: ["Cafe\u{301}"]) == "Caf\u{E9} 2")
+}
+
+/// What openInPlace did, in order, with a save that answers `saved` (false: the user chose Cancel)
+/// and a read that gives `read` (nil: overtaken).
+private func stepsTaken(
+    writingFirst blankScene: String? = nil, read: Result<String, BridgeError>? = .success("next"), saved: Bool = true
+) -> (steps: [String], answers: [BridgeError?]) {
+    var steps: [String] = []
+    var answers: [BridgeError?] = []
+    let fake = NoteOpenSteps(
+        read: { done in
+            steps.append("read")
+            done(read)
+        },
+        saveShown: { done in
+            steps.append("save")
+            done(saved)
+        },
+        writeBlank: { scene in
+            steps.append("write \(scene)")
+            return nil
+        },
+        load: { params, done in
+            steps.append("load \(params)")
+            done(nil)
+        })
+
+    openInPlace(writingFirst: blankScene, fake) { answers.append($0) }
+
+    return (steps, answers)
+}
+
+@Test func switchingNotesReadsTheNextDrawingFirstThenSavesTheNoteShownOnce() {
+    // A failed save whose Don't Save leaves the note edited: a second save would ask again
+    let taken = stepsTaken()
+
+    #expect(taken.steps == ["read", "save", "load next"])
+    #expect(taken.answers.count == 1)
+}
+
+@Test func anOpenOvertakenDuringItsReadNeitherSavesNorLoads() {
+    let overtaken = stepsTaken(read: nil)
+    let unreadable = stepsTaken(read: .failure(BridgeError("no permission")))
+    let cancelled = stepsTaken(saved: false)
+
+    #expect(overtaken.steps == ["read"])
+    #expect(unreadable.steps == ["read"])
+    #expect(unreadable.answers.first??.description == "no permission")
+    #expect(cancelled.steps == ["read", "save"])
+}
+
+@Test func aNewNoteSavesTheNoteShownBeforeItsBlankDrawingIsWritten() {
+    let created = stepsTaken(writingFirst: "blank")
+    let cancelled = stepsTaken(writingFirst: "blank", saved: false)
+
+    #expect(created.steps == ["save", "write blank", "read", "load next"])
+    #expect(cancelled.steps == ["save"])
+}
+
+@Test func closeAndQuitOvertakeAnOpenStillReadingItsDrawing() throws {
+    var switching = NoteSwitch()
+    let started = switching.startOpen()
+    let open = try #require(started)
+    switching.isReadingDrawing = true
+
+    let closed = switching.startClose()
+
+    #expect(closed)
+    #expect(!switching.isCurrent(open))
+
+    switching.end()
+    let startedNext = switching.startOpen()
+    let next = try #require(startedNext)
+    switching.isReadingDrawing = true
+    let quits = switching.dropOpenBeingRead()
+
+    #expect(quits)
+    #expect(!switching.isSwitching)
+    #expect(!switching.isCurrent(next))
+}
+
+@Test func pastTheReadNothingElseStarts() throws {
+    var switching = NoteSwitch()
+    let started = switching.startOpen()
+    let open = try #require(started)
+
+    let anotherOpen = switching.startOpen()
+    let close = switching.startClose()
+    let quit = switching.dropOpenBeingRead()
+
+    #expect(anotherOpen == nil)
+    #expect(!close)
+    #expect(!quit)
+    #expect(switching.isCurrent(open))
+    #expect(switching.isSwitching)
 }

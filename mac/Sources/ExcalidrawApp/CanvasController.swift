@@ -660,7 +660,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     func call(_ method: String, _ params: JSON = [:], completion: @escaping (Result<JSON, BridgeError>) -> Void) {
-        callRaw(method, params.text) { envelope in
+        call(method, text: params.text, completion: completion)
+    }
+
+    /// `text`: the params as JSON text already (a whole drawing, encoded off the main thread).
+    func call(_ method: String, text: String, completion: @escaping (Result<JSON, BridgeError>) -> Void) {
+        callRaw(method, text) { envelope in
             guard let reply = try? JSON.parse(envelope) else {
                 return completion(.failure(BridgeError("unreadable reply from the page")))
             }
@@ -985,41 +990,47 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         "appState":{"gridSize":20,"viewBackgroundColor":"#ffffff"},"files":{}}
         """
 
-    /// A note is being opened or closed (from saving the one shown to the loaded scene): nothing
-    /// else may close or save meanwhile, and only another open may start (isReadingDrawing).
-    private(set) var isSwitching = false
-    /// The switch is reading the next note's drawing, off the main thread (a slow disk, an iCloud
-    /// file): the note shown stays usable, and another open started now wins over this one.
-    private var isReadingDrawing = false
-    /// Counts the opens started; one whose number is no longer the last was overtaken by a newer.
-    private var opensStarted = 0
+    /// The note switch running (NoteSwitch): one at a time, except that an open still reading the
+    /// next drawing gives way to a newer open, to Close and to Quit.
+    private var switching = NoteSwitch()
+
+    /// A note is being opened or closed (from reading or saving to the loaded scene).
+    var isSwitching: Bool { switching.isSwitching }
+
+    /// Past the read the page may already hold the next note: nothing else may close or save. While
+    /// the next drawing is read, the note shown is still the page's and stays usable.
+    private var isSwitchingPastTheRead: Bool { switching.isSwitching && !switching.isReadingDrawing }
 
     /// Open, New, Close, Save and Quit wait while a note switches (except while its drawing is
     /// read) or a sheet is up.
     var isBusy: Bool {
-        let isSwitchingPastTheRead = isSwitching && !isReadingDrawing
-        return isSwitchingPastTheRead || window.attachedSheet != nil
+        isSwitchingPastTheRead || window.attachedSheet != nil
     }
 
-    /// Shows the note whose drawing is `url` (inside its note folder) in place of the one shown,
-    /// after saving that one (only if the save fails can the user cancel, keeping it).
-    /// `blankScene`: the drawing does not exist yet and is written with this, only once that save
-    /// is done. If the app lost changes in this drawing that it could not save (killed, or the
-    /// page's process ended), they come back and are saved after the pause. `completion` gets nil
-    /// when opened, cancelled, ignored (another switch is running) or overtaken by a newer open,
-    /// the error otherwise (the open note then stays).
+    /// Quit: an open still reading the next drawing is dropped, as a newer open drops it (it would
+    /// otherwise hold Quit, logout and shutdown up). false: a switch is past its read; quit again
+    /// once it ends.
+    func dropOpenBeingRead() -> Bool {
+        switching.dropOpenBeingRead()
+    }
+
+    /// Shows the note whose drawing is `url` (inside its note folder) in place of the one shown:
+    /// reads the drawing, then saves the note shown (only if that save fails can the user cancel,
+    /// keeping it), then loads (openInPlace). `blankScene`: the drawing does not exist yet and is
+    /// written with this, only once that save is done. If the app lost changes in this drawing that
+    /// it could not save (killed, or the page's process ended), they come back and are saved after
+    /// the pause. `completion` gets nil when opened, cancelled, ignored (another switch is past its
+    /// read) or overtaken by a newer open, Close or Quit; the error otherwise (the open note then
+    /// stays).
     func open(_ url: URL, writingFirst blankScene: String? = nil, completion: @escaping (BridgeError?) -> Void) {
-        guard !isSwitching || isReadingDrawing else { return completion(nil) }
+        // An earlier open still reading its drawing is overtaken
+        guard let thisOpen = switching.startOpen() else { return completion(nil) }
 
-        // An earlier open still reading its drawing is dropped (replaceNote)
-        opensStarted += 1
-        let thisOpen = opensStarted
-        isReadingDrawing = false
         let finish = { (error: BridgeError?) in
-            // Overtaken: the newer open ends the switch
-            guard thisOpen == self.opensStarted else { return completion(nil) }
+            // Overtaken: the newer open, Close or Quit ends the switch
+            guard self.switching.isCurrent(thisOpen) else { return completion(nil) }
 
-            self.isSwitching = false
+            self.switching.end()
             // Opened (its scene is in) or not: the page stops showing `opening`
             self.endOpening()
             completion(error)
@@ -1030,62 +1041,53 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             return finish(nil)
         }
 
-        isSwitching = true
-        saveBeforeClosing { ok in
-            guard ok else { return finish(nil) }
-
-            // Only now, so that Cancel above leaves nothing behind
-            if let blankScene {
-                do {
-                    try Data(blankScene.utf8).write(to: url, options: .withoutOverwriting)
-                } catch {
-                    return finish(BridgeError("Invic could not write its new drawing. \(error.localizedDescription)"))
-                }
-            }
-
-            self.replaceNote(with: url, completion: finish)
-        }
-    }
-
-    /// Reads the drawing off the main thread, then loads it in place of the note shown. An open
-    /// started during the read wins: this one's completion then gets nil and nothing changes.
-    private func replaceNote(with url: URL, completion: @escaping (BridgeError?) -> Void) {
-        let thisOpen = opensStarted
         // Rare (only after a failed save), and small next to the drawing: read here
         let recovered = store.recoveredScene(for: url)
-        isReadingDrawing = true
+        let steps = NoteOpenSteps(
+            read: { done in self.readDrawing(url, recovered: recovered, for: thisOpen, completion: done) },
+            saveShown: { done in self.saveBeforeClosing(completion: done) },
+            writeBlank: { scene in
+                do {
+                    try Data(scene.utf8).write(to: url, options: .withoutOverwriting)
+                    return nil
+                } catch {
+                    return BridgeError("Invic could not write its new drawing. \(error.localizedDescription)")
+                }
+            },
+            load: { params, done in
+                self.loadNote(url, params: params, restored: recovered != nil, completion: done)
+            })
+        openInPlace(writingFirst: blankScene, steps, completion: finish)
+    }
+
+    /// Reads the drawing off the main thread (a slow disk, an iCloud file), as load_scene_json's
+    /// params: encoding them escapes the whole drawing, many MB with images, so that is done there
+    /// too. The note shown stays usable meanwhile. nil when a newer open, Close or Quit overtook
+    /// `thisOpen` during the read.
+    private func readDrawing(
+        _ url: URL, recovered: String?, for thisOpen: Int,
+        completion: @escaping (Result<String, BridgeError>?) -> Void
+    ) {
+        switching.isReadingDrawing = true
         Task {
-            let read: Result<String, Error>
-            if let recovered {
-                read = .success(recovered)
-            } else {
-                read = await runInBackground { Result { try String(contentsOf: url, encoding: .utf8) } }
+            let read = await runInBackground {
+                Result {
+                    let scene = try recovered ?? String(contentsOf: url, encoding: .utf8)
+                    return loadSceneParams(scene, dirty: recovered != nil)
+                }
             }
-            guard thisOpen == opensStarted else { return completion(nil) }
+            guard switching.isCurrent(thisOpen) else { return completion(nil) }
 
-            isReadingDrawing = false
-            let text: String
-            switch read {
-            case .success(let scene):
-                text = scene
-            case .failure(let error):
-                // Names the drawing and why ("… couldn’t be opened because you don’t have permission …")
-                return completion(BridgeError(error.localizedDescription))
-            }
-
-            // The note shown could be edited during the read: those edits are saved first
-            saveBeforeClosing { ok in
-                guard ok else { return completion(nil) }
-
-                self.loadNote(url, scene: text, restored: recovered != nil, completion: completion)
-            }
+            switching.isReadingDrawing = false
+            // Names the drawing and why ("… couldn’t be opened because you don’t have permission …")
+            completion(read.mapError { BridgeError($0.localizedDescription) })
         }
     }
 
     /// Puts the drawing in the page; `restored`: it is the recovery copy, with changes its file
     /// does not have.
     private func loadNote(
-        _ url: URL, scene text: String, restored: Bool, completion: @escaping (BridgeError?) -> Void
+        _ url: URL, params: String, restored: Bool, completion: @escaping (BridgeError?) -> Void
     ) {
         // Its canvas tools must not act on the next note
         // ponytail: cancelling does not wait for tool calls the server already started; one of
@@ -1139,9 +1141,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             completion(nil)
         }
 
-        let params: JSON = ["json": .string(text), "dirty": .bool(restored)]
         guard openingNote != nil else {
-            return call("load_scene_json", params) { loaded($0) }
+            return call("load_scene_json", text: params) { loaded($0) }
         }
 
         // The note Invic opens by itself (at launch, after the page's process ended) shows in place
@@ -1155,7 +1156,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 answered.done = true
                 loaded(nil)
             }
-            self.call("load_scene_json", params) { result in
+            self.call("load_scene_json", text: params) { result in
                 guard !answered.done else {
                     // Loaded after all, with Home shown: no scene stays behind Home that a later
                     // open could mix up with its own
@@ -1178,12 +1179,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     /// Closes the note (after saving it); the window shows Home.
     func closeNote() {
-        guard !isSwitching, hasDocument else { return }
+        // An open still reading the next drawing gives way; past its read, nothing happens
+        guard hasDocument, switching.startClose() else { return }
 
-        isSwitching = true
         saveBeforeClosing { ok in
             defer {
-                self.isSwitching = false
+                self.switching.end()
                 // The page's process ended during the closing save: the note it would reopen
                 // waited for this switch (reopenAfterReload), so `opening` ends here, with Home
                 self.endOpening()
@@ -1246,8 +1247,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// Mac going to sleep: save the drawing if it changed. A failure is shown once, not at every
     /// pause.
     func autosave() {
-        // Mid-switch the page may already hold the next note
-        guard hasDocument, dirty, !isSwitching, !isSaving else { return }
+        guard hasDocument, dirty, !isSwitchingPastTheRead, !isSaving else { return }
 
         let url = file
         writeDrawing { failure in
@@ -1808,6 +1808,122 @@ func isCrashLoop(previousCrash: Date?, now: Date) -> Bool {
     guard let previousCrash else { return false }
 
     return now.timeIntervalSince(previousCrash) < crashLoopWindow
+}
+
+/// load_scene_json's params as JSON text.
+func loadSceneParams(_ scene: String, dirty: Bool) -> String {
+    (["json": .string(scene), "dirty": .bool(dirty)] as JSON).text
+}
+
+/// What opening a note in place of the one shown does (CanvasController.open), for openInPlace.
+struct NoteOpenSteps {
+    /// Reads the next drawing, as load_scene_json's params; nil: a newer open, Close or Quit
+    /// overtook the read.
+    var read: (@escaping (Result<String, BridgeError>?) -> Void) -> Void
+    /// Saves the note shown; false: its save failed and the user chose Cancel, keeping it.
+    var saveShown: (@escaping (Bool) -> Void) -> Void
+    /// Writes a new note's blank drawing; what went wrong, if anything.
+    var writeBlank: (String) -> BridgeError?
+    /// Puts the read drawing (its params) in the page in place of the note shown.
+    var load: (String, @escaping (BridgeError?) -> Void) -> Void
+}
+
+/// Reads the next drawing first, then saves the note shown, once, then loads. Saved after the read,
+/// so edits made during the read are in it, and a failed save asks its question once (Don't Save
+/// leaves the note edited: a second save would ask again). A new note (`blankScene`) saves first,
+/// so that Cancel leaves nothing behind, then writes its blank drawing and reads that. `completion`:
+/// nil when opened, cancelled or overtaken, the error otherwise.
+func openInPlace(
+    writingFirst blankScene: String?, _ steps: NoteOpenSteps, completion: @escaping (BridgeError?) -> Void
+) {
+    guard let blankScene else {
+        return steps.read { read in
+            switch read {
+            case nil:
+                completion(nil)
+            case .failure(let error)?:
+                completion(error)
+            case .success(let params)?:
+                steps.saveShown { ok in
+                    guard ok else { return completion(nil) }
+
+                    steps.load(params, completion)
+                }
+            }
+        }
+    }
+
+    steps.saveShown { ok in
+        guard ok else { return completion(nil) }
+
+        if let error = steps.writeBlank(blankScene) {
+            return completion(error)
+        }
+
+        steps.read { read in
+            switch read {
+            case nil:
+                completion(nil)
+            case .failure(let error)?:
+                completion(error)
+            case .success(let params)?:
+                steps.load(params, completion)
+            }
+        }
+    }
+}
+
+/// The note switch running in the window (CanvasController.open and closeNote): one at a time,
+/// except that an open still reading the next drawing (off the main thread) gives way to a newer
+/// open, to Close and to Quit.
+struct NoteSwitch {
+    /// A note is being opened or closed.
+    private(set) var isSwitching = false
+    /// The open running is reading the next drawing; the note shown is still the page's.
+    var isReadingDrawing = false
+    /// Counts the opens started; one whose number is no longer the last was overtaken.
+    private var opensStarted = 0
+
+    /// Starts an open and gives its number, overtaking one still reading its drawing. nil while
+    /// another switch is past its read.
+    mutating func startOpen() -> Int? {
+        guard dropOpenBeingRead() else { return nil }
+
+        opensStarted += 1
+        isSwitching = true
+        return opensStarted
+    }
+
+    /// Starts closing the note, overtaking an open still reading its drawing. false while another
+    /// switch is past its read.
+    mutating func startClose() -> Bool {
+        guard dropOpenBeingRead() else { return false }
+
+        isSwitching = true
+        return true
+    }
+
+    /// An open still reading its drawing is dropped: its number is no longer the last. false while a
+    /// switch is past its read (nothing else may start then).
+    mutating func dropOpenBeingRead() -> Bool {
+        guard isSwitching else { return true }
+        guard isReadingDrawing else { return false }
+
+        opensStarted += 1
+        isSwitching = false
+        isReadingDrawing = false
+        return true
+    }
+
+    /// `open` is still the last one started: not overtaken.
+    func isCurrent(_ open: Int) -> Bool {
+        open == opensStarted
+    }
+
+    mutating func end() {
+        isSwitching = false
+        isReadingDrawing = false
+    }
 }
 
 /// Menu shortcuts the page would otherwise take for its own: Excalidraw opens its search on ⌃⌘F

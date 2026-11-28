@@ -372,10 +372,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let canvas, let file = canvas.file else { return .terminateNow }
 
-        // Mid-switch the note is about to change: quit again once it has
-        if canvas.isSwitching {
-            return .terminateCancel
-        }
+        // Past the read of the next drawing the note is about to change: quit again once it has. An
+        // open still reading it gives way
+        guard canvas.dropOpenBeingRead() else { return .terminateCancel }
 
         if !canvas.dirty {
             store.documentClosed(file)
