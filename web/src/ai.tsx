@@ -209,6 +209,33 @@ const FAILURES: Record<AiErrorKind, Toast> = {
     cancelled: { icon: "ai", message: "Cancelled. Nothing on the canvas was changed." },
 };
 
+/**
+ * agent_failed's known causes, by how the shell's or the server's message starts (AIRequest.swift,
+ * server/src/generate): a short reason in plain words. The message itself, which can hold raw
+ * error text, is never shown; anything else keeps FAILURES.agent_failed's text.
+ * ponytail: matched on our own English messages; a reworded one falls back to the generic text.
+ * Upgrade: a reason code next to the message in the answer.
+ */
+const AGENT_FAILED_REASONS: [messageStart: string, reason: string][] = [
+    ["The AI server is not running", "Couldn’t reach the AI."],
+    ["The request to the AI server failed", "Couldn’t reach the AI."],
+    ["The AI server answered HTTP", "Couldn’t reach the AI."],
+    ["The agent crashed", "The AI stopped unexpectedly."],
+    ["The agent ended without a result", "The AI stopped unexpectedly."],
+    ["The agent stopped after", "The AI stopped after too many steps."],
+    ["The memory of this note could not be opened", "Couldn’t open this note’s memory."],
+    [
+        "Part of this request could not be saved to the note's memory",
+        "Couldn’t save this request to the note’s memory.",
+    ],
+];
+
+/** The page's own failure: the picture of the canvas sent with the request. */
+const SCREENSHOT_FAILED: Toast = {
+    ...FAILURES.agent_failed,
+    message: "Couldn’t take a picture of the canvas.",
+};
+
 export function AiPanel({ api }: { api: Api }) {
     const [phase, setPhase] = useState<Phase>({ name: "idle" });
     const [draft, setDraft] = useState("");
@@ -482,7 +509,7 @@ export function AiPanel({ api }: { api: Api }) {
             endRequest(api, closeDraft(), request.ids, false);
             setPhase(
                 phaseAfterRequest(
-                    FAILURES.agent_failed,
+                    { ...SCREENSHOT_FAILED },
                     isGestureRunning(api) || actedOnCanvas.current,
                 ),
             );
@@ -1388,6 +1415,11 @@ function toastFor(result: unknown): Toast {
     }
     const kind = typeof fields.error === "string" ? fields.error : "";
     const toast = kind in FAILURES ? FAILURES[kind as AiErrorKind] : FAILURES.agent_failed;
+    const message = typeof fields.message === "string" ? fields.message : "";
+    const known = AGENT_FAILED_REASONS.find(([start]) => message.startsWith(start));
+    if (kind === "agent_failed" && known) {
+        return { ...toast, message: known[1] };
+    }
     return { ...toast };
 }
 

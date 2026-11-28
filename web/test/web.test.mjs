@@ -3483,7 +3483,10 @@ test("AI requests", async (t) => {
                 error: "agent_failed",
                 message: "The agent stopped after 12 steps.",
             });
-            assert.deepEqual(failed, { message: "The AI request failed", action: "Try Again" });
+            assert.deepEqual(failed, {
+                message: "The AI stopped after too many steps.",
+                action: "Try Again",
+            });
             await p.click(".ai-toast-action");
             await waitFor(() => sends().length === sentBefore + 1, 5000, "sent again");
             assert.deepEqual(
@@ -7358,4 +7361,54 @@ test("the toolbar's More tools button has a name for VoiceOver", async (t) => {
             .map((b) => b.className),
     );
     assert.deepEqual(unnamed, [], "no button with a tooltip and no name");
+});
+
+test("agent_failed shows a short reason per known cause, never the raw message", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const p = h.page;
+    const sends = () => h.messages.filter((m) => m.type === "aiSend").length;
+    const shown = () =>
+        p.evaluate(() => {
+            const toast = document.querySelector(".ai-toast:not([data-leaving])");
+            return toast
+                ? [
+                      toast.querySelector(".ai-toast-message").textContent,
+                      toast.querySelector(".ai-toast-action")?.textContent ?? null,
+                  ]
+                : null;
+        });
+    const cases = [
+        ["The AI server is not running", "Couldn’t reach the AI."],
+        [
+            "The request to the AI server failed: Could not connect to the server.",
+            "Couldn’t reach the AI.",
+        ],
+        ["The AI server answered HTTP 401: unauthorized", "Couldn’t reach the AI."],
+        ["The agent crashed: TypeError: x is undefined", "The AI stopped unexpectedly."],
+        ["The agent ended without a result: exit code 1", "The AI stopped unexpectedly."],
+        ["The agent stopped after 40 steps.", "The AI stopped after too many steps."],
+        [
+            "The memory of this note could not be opened: EACCES",
+            "Couldn’t open this note’s memory.",
+        ],
+        [
+            "Part of this request could not be saved to the note's memory: ENOSPC",
+            "Couldn’t save this request to the note’s memory.",
+        ],
+        ['API Error: 500 {"type":"error"}', "The AI request failed"],
+    ];
+
+    for (const [message, reason] of cases) {
+        await p.click(".ai-button");
+        await p.keyboard.press("ControlOrMeta+a");
+        await p.keyboard.type("Draw a cat");
+        const before = sends();
+        await p.keyboard.press("Enter");
+        await waitFor(() => sends() === before + 1, 5000, "aiSend");
+        ok(await h.call("ai_result", { error: "agent_failed", message }));
+        await waitFor(async () => (await shown()) !== null, 3000, "toast");
+        assert.deepEqual(await shown(), [reason, "Try Again"], message);
+        await p.keyboard.press("Escape");
+    }
 });
