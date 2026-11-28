@@ -30,7 +30,15 @@
 
 **連帶的要求**：SDK 內建的自動壓縮要關掉或設得很遠，才不會在一輪中間插手（模型視窗 100 萬，超過 30 萬一點不會壞）。
 
-**進行中的實驗**（`docs/experiments/self-compaction.ts`，Haiku，子代理在跑）：SDK 接不接受我們改寫過的紀錄、一輪的邊界怎麼認、怎麼知道上下文多大、怎麼關掉 SDK 內建壓縮、摘要呼叫怎麼做、真實的一輪多少 token（15 輪會不會先撞 30 萬）。
+**實驗結果**（[`experiments/self-compaction.ts`](experiments/self-compaction.ts)，Haiku，2026-11-28，結果也寫在檔頭）
+- **SDK 接受我們改寫的紀錄**：記憶檔仍是 SDK 的紀錄格式，內容是「一筆帶摘要的普通 user 紀錄（`parentUuid: null`、筆記的 sessionId）+ 留下的幾輪原樣」，第一筆留下的紀錄的 `parentUuid` 指到摘要。接續沒錯誤；知道摘要裡和留下那幾輪的事，不知道被丟掉的事；之後照常 append、快取命中；改寫過的檔再壓一次也行。沒有編號的雜項行全丟也沒事。
+- **一輪的邊界**：同一次請求的 user 紀錄帶同一個 `promptId`，`promptId` 變了就是新的一輪；也可以自己給 prompt 一個 uuid 記下來。
+- **上下文大小**：看最後一筆 assistant 訊息的 usage（input + cache read + cache creation），不是 `result.usage`（那是每次 API 呼叫加總）。
+- **關掉 SDK 壓縮**：`autoCompactEnabled: false`、`idleCompaction: false`，實測超過舊門檻也沒壓。
+- **摘要呼叫**：另開一個 Haiku `query()`，沒工具、不存 session、`maxTurns: 1`；3.8 秒，約 1.3K token。
+- **真實的一輪多大**（3 到 5 個元素的小筆記）：有截圖約 2 到 3K token，沒截圖 1 到 1.5K，純聊天約 100；底約 4.8K。15 輪約 5 萬，所以平常先撞到 15 輪；25 萬是大筆記的保險（幾百個元素的 `get_scene` 一次可能 6 到 17K，這是推估，沒量過）。
+- **沒驗證的**：Sonnet/Opus；改寫的檔走真的 `memory.ts`；大畫布的長筆記；關掉壓縮後接近 100 萬會怎樣。副作用：每次改寫後的第一個請求會重新加一次 SDK 的開場附件（裡面有帳號 email）。
+- 實驗留下的暫存資料夾沒刪（scratchpad 的 `selfcompact/`、`~/.claude/projects/` 底下兩個 `…selfcompact-base`、`…selfcompact-autooff`）。
 
 **實驗回來之後**：在對話裡畫 Memory 模組設計圖給使用者看 → 同意 → 改程式（`memory.ts` 的裁檔規則和 `autoCompactWindow` 會拿掉）→ 一起更新 `backend-architecture.html`（元件圖、請求流程、第 4 節記憶、Agent 設定）、`architecture.html`、`AI筆記App_技術架構.md`（記憶段落）和這份筆記的「記憶和快取」。
 
