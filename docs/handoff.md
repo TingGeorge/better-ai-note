@@ -23,7 +23,8 @@
 - "Organizing memory…"：請求在等 Summarizer 時，伺服器經畫布 socket 送 `memory_status { organizing }` 給 app，殼原樣轉給頁面，頁面換掉工作中膠囊的字（底下的狀態列本來沒有工作中的顯示）。每則通知 1 秒沒回應就跳過。
 - 實作自己加的（設計沒寫）：Summarizer 60 秒逾時；工具那幾行各截到 2,000 字；摘要缺 `Preferences:`／`Topic:`／`Unfinished work:` 任一個標籤算失敗；摘要最多 400 字；整個伺服器同時只有一個壓縮（別的筆記的請求也會等）。
 - 測試：server 150、web 139、mac 51 都過；`scripts/build-app.sh` 過。實驗程式 `docs/experiments/memory-module.ts`（Haiku，27 輪跑兩次，另在編譯好的 `invic-server` 跑 16 輪三次）。
-- **沒驗證**：Sonnet／Opus；25 萬那條路只有單元測試；真的跑的每輪都是純文字（沒截圖、沒畫布工具）；大畫布；字樣只在測試瀏覽器看過，沒在真的 app 看；由 app 啟動的伺服器。
+- **帶截圖和畫布工具的真實輪次也測了**（`docs/experiments/memory-drawing.ts`，Haiku，真的 `generate`、真的頁面在無頭 Chrome、每個請求帶真的截圖，18 輪）：第 15 輪後自己壓縮（15 → 5 輪，6.1 秒，檔案 857 KB → 313 KB），Summarizer 沒拒絕；改寫後工具呼叫和結果成對、沒有斷掉的 `parentUuid`、留下的截圖都在；第 16 輪等了 6 秒，膠囊字樣「AI is working…」→「Organizing memory…」→「AI is working…」；之後照常用工具畫，記得只在留下那輪說過的暗號。帶截圖和一次工具的一輪約多 1.6 到 1.9K token。
+- **沒驗證**：真的 Mac app（殼轉送 `memory_status`、膠囊在 app 裡的樣子、由 app 啟動的伺服器）：這個對話壓縮後沒有操作螢幕的工具，沒做；Sonnet／Opus；25 萬那條路只有單元測試；工具結果裡的圖（`render_image` 沒被叫到）；大畫布。
 - **要使用者決定的**（審查提出，沒改）：最新 3 輪就超過 25 萬時每輪都會壓一次；Summarizer 一直失敗時沒有提醒、記憶一直變大；摘要用 user 身分放進去（畫布文字被濃縮後地位變高）；Haiku 的摘要偶爾不準。
 - 舊的兩個實驗程式（`auto-compaction.ts`、`memory-compaction.ts`）import 的檔搬走了，不能直接跑，留作紀錄。
 
