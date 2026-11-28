@@ -48,8 +48,9 @@ type RunFacts = {
     assistantError?: SDKAssistantMessageError;
     // Claude Code's own @internal tag for the API error, e.g. "usage_limit_reached" (not in sdk.d.ts)
     apiError?: string;
-    // Some assistant frame had is_api_error_message, so Claude Code tags its API errors
-    cliTagsApiErrors: boolean;
+    // An assistant frame had an error but no is_api_error_message, so this Claude Code does not tag
+    // its API errors. A run with no error frame says nothing, so it stays false then.
+    cliLeavesApiErrorsUntagged: boolean;
     usageLimitRejected: boolean;
     reportedModel?: string;
     toolsUsed: string[];
@@ -147,7 +148,7 @@ export async function runAgent(input: AgentInput, runQuery = query): Promise<Age
     const q = runQuery({ prompt: prompt(), options });
 
     const facts: RunFacts = {
-        cliTagsApiErrors: false,
+        cliLeavesApiErrorsUntagged: false,
         usageLimitRejected: false,
         toolsUsed: [],
     };
@@ -316,8 +317,11 @@ function noteInternalApiErrorFields(message: SDKMessage, facts: RunFacts): void 
         facts.apiError = message.api_error;
     }
 
-    if ("is_api_error_message" in message && message.is_api_error_message === true) {
-        facts.cliTagsApiErrors = true;
+    const isTagged = "is_api_error_message" in message && message.is_api_error_message === true;
+    const isUntaggedErrorFrame =
+        message.type === "assistant" && message.error !== undefined && !isTagged;
+    if (isUntaggedErrorFrame) {
+        facts.cliLeavesApiErrorsUntagged = true;
     }
 }
 
@@ -391,7 +395,7 @@ function failure(facts: RunFacts, message: string, reason: FailureReason): Endin
 // "model_requires_usage_credits" (its rule, read in its binary). A bare "rate_limit" error is not:
 // it comes with every 429, also the short-lived "Server is temporarily limiting requests (not your
 // usage limit)", and on a subscription login Claude Code then sends a rate_limit_event "rejected"
-// for every 429 too, so that event only counts for a Claude Code that does not tag its API errors.
+// for every 429 too, so that event only counts for a Claude Code seen not to tag its API errors.
 // ponytail: api_error is @internal in Claude Code 2.1.332 (not in sdk.d.ts) and was read in its
 // binary, not seen from a used-up plan; re-check it after a Claude Code upgrade (the log has the
 // reason and the message). Ceiling: a real usage limit reads "busy, try again" if the field is
@@ -400,7 +404,7 @@ function errorKind(facts: RunFacts): AgentErrorKind {
     const { assistantError, apiError } = facts;
     const claudeCodeSaysUsageLimit =
         apiError === "usage_limit_reached" || apiError === "model_requires_usage_credits";
-    const rejectedOnUntaggedCli = !facts.cliTagsApiErrors && facts.usageLimitRejected;
+    const rejectedOnUntaggedCli = facts.cliLeavesApiErrorsUntagged && facts.usageLimitRejected;
     const hitUsageLimit =
         assistantError === "billing_error" || claudeCodeSaysUsageLimit || rejectedOnUntaggedCli;
     if (hitUsageLimit) {

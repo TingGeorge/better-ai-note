@@ -325,11 +325,14 @@ test("reports_server_error_for_an_api_5xx_and_unreachable_when_no_http_answer_ca
     expect(fromConnectionLost).toMatchObject({ outcome: "agent_failed", reason: "unreachable" });
 });
 
-test("reports_usage_limit_after_a_rejected_rate_limit_event", async () => {
+test("reports_usage_limit_after_a_rejected_rate_limit_event_on_a_cli_that_does_not_tag_api_errors", async () => {
     const fake = fakeClaudeCode({
         messages: [
             initMessage(SIX_TOOLS),
             { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
+            assistantErrorMessage("rate_limit", "Usage limit reached", {
+                is_api_error_message: undefined,
+            }),
             resultMessage({ is_error: true, result: "Usage limit reached" }),
         ],
         thenThrow: "Claude Code returned an error result: limit",
@@ -458,6 +461,18 @@ test("a_cli_that_does_not_tag_api_errors_falls_back_to_the_rejected_rate_limit_e
     expect(fromShortLived).toMatchObject({ outcome: "agent_failed", reason: "overloaded" });
 });
 
+// No API-error frame says nothing about whether Claude Code tags them, so the event does not count
+test("a_rejected_event_and_a_crash_without_an_api_error_frame_is_not_the_usage_limit", async () => {
+    const fake = fakeClaudeCode({
+        messages: [initMessage(SIX_TOOLS), REJECTED_EVENT],
+        thenThrow: "Claude Code process exited with code 1",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "crashed" });
+});
+
 // Untagged, so only the overage check keeps the fallback from calling the 5xx the usage limit
 test("a_rejected_event_while_on_extra_usage_does_not_turn_a_later_5xx_into_the_usage_limit", async () => {
     const fake = fakeClaudeCode({
@@ -480,11 +495,14 @@ test("a_rejected_event_while_on_extra_usage_does_not_turn_a_later_5xx_into_the_u
     expect(result).toMatchObject({ outcome: "agent_failed", reason: "server_error" });
 });
 
-test("a_rejected_memory_append_does_not_hide_a_usage_limit", async () => {
+test("a_rejected_memory_append_does_not_hide_a_usage_limit_on_a_cli_that_does_not_tag_api_errors", async () => {
     const fake = fakeClaudeCode({
         messages: [
             initMessage(SIX_TOOLS),
             { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
+            assistantErrorMessage("rate_limit", "Usage limit reached", {
+                is_api_error_message: undefined,
+            }),
             resultMessage({ is_error: true, result: "Usage limit reached" }),
             {
                 type: "system",
