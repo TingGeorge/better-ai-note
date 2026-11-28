@@ -1397,18 +1397,43 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     // MARK: NSWindowDelegate
 
     /// The close button and ⌘W close the note (Home shows); at Home they quit, as the start
-    /// window did: there is nothing else to show.
+    /// window did: there is nothing else to show. A Settings or Setup check panel in the page
+    /// closes first, the way a sheet keeps its window open.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if isBusy {
             return false
         }
 
-        if hasDocument {
-            closeNote()
-        } else {
-            NSApp.terminate(nil)
+        closePanelInPage { closed in
+            guard !closed, !self.isBusy else { return }
+
+            if self.hasDocument {
+                self.closeNote()
+            } else {
+                NSApp.terminate(nil)
+            }
         }
         return false
+    }
+
+    /// How long the page gets to say whether it closed a panel; a hung page must not keep the
+    /// window open.
+    private static let closePanelTimeout: TimeInterval = 1
+
+    /// The page closes its Settings or Setup check panel (close_panel); true when one was up and
+    /// closed. A page that is reloading, does not answer in time or does not know the method
+    /// closed nothing. Its answer may be a bare boolean or { closed }.
+    private func closePanelInPage(completion: @escaping (Bool) -> Void) {
+        guard ready else { return completion(false) }
+
+        let ask = { (done: @escaping (Bool) -> Void) in
+            self.call("close_panel") { result in
+                guard case .success(let value) = result else { return done(false) }
+
+                done(value.bool ?? value["closed"]?.bool ?? false)
+            }
+        }
+        answerWithin(Self.closePanelTimeout, else: false, ask, then: completion)
     }
 
     // MARK: Navigation: keep the page local, open links in the browser, handle downloads
