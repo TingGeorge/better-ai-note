@@ -447,6 +447,11 @@
     background: var(--color-bg-active);
     transition: none;
 }
+/* Dark: tertiary text on bg/active is 4.08:1; secondary while pressed or opening. */
+:root[data-theme="dark"] .home-recent-row:is(:active, .pending) .home-recent-path,
+:root[data-theme="dark"] .shell-sidebar-row:active .shell-sidebar-date {
+    color: var(--color-text-secondary);
+}
 /* The row's background reaches 8 px past its text, which stays where the design has it. */
 .home .home-recent-row {
     margin: 0 -8px;
