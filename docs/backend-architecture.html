@@ -604,6 +604,7 @@
     <div class="note" id="c-mcp" style="--c:#4a9eed">
       <h3>Canvas tools <span class="tag t-ok">已定</span></h3>
       <p><code>server/src/canvas/</code>：主檔 <code>index.ts</code>，六個工具在 <code>tools.ts</code>，連 App 的 socket 在 <code>app-socket.ts</code>。工具用 SDK 的 <code>createSdkMcpServer</code>（<code>type: "sdk"</code>）交給 Agent，不另開程式。整個伺服器只開一條連到 App 的 socket。以前的 Swift <code>excalidraw-mcp</code> 已拿掉（<code>1e779fd</code>）。</p>
+      <p><code>get_scene</code> 用 <code>add_elements</code> 吃的格式列出東西：由後往前（z-order），只列不是預設值的樣式，標籤是 <code>label: {id, text, 樣式}</code>，箭頭兩端是 <code>start</code>／<code>end: {id}</code>，還有 <code>frameId</code>；換掉 id 給回 <code>add_elements</code> 畫出來大致一樣（箭頭端點、elbow 箭頭等差異見 handoff），原樣給回 <code>update_elements</code> 不會改到東西。標籤的 id 只給複製用，不能當箭頭的一端或 frame 的 children。<code>update_elements</code> 能改標籤的樣式、把箭頭的一端接到別的東西或斷開、改 <code>frameId</code>；移 frame 時裡面的東西一起移。<code>add_elements</code> 的 frame 可以框住畫布上已有的東西。刪 frame 時裡面的東西留下、移出 frame，和 Excalidraw 自己的刪除一樣。工具還是六個，沒有 <code>zoom_to_fit</code> 參數。<span class="tag t-unv">未驗證</span> 用真的模型試</p>
     </div>
     <div class="note" id="c-stt" style="--c:#4a9eed">
       <h3>STT module <span class="tag t-ok">已定</span></h3>
@@ -889,7 +890,7 @@ Authorization: Bearer &lt;token&gt;
     <div class="row"><b>不自動重試</b><span>重試會多花一次額度，由使用者決定。<span class="tag t-ok">已定</span></span></div>
     <div class="row" id="row-busy"><b>一次只跑一個</b><span><span class="tag t-ok">已定</span> 兩個請求同時寫同一個記憶檔會寫壞；一次只開一份筆記，所以用最簡單的做法：整個伺服器一次一個，第二個回 <code>busy</code>。</span></div>
     <div class="row"><b>做到一半失敗或取消</b><span><span class="tag t-ok">已定</span> AI 的修改在網頁的草稿裡，收到 <code>done</code> 才一次放上畫布（一次 <code>updateScene</code>，一個 ⌘Z）。其他結果把草稿丟掉，畫布不變。這是網頁那邊的事，伺服器沒有為它改。</span></div>
-    <div class="row"><b>草稿怎麼套</b><span>只套 AI 改過的東西，套在「現在的」畫布上，所以使用者同時做的修改會留著。同一個東西兩邊都改了：使用者的版本留下，AI 對它的修改丟掉，和它綁在一起的（框裡的字、接著它的箭頭、frame 裡的東西）也一起丟掉。AI 什麼都沒真的改：不產生 undo 步驟。做法來自 <a href="experiments/draft-apply.mjs"><code>experiments/draft-apply.mjs</code></a>（headless Chromium，沒有模型）。<span class="tag t-unv">未驗證</span> 在重新 build 的 App 裡用真的模型試</span></div>
+    <div class="row"><b>草稿怎麼套</b><span>只套 AI 改過的東西，套在「現在的」畫布上，所以使用者同時做的修改會留著。同一個東西兩邊都改了：使用者的版本留下，AI 對它的修改丟掉，和它綁在一起的（框裡的字、接著它的箭頭、frame 裡的東西）也一起丟掉；畫布上的版本和 AI 的版本都算，所以 AI 把東西移出使用者改過的 frame，也整組丟掉。AI 什麼都沒真的改：不產生 undo 步驟。做法來自 <a href="experiments/draft-apply.mjs"><code>experiments/draft-apply.mjs</code></a>（headless Chromium，沒有模型）。<span class="tag t-unv">未驗證</span> 在重新 build 的 App 裡用真的模型試</span></div>
     <div class="row"><b>取消要傳到工具</b><span><span class="tag t-ok">已定</span> 每個畫布工具都把 <code>extra.signal</code> 交給 socket 那一層。工具跑在伺服器自己裡面，請求取消後不會自己停：實驗裡沒做這件事，取消 3 秒後還是畫上去了。</span></div>
   </div>
 

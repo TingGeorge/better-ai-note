@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { callAsApp } from "./fake-app.mjs";
-import { NOTE_OPEN, startHarness, waitFor } from "./harness.mjs";
+import { NOTE_OPEN, settled, startHarness, waitFor } from "./harness.mjs";
 
 const ok = (res) => {
   assert.equal(res.ok, true, `bridge error: ${res.error}`);
@@ -50,11 +50,11 @@ test("bridge operations", async (t) => {
     assert.deepEqual(res.created.map((e) => e.id).sort(), ["a", "ab", "b", "note"]);
     const scene = ok(await callAsApp(h, "get_scene"));
     const byId = Object.fromEntries(scene.elements.map((e) => [e.id, e]));
-    assert.equal(byId.a.label, "Start");
-    assert.equal(byId.b.label, "End");
-    assert.equal(byId.ab.label, "go");
-    assert.equal(byId.ab.start, "a");
-    assert.equal(byId.ab.end, "b");
+    assert.equal(byId.a.label.text, "Start");
+    assert.equal(byId.b.label.text, "End");
+    assert.equal(byId.ab.label.text, "go");
+    assert.deepEqual(byId.ab.start, { id: "a" });
+    assert.deepEqual(byId.ab.end, { id: "b" });
     assert.deepEqual(byId.a.arrowIds, ["ab"]);
     assert.deepEqual(byId.b.arrowIds, ["ab"]);
     // routed from the right edge of a to the left edge of b
@@ -74,7 +74,7 @@ test("bridge operations", async (t) => {
       }),
     );
     const byId = Object.fromEntries(ok(await callAsApp(h, "get_scene")).elements.map((e) => [e.id, e]));
-    assert.equal(byId.bc.start, "b");
+    assert.deepEqual(byId.bc.start, { id: "b" });
     assert.deepEqual(byId.b.arrowIds.sort(), ["ab", "bc"]);
   });
 
@@ -97,7 +97,7 @@ test("bridge operations", async (t) => {
     assert.equal(after.a.y, 300);
     assert.notDeepEqual(after.ab.points, before.ab.points, "arrow re-routed");
     assert.ok(after.ab.y > before.ab.y, "arrow start moved down with a");
-    assert.equal(after.b.label, "Finish line");
+    assert.equal(after.b.label.text, "Finish line");
     assert.equal(after.b.backgroundColor, "#ffc9c9");
     const json = JSON.parse(ok(await h.call("get_scene_json")).json);
     const rect = json.elements.find((e) => e.id === "a");
@@ -116,7 +116,7 @@ test("bridge operations", async (t) => {
     );
     assert.ok(res.created.length >= 5, `created ${res.created.length}`);
     assert.ok(res.bounds.x > before.bounds.x + before.bounds.width, "placed right of existing content");
-    const labels = ok(await callAsApp(h, "get_scene")).elements.map((e) => e.label).filter(Boolean);
+    const labels = ok(await callAsApp(h, "get_scene")).elements.map((e) => e.label?.text).filter(Boolean);
     for (const l of ["Plan", "Works?", "Ship"]) assert.ok(labels.includes(l), `missing ${l}`);
     const bad = await callAsApp(h, "add_mermaid", { definition: "flowchart LR\n A --> " });
     assert.equal(bad.ok, false);
@@ -142,7 +142,7 @@ test("bridge operations", async (t) => {
     const byId = Object.fromEntries(ok(await callAsApp(h, "get_scene")).elements.map((e) => [e.id, e]));
     assert.equal(byId.c, undefined);
     assert.equal(byId.bc.end, undefined);
-    assert.equal(byId.bc.start, "b");
+    assert.deepEqual(byId.bc.start, { id: "b" });
   });
 
   await t.test("dirty tracking and save/load round trip", async () => {
@@ -321,6 +321,401 @@ test("update: text for a shape without a label becomes its label and moves with 
   const arrow = routed.find((e) => e.id === "down");
   assert.ok(top.height > 60, "the shape grew");
   assert.equal(Math.round(arrow.y), Math.round(top.y + top.height + 6), "the arrow starts ARROW_GAP (6) below the grown edge");
+});
+
+test("canvas tools: get_scene in add_elements' form, label style, arrow ends, frames", async (t) => {
+  const h = await startHarness();
+  t.after(() => h.close());
+  const drawn = async () => JSON.parse(ok(await h.call("get_scene_json")).json).elements;
+  const saved = async () => Object.fromEntries((await drawn()).map((e) => [e.id, e]));
+  const listed = async () => Object.fromEntries(ok(await callAsApp(h, "get_scene")).elements.map((e) => [e.id, e]));
+  const labelOf = (byId, id) => Object.values(byId).find((e) => e.containerId === id);
+  const refs = (e) => (e.boundElements ?? []).map((b) => b.id).sort();
+  const update = (updates) => callAsApp(h, "update_elements", { updates });
+  const box = (id, x, y) => ({ type: "rectangle", id, x, y, width: 100, height: 80 });
+  const centre = (e) => [e.x + e.width / 2, e.y + e.height / 2];
+  const distance = ([x1, y1], [x2, y2]) => Math.hypot(x2 - x1, y2 - y1);
+  const absolute = (a) => a.points.map(([x, y]) => [Math.round(a.x + x), Math.round(a.y + y)]);
+
+  await t.test("get_scene lists only the style that is not the default, labels with their id, ends as {id}", async () => {
+    ok(await callAsApp(h, "add_elements", { elements: [
+      { type: "rectangle", id: "plain", x: 0, y: 0, width: 120, height: 60, label: { text: "P" } },
+      {
+        type: "rectangle", id: "styled", x: 300, y: 0, width: 160, height: 100, strokeColor: "#1971c2",
+        backgroundColor: "#a5d8ff", fillStyle: "hachure", strokeWidth: 4, strokeStyle: "dashed", roughness: 0,
+        opacity: 50, roundness: { type: 3 },
+        label: { text: "S", fontSize: 28, fontFamily: 3, strokeColor: "#e03131", textAlign: "left", verticalAlign: "top" },
+      },
+      { type: "text", id: "note", x: 0, y: 200, text: "hello", textAlign: "center", fontFamily: 2 },
+      { type: "arrow", id: "link", start: { id: "plain" }, end: { id: "styled" }, startArrowhead: "dot", endArrowhead: null },
+    ] }));
+
+    const byId = await listed();
+    const canvas = await saved();
+
+    assert.deepEqual(Object.keys(byId.plain).sort(), ["arrowIds", "height", "id", "label", "type", "width", "x", "y"]);
+    assert.deepEqual(byId.plain.label, { id: labelOf(canvas, "plain").id, text: "P" });
+    const { id, type, x, y, width, height, label, arrowIds, ...style } = byId.styled;
+    assert.deepEqual(style, {
+      strokeColor: "#1971c2", backgroundColor: "#a5d8ff", fillStyle: "hachure", strokeWidth: 4,
+      strokeStyle: "dashed", roughness: 0, opacity: 50, roundness: { type: 3 },
+    });
+    assert.deepEqual(label, {
+      id: labelOf(canvas, "styled").id, text: "S", fontSize: 28, fontFamily: 3, strokeColor: "#e03131",
+      textAlign: "left", verticalAlign: "top",
+    });
+    assert.deepEqual(byId.note, {
+      id: "note", type: "text", x: 0, y: 200, width: byId.note.width, height: byId.note.height,
+      text: "hello", fontFamily: 2, textAlign: "center",
+    }, "a centred text is listed, and drawn, at the x, y it was given");
+    assert.deepEqual([byId.link.start, byId.link.end], [{ id: "plain" }, { id: "styled" }]);
+    assert.equal(byId.link.startArrowhead, "dot");
+    assert.equal(byId.link.endArrowhead, null);
+    const labels = new Set(Object.values(canvas).filter((e) => e.containerId).map((e) => e.id));
+    const order = (await drawn()).filter((e) => !labels.has(e.id)).map((e) => e.id);
+    assert.deepEqual(Object.keys(byId), order, "back to front");
+  });
+
+  await t.test("update_elements: label as an object sets the label's style", async () => {
+    ok(await update([{ id: "plain", label: { fontSize: 36, strokeColor: "#2f9e44", textAlign: "right", verticalAlign: "bottom" } }]));
+
+    let canvas = await saved();
+    const text = labelOf(canvas, "plain");
+    assert.equal(text.originalText, "P", "the text stays");
+    assert.deepEqual([text.fontSize, text.strokeColor, text.textAlign, text.verticalAlign], [36, "#2f9e44", "right", "bottom"]);
+    const shape = canvas.plain;
+    assert.equal(Math.round(text.x + text.width), Math.round(shape.x + shape.width - 5), "right-aligned inside the padding");
+    assert.equal(Math.round(text.y + text.height), Math.round(shape.y + shape.height - 5), "at the bottom");
+    assert.equal((await listed()).plain.label.fontSize, 36);
+
+    ok(await update([{ id: "plain", label: "Q" }]));
+    canvas = await saved();
+    assert.equal(labelOf(canvas, "plain").originalText, "Q", "a string is still the text");
+    assert.equal(labelOf(canvas, "plain").fontSize, 36, "and keeps the style");
+
+    ok(await callAsApp(h, "add_elements", { elements: [box("bare", 600, 0)] }));
+    const refused = await update([{ id: "bare", label: { strokeColor: "#e03131" } }]);
+    assert.match(refused.error, /no label to style/);
+    ok(await update([{ id: "bare", label: { text: "B", strokeColor: "#e03131", textAlign: "left" } }]));
+    canvas = await saved();
+    const made = labelOf(canvas, "bare");
+    assert.deepEqual([made.originalText, made.strokeColor, made.textAlign], ["B", "#e03131", "left"], "a new label takes the style");
+    assert.equal(Math.round(made.x), 600 + 5, "left-aligned inside the padding");
+  });
+
+  await t.test("update_elements: start and end attach an arrow elsewhere or detach it, one undo step each", async () => {
+    ok(await callAsApp(h, "add_elements", { elements: [
+      box("a1", 0, 600), box("a2", 300, 600), box("a3", 300, 800),
+      { type: "arrow", id: "a12", start: { id: "a1" }, end: { id: "a2" }, label: { text: "go" } },
+      { type: "arrow", id: "bent", x: 50, y: 686, points: [[0, 0], [150, 100], [300, 0]], start: { id: "a1" }, end: { id: "a2" } },
+    ] }));
+    const before = await saved();
+
+    ok(await update([{ id: "a12", end: { id: "a3" } }]));
+
+    let canvas = await saved();
+    assert.equal(canvas.a12.endBinding.elementId, "a3");
+    assert.deepEqual(refs(canvas.a2), ["bent"], "the old end lets go of it");
+    assert.deepEqual(refs(canvas.a3), ["a12"]);
+    const end = absolute(canvas.a12).at(-1);
+    assert.ok(distance(end, centre(canvas.a3)) < distance(end, centre(canvas.a2)), "drawn to a3");
+    const goLabel = labelOf(canvas, "a12");
+    const [from, to] = absolute(canvas.a12);
+    assert.ok(distance(centre(goLabel), [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]) < 2, "its label moved along");
+
+    ok(await h.call("edit", { action: "undo" }));
+    canvas = await saved();
+    assert.equal(canvas.a12.endBinding.elementId, "a2", "one ⌘Z undoes it");
+    assert.deepEqual(refs(canvas.a2), ["a12", "bent"]);
+    assert.deepEqual(refs(canvas.a3), []);
+    // Excalidraw's undo fits a re-bound arrow to its shapes itself, so it may end a pixel off.
+    const undoneEnd = absolute(canvas.a12).at(-1);
+    assert.ok(distance(undoneEnd, absolute(before.a12).at(-1)) < 2, `back on a2: ${undoneEnd}`);
+
+    const bound = canvas.a12;
+    ok(await update([{ id: "a12", start: null }]));
+    canvas = await saved();
+    assert.equal(canvas.a12.startBinding, null);
+    assert.deepEqual(refs(canvas.a1), ["bent"]);
+    assert.deepEqual([canvas.a12.x, canvas.a12.y, canvas.a12.points], [bound.x, bound.y, bound.points],
+      "a detached arrow stays where it is");
+
+    // Giving back what get_scene lists changes nothing; a bent arrow keeps its bends.
+    // (Excalidraw's own undo above re-fitted this bent arrow, as it does after any AI step that
+    // touched a shape it is bound to, so it is compared with what it is now.)
+    const listedBent = (await listed()).bent;
+    const unbent = (await saved()).bent;
+    ok(await update([{ id: "bent", start: listedBent.start, end: listedBent.end }]));
+    assert.deepEqual((await saved()).bent.points, unbent.points);
+    ok(await update([{ id: "bent", end: { id: "a3" } }]));
+    const bent = (await saved()).bent;
+    assert.deepEqual(absolute(bent).slice(0, 2), absolute(unbent).slice(0, 2), "the start and the bend stay");
+    const bentEnd = absolute(bent).at(-1);
+    assert.ok(distance(bentEnd, centre(canvas.a3)) < 60, `the end moved onto a3: ${bentEnd}`);
+
+    assert.match((await update([{ id: "a1", start: { id: "a2" } }])).error, /only arrows/);
+    assert.match((await update([{ id: "a12", end: { id: "nope" } }])).error, /unknown element "nope"/);
+    assert.match((await update([{ id: "a12", end: "a2" }])).error, /must be/);
+  });
+
+  await t.test("frames: children already on the canvas, frameId, moving a frame moves them, deleting it keeps them", async () => {
+    ok(await callAsApp(h, "add_elements", { elements: [
+      { type: "rectangle", id: "k1", x: 0, y: 1000, width: 100, height: 60 },
+      { type: "rectangle", id: "k2", x: 200, y: 1000, width: 100, height: 60, label: { text: "K" } },
+      { type: "rectangle", id: "k3", x: 400, y: 1000, width: 100, height: 60 },
+      { type: "arrow", id: "kk", start: { id: "k1" }, end: { id: "k2" } },
+    ] }));
+
+    ok(await callAsApp(h, "add_elements", { elements: [{ type: "frame", id: "fr", children: ["k1", "k2"], name: "Group" }] }));
+
+    let canvas = await saved();
+    const k2Label = labelOf(canvas, "k2").id;
+    assert.deepEqual([canvas.k1.frameId, canvas.k2.frameId, canvas[k2Label].frameId, canvas.k3.frameId], ["fr", "fr", "fr", null]);
+    const { x, y, width, height } = canvas.fr;
+    assert.deepEqual([x, y, width, height].map(Math.round), [-10, 990, 320, 80], "the frame fits its children");
+    assert.equal((await listed()).k1.frameId, "fr");
+
+    assert.match((await update([{ id: "k3", frameId: "k1" }])).error, /not a frame/);
+    ok(await update([{ id: "k3", frameId: "fr" }]));
+    assert.equal((await saved()).k3.frameId, "fr");
+
+    const before = await saved();
+    ok(await update([{ id: "fr", x: before.fr.x + 100, y: before.fr.y + 50 }]));
+    canvas = await saved();
+    for (const id of ["k1", "k2", "k3", k2Label, "kk"]) {
+      const shift = [canvas[id].x - before[id].x, canvas[id].y - before[id].y].map(Math.round);
+      assert.deepEqual(shift, [100, 50], `${id} moved with the frame`);
+    }
+
+    // A new element joins an existing frame by its frameId, as get_scene lists it; its label too.
+    ok(await callAsApp(h, "add_elements", { elements: [
+      { type: "rectangle", id: "k4", x: 150, y: 1100, width: 60, height: 30, frameId: "fr", label: { text: "4" } },
+    ] }));
+    canvas = await saved();
+    assert.deepEqual([canvas.k4.frameId, labelOf(canvas, "k4").frameId], ["fr", "fr"]);
+    const notAFrame = await callAsApp(h, "add_elements", { elements: [{ type: "rectangle", id: "k5", x: 0, y: 0, frameId: "k1" }] });
+    assert.match(notAFrame.error, /not a frame/);
+
+    // Excalidraw's own delete (actionDeleteSelected, 0.18.1) keeps a frame's children and takes them out of it.
+    ok(await callAsApp(h, "delete_elements", { ids: ["fr"] }));
+    canvas = await saved();
+    assert.equal(canvas.fr, undefined);
+    for (const id of ["k1", "k2", "k3", "k4", k2Label, labelOf(canvas, "k4").id]) {
+      assert.equal(canvas[id].frameId, null, `${id} is kept, out of the frame`);
+    }
+  });
+
+  await t.test("no page errors", () => {
+    assert.deepEqual(h.errors, []);
+  });
+});
+
+test("canvas tools: label ids, echoing get_scene, z-order, label opacity, arrow ends, frames", async (t) => {
+  const h = await startHarness();
+  t.after(() => h.close());
+  const drawn = async () => JSON.parse(ok(await h.call("get_scene_json")).json).elements;
+  const saved = async () => Object.fromEntries((await drawn()).map((e) => [e.id, e]));
+  const listing = async () => ok(await callAsApp(h, "get_scene")).elements;
+  const labelOf = (byId, id) => Object.values(byId).find((e) => e.containerId === id);
+  const add = (elements) => callAsApp(h, "add_elements", { elements });
+  const update = (updates) => callAsApp(h, "update_elements", { updates });
+  const box = (id, x, y) => ({ type: "rectangle", id, x, y, width: 100, height: 80 });
+  const geometry = (e) => ({
+    x: e.x, y: e.y, width: e.width, height: e.height, points: e.points, start: e.startBinding, end: e.endBinding,
+  });
+  // A copy of listed elements: new ids (the labels' too), moved down by `dy`
+  const copyOf = (id) => `copy-${id}`;
+  const copies = (listed, dy) => listed.map((e) => {
+    const copy = { ...e, id: copyOf(e.id), y: e.y + dy };
+    if (e.label) {
+      copy.label = { ...e.label, id: copyOf(e.label.id) };
+    }
+    for (const end of ["start", "end"]) {
+      if (e[end]) {
+        copy[end] = { id: copyOf(e[end].id) };
+      }
+    }
+    if (e.frameId) {
+      copy.frameId = copyOf(e.frameId);
+    }
+    delete copy.arrowIds;
+    return copy;
+  });
+
+  await t.test("a label's id is refused as a target, a frame child or an element to update", async () => {
+    ok(await add([{ ...box("lab-box", 0, 0), label: { text: "hi" } }, box("lab-other", 300, 0)]));
+    const labelId = (await listing()).find((e) => e.id === "lab-box").label.id;
+    const named = /is the label of "lab-box"; use "lab-box"/;
+
+    const arrow = await add([{ type: "arrow", id: "lab-arrow", start: { id: "lab-other" }, end: { id: labelId } }]);
+    const child = await add([{ type: "frame", id: "lab-frame", children: [labelId], name: "F" }]);
+    const restyled = await update([{ id: labelId, fontSize: 40 }]);
+    ok(await add([{ type: "arrow", id: "lab-ok", start: { id: "lab-other" }, end: { id: "lab-box" } }]));
+    const rebound = await update([{ id: "lab-ok", end: { id: labelId } }]);
+
+    for (const refused of [arrow, child, restyled, rebound]) {
+      assert.match(refused.error ?? "", named);
+    }
+    const canvas = await saved();
+    assert.deepEqual(canvas[labelId].boundElements ?? [], [], "nothing is bound to the label");
+    assert.equal(canvas[labelId].frameId, null);
+  });
+
+  await t.test("giving get_scene's listing back to update_elements leaves the drawing as it was", async () => {
+    ok(await add([
+      { ...box("echo-p", 100.04, 500.03), label: { text: "P" } },
+      { type: "ellipse", id: "echo-q", x: 400.07, y: 520.02, width: 130, height: 90, label: { text: "Q" } },
+      { type: "arrow", id: "echo-a", start: { id: "echo-p" }, end: { id: "echo-q" }, label: { text: "to" } },
+      { type: "text", id: "echo-t", x: 0.03, y: 700.04, text: "centred", textAlign: "center" },
+      box("echo-in", 620.03, 520.01),
+      { type: "frame", id: "echo-f", x: 600.04, y: 500.04, width: 300, height: 200, name: "F", children: ["echo-in"] },
+    ]));
+    const before = await saved();
+    const listed = (await listing()).filter((e) => e.id.startsWith("echo-"));
+
+    ok(await update(listed));
+
+    const after = await saved();
+    for (const [id, e] of Object.entries(before)) {
+      assert.deepEqual(geometry(after[id]), geometry(e), `${id} is unchanged`);
+    }
+  });
+
+  await t.test("add_elements keeps the given order back to front, in a round trip too", async () => {
+    const order = ["z-p", "z-q", "z-a", "z-cover"];
+
+    ok(await add([
+      box("z-p", 0, 900), box("z-q", 300, 900),
+      { type: "arrow", id: "z-a", start: { id: "z-p" }, end: { id: "z-q" } },
+      { ...box("z-cover", 150, 900), backgroundColor: "#ffc9c9", fillStyle: "solid" },
+    ]));
+    const listed = (await listing()).filter((e) => order.includes(e.id));
+    ok(await add(copies(listed, 300)));
+
+    const ids = (await drawn()).map((e) => e.id);
+    assert.deepEqual(ids.filter((id) => order.includes(id)), order, "the arrow stays under the filled shape");
+    assert.deepEqual(ids.filter((id) => id.startsWith("copy-z-")), order.map(copyOf), "and so does its copy");
+  });
+
+  await t.test("a label's opacity, groupIds and lock: listed, kept in a round trip, changed with its shape",
+    async () => {
+    ok(await add([
+      { ...box("op-faint", 0, 1300), opacity: 40, groupIds: ["op-group"], locked: true, label: { text: "faint" } },
+      { ...box("op-hidden", 300, 1300), label: { text: "hidden", opacity: 0 } },
+    ]));
+    const listed = (await listing()).filter((e) => e.id.startsWith("op-"));
+    const byId = Object.fromEntries(listed.map((e) => [e.id, e]));
+    ok(await add(copies(listed, 300)));
+
+    const canvas = await saved();
+    assert.equal(byId["op-faint"].label.opacity, undefined, "listed only when it differs from its shape's");
+    assert.equal(byId["op-hidden"].label.opacity, 0);
+    for (const id of ["op-faint", copyOf("op-faint")]) {
+      const label = labelOf(canvas, id);
+      assert.deepEqual([label.opacity, label.groupIds, label.locked], [40, ["op-group"], true], `${id}'s label`);
+    }
+    for (const id of ["op-hidden", copyOf("op-hidden")]) {
+      assert.equal(labelOf(canvas, id).opacity, 0, `${id}'s label stays hidden`);
+    }
+
+    ok(await update([{ id: "op-faint", opacity: 70 }, { id: "op-hidden", label: { opacity: 50 } }]));
+    const changed = await saved();
+    assert.equal(labelOf(changed, "op-faint").opacity, 70, "the shape's opacity applies to its label");
+    assert.equal(labelOf(changed, "op-hidden").opacity, 50);
+  });
+
+  await t.test("an arrow's end attached to the element at its other end is refused; swapping the ends is not",
+    async () => {
+    ok(await add([
+      box("self-p", 0, 1900), box("self-q", 300, 1900),
+      { type: "arrow", id: "self-a", start: { id: "self-p" }, end: { id: "self-q" } },
+    ]));
+
+    const refused = await update([{ id: "self-a", end: { id: "self-p" } }]);
+    ok(await update([{ id: "self-a", start: { id: "self-q" }, end: { id: "self-p" } }]));
+
+    assert.match(refused.error ?? "", /needs explicit x, y and points/);
+    const arrow = (await saved())["self-a"];
+    assert.deepEqual([arrow.startBinding.elementId, arrow.endBinding.elementId], ["self-q", "self-p"]);
+    assert.ok(arrow.width > 100, `still drawn between the two: ${arrow.width}`);
+  });
+
+  await t.test("moving a frame re-routes an arrow from inside it to a shape outside, which stays attached",
+    async () => {
+    ok(await add([
+      box("fm-in", 0, 2300), box("fm-out", 400, 2300),
+      { type: "arrow", id: "fm-a", start: { id: "fm-in" }, end: { id: "fm-out" } },
+    ]));
+    ok(await add([{ type: "frame", id: "fm-f", children: ["fm-in", "fm-a"], name: "F" }]));
+    const before = await saved();
+
+    ok(await update([{ id: "fm-f", x: before["fm-f"].x, y: before["fm-f"].y + 300 }]));
+
+    const after = await saved();
+    const arrow = after["fm-a"];
+    const [startX, startY] = [arrow.x, arrow.y];
+    const [endX, endY] = [arrow.x + arrow.points.at(-1)[0], arrow.y + arrow.points.at(-1)[1]];
+    const out = after["fm-out"];
+    // Within ARROW_GAP (6) and a little of the shape's box
+    const near = (e, [x, y]) => x > e.x - 8 && x < e.x + e.width + 8 && y > e.y - 8 && y < e.y + e.height + 8;
+    assert.ok(near(after["fm-out"], [endX, endY]), `the end stays on fm-out: ${[endX, endY]}`);
+    assert.equal(after["fm-in"].y, before["fm-in"].y + 300, "the shape inside moved with the frame");
+    assert.ok(near(after["fm-in"], [startX, startY]), `the start moved with it: ${[startX, startY]}`);
+  });
+
+  await t.test("a label set right or bottom in an ellipse or diamond sits where Excalidraw puts it", async () => {
+    const corner = { textAlign: "right", verticalAlign: "bottom" };
+    ok(await add([
+      { type: "ellipse", id: "al-e", x: 300, y: 2700, width: 200, height: 160, label: { text: "e", ...corner } },
+      { type: "diamond", id: "al-d", x: 600, y: 2700, width: 200, height: 160, label: { text: "d", ...corner } },
+    ]));
+    const placedByExcalidraw = await saved();
+
+    const red = { strokeColor: "#e03131" };
+    ok(await update([{ id: "al-e", label: red }, { id: "al-d", label: red }]));
+
+    const relaidOut = await saved();
+    for (const id of ["al-e", "al-d"]) {
+      const [was, is] = [labelOf(placedByExcalidraw, id), labelOf(relaidOut, id)];
+      const samePlace = Math.abs(is.x - was.x) < 0.01 && Math.abs(is.y - was.y) < 0.01;
+      assert.ok(samePlace, `${id}: ${[was.x, was.y]} -> ${[is.x, is.y]}`);
+    }
+  });
+
+  await t.test("a loaded drawing given back to update_elements: Virgil, fine angles and labels stay", async () => {
+    const common = { isDeleted: false, groupIds: [], frameId: null, link: null, locked: false, roundness: null };
+    const text = { fontSize: 20, fontFamily: 1, lineHeight: 1.25, verticalAlign: "top" };
+    const scene = { type: "excalidraw", version: 2, source: "test", appState: {}, files: {}, elements: [
+      {
+        ...common, id: "vr", type: "rectangle", x: 0.03, y: 0, width: 200, height: 100, angle: 0.52361,
+        boundElements: [{ type: "text", id: "vr-label" }],
+      },
+      {
+        ...common, ...text, id: "vr-label", type: "text", x: 75, y: 37.5, width: 50, height: 25, angle: 0.52361,
+        text: "hello", originalText: "hello", textAlign: "center", verticalAlign: "middle", containerId: "vr",
+        autoResize: true,
+      },
+      {
+        ...common, ...text, id: "vt", type: "text", x: 0, y: 300, width: 200, height: 50, angle: 0,
+        text: "a long text that\nwraps", originalText: "a long text that wraps", textAlign: "left",
+        containerId: null, autoResize: false,
+      },
+    ] };
+    ok(await h.call("load_scene_json", { json: JSON.stringify(scene) }));
+    const versionless = (e) => {
+      const { version, versionNonce, updated, ...rest } = e;
+      return rest;
+    };
+    const before = (await drawn()).map(versionless);
+
+    ok(await update(await listing()));
+
+    assert.deepEqual((await drawn()).map(versionless), before);
+  });
+
+  await t.test("no page errors", () => {
+    assert.deepEqual(h.errors, []);
+  });
 });
 
 test("restores the saved session", async (t) => {
@@ -523,7 +918,10 @@ test("the screens around the canvas", async (t) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
   const texts = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel);
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   const sent = (type) => h.messages.filter((m) => m.type === type);
   /** A saved drawing with one solid rectangle, as load_scene_json takes it. */
   const sceneWith = (x, y, width, height) => JSON.stringify({
@@ -626,6 +1024,11 @@ test("the screens around the canvas", async (t) => {
     assert.deepEqual(await texts(".home-recent-name"), recent.slice(0, 5).map((n) => n.name));
     assert.deepEqual(await texts(".home-recent-path"), recent.slice(0, 5).map((n) => n.location));
     assert.deepEqual(await texts(".home-view-all"), ["View all (6)"]);
+    // the row's pressed background reaches 8 px past the column; its text stays on the column's edges
+    const [row, name, path, header] = await Promise.all(
+      [".home-recent-row", ".home-recent-name", ".home-recent-path", ".home-recent-header"].map(rect));
+    assert.deepEqual([row.x, row.right], [header.x - 8, header.right + 8]);
+    assert.deepEqual([name.x, path.right], [header.x, header.right]);
     const label = await p.evaluate(() => document.querySelector(".home-recent-row").getAttribute("aria-label"));
     assert.equal(label, "ai-note-test, ~/Desktop", "read as name, then location");
     await p.click(".home-view-all");
@@ -752,6 +1155,29 @@ test("the screens around the canvas", async (t) => {
     assert.equal(sent("openRecentNote").length, opened, "the open note is already shown");
     await p.click(".shell-sidebar-row:nth-of-type(2)");
     assert.deepEqual(sent("openRecentNote").at(-1), { type: "openRecentNote", path: "/Users/me/Trip plan" });
+    // the clicked row is marked at once, before the shell answers; the open note stays the current page
+    assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), ["Trip plan"]);
+    assert.deepEqual(await texts('.shell-sidebar-row[aria-current="page"] .shell-sidebar-name'), ["ai-note-test"]);
+    // no answer (the shell ignored the click): the mark goes back after 1.5 s
+    await waitFor(async () => (await texts(".shell-sidebar-row.selected .shell-sidebar-name")).join() === "ai-note-test",
+      2500, "the mark back on the open note");
+    // a state push about something else (the same note open) keeps the mark on the clicked row
+    const marked = () => texts(".shell-sidebar-row.selected .shell-sidebar-name");
+    await p.click(".shell-sidebar-row:nth-of-type(2)");
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: { ...found, version: "2.1.333" } });
+    assert.deepEqual(await marked(), ["Trip plan"], "an unrelated push keeps the mark");
+    // the clicked note left the list: the mark goes back to the open note
+    await setState({ note: recent[0], recentNotes: recent.filter((n) => n !== recent[1]), claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "the clicked note left the list");
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "back in the list, not marked again");
+    // the clicked note opens: the mark and the current page are on it
+    await p.click(".shell-sidebar-row:nth-of-type(2)");
+    await setState({ note: recent[1], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["Trip plan"]);
+    assert.deepEqual(await texts('.shell-sidebar-row[aria-current="page"] .shell-sidebar-name'), ["Trip plan"]);
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "the next note's own mark");
     const opens = sent("menu").filter((m) => m.action === "open").length;
     await p.click(".shell-sidebar-open-other");
     assert.equal(sent("menu").filter((m) => m.action === "open").length, opens + 1);
@@ -1111,7 +1537,10 @@ test("AI requests", async (t) => {
   const sends = () => h.messages.filter((m) => m.type === "aiSend");
   const text = (sel) => p.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   // The canvas itself (status), not the AI's draft.
   const count = async () => ok(await h.call("status")).elementCount;
   const pngSize = (base64) => {
@@ -1169,6 +1598,7 @@ test("AI requests", async (t) => {
     assert.equal(await exists('[role="status"]'), true, "the live region is there before anything happens");
     await p.click(".ai-button");
     await waitFor(() => exists(".ai-input"), 3000, "input");
+    await settled(p, ".ai-input");
     const input = await p.evaluate(() => ({
       placeholder: document.querySelector(".ai-input input").placeholder,
       label: document.querySelector(".ai-input input").getAttribute("aria-label"),
@@ -1228,7 +1658,7 @@ test("AI requests", async (t) => {
     assert.equal(inLiveRegion, true, "in the live region");
   });
 
-  ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: [
+  ok(await callAsApp(h, "add_elements", { elements: [
     {
       type: "rectangle", id: "box", x: 200, y: 300, width: 200, height: 100,
       backgroundColor: "#a5d8ff", fillStyle: "solid",
@@ -1277,6 +1707,7 @@ test("AI requests", async (t) => {
     assert.deepEqual([button.x, button.y, button.width], [400 + 4 + 8, 300 - 4 - 36, 28]);
     await p.click(".ai-floating-button");
     await waitFor(() => exists(".ai-input"), 3000, "input");
+    await settled(p, ".ai-input");
     const input = await p.evaluate(() => ({
       chip: document.querySelector(".ai-chip")?.textContent,
       placeholder: document.querySelector(".ai-input input").placeholder,
@@ -1325,7 +1756,9 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-pill"), true, "still working until the app answers");
     const cancelled = await answer({ error: "cancelled" });
     assert.deepEqual(cancelled, { message: "Cancelled. Nothing on the canvas was changed.", action: null });
-    assert.equal(await exists(".ai-placeholder"), false);
+    assert.equal(await exists(".ai-placeholder:not([data-leaving])"), false);
+    // its copy dissolves (ai.css, 180 ms)
+    await waitFor(async () => !(await exists(".ai-placeholder")), 1000, "the placeholder gone");
   });
 
   await t.test("memory_status: the pill reads Organizing memory… only while the request waits for it", async () => {
@@ -1363,7 +1796,7 @@ test("AI requests", async (t) => {
     assert.deepEqual([sends().at(-1).request, sends().at(-1).selectedIds], ["Add a title", ["box"]]);
     // what the AI's tools would do meanwhile
     const title = { type: "text", id: "title", x: 200, y: 250, text: "Title" };
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [title] }));
+    ok(await h.call("add_elements", { elements: [title] }));
     const done = await answer({ status: "done", message: "I added a title above the box." });
     assert.deepEqual(done, { message: "I added a title above the box.", action: "Undo" });
     await waitFor(() => h.messages.filter((m) => m.type === "editState").at(-1)?.hasSelection === false, 3000,
@@ -1371,14 +1804,129 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-floating-button"), false);
     await p.click(".ai-toast-action");
     await waitFor(async () => (await count()) === 1, 3000, "undone");
-    assert.equal(await exists(".ai-toast"), false);
+    assert.equal(await exists(".ai-toast:not([data-leaving])"), false);
+    // its copy leaves (ai.css, 120 ms)
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the toast gone");
+  });
+
+  await t.test("a toast that goes leaves a copy for its exit: never read, never in the way, then removed", async () => {
+    await ask("Add a dot");
+    const dot = { type: "ellipse", id: "undone-dot", x: 600, y: 200, width: 20, height: 20 };
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [dot] }));
+    assert.equal((await answer({ status: "done", message: "I added a dot." })).action, "Undo");
+    await settled(p, ".ai-toast");
+    const copy = await p.evaluate(async () => {
+      document.querySelector(".ai-toast-action").click();
+      await new Promise((r) => requestAnimationFrame(r));
+      const toast = document.querySelector(".ai-toast");
+      const r = toast.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return {
+        leaving: toast.hasAttribute("data-leaving"),
+        ariaHidden: toast.getAttribute("aria-hidden"),
+        inert: toast.inert,
+        pointerEvents: getComputedStyle(toast).pointerEvents,
+        animations: toast.getAnimations().map((a) => a.animationName),
+        withId: !!toast.querySelector("[id]"),
+        clickGoesThrough: !hit?.closest(".ai-toast"),
+      };
+    });
+    assert.deepEqual(copy, {
+      leaving: true,
+      ariaHidden: "true",
+      inert: true,
+      pointerEvents: "none",
+      animations: ["ai-toast-out"],
+      withId: false,
+      clickGoesThrough: true,
+    });
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the copy removed after its exit");
+    await waitFor(async () => (await count()) === 1, 3000, "undone");
+  });
+
+  await t.test("Reduce Motion: the toast and the input only fade in; nothing moves, scales or blurs", async () => {
+    // The toast at the bottom (the input closed), then the input opened again: each at its first frame.
+    const firstFrames = async () => {
+      await ask("Say hi");
+      await answer({ status: "done", message: "Hi." });
+      await p.keyboard.press("Escape");
+      await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast stays");
+      return p.evaluate(async () => {
+        const firstFrame = (el) => {
+          const animations = el.getAnimations();
+          for (const a of animations) {
+            a.pause();
+            a.currentTime = 0;
+          }
+          const { opacity, transform, filter } = getComputedStyle(el);
+          for (const a of animations) {
+            a.play();
+          }
+          return { opacity, transform, filter };
+        };
+        const toast = firstFrame(document.querySelector(".ai-toast"));
+        document.querySelector(".ai-button").click();
+        await new Promise((r) => requestAnimationFrame(r));
+        return { toast, input: firstFrame(document.querySelector(".ai-input")) };
+      });
+    };
+
+    assert.deepEqual(await firstFrames(), {
+      toast: { opacity: "0", transform: "matrix(0.96, 0, 0, 0.96, 0, 0)", filter: "blur(2px)" },
+      input: { opacity: "0", transform: "matrix(1, 0, 0, 1, 0, 4)", filter: "none" },
+    }, "the motion this test would catch");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    try {
+      assert.deepEqual(await firstFrames(), {
+        toast: { opacity: "0", transform: "none", filter: "none" },
+        input: { opacity: "0", transform: "none", filter: "none" },
+      });
+    } finally {
+      await p.emulateMedia({ reducedMotion: null });
+    }
+  });
+
+  await t.test("the centred input opening where the toast is takes its place at once: no copy over it", async () => {
+    await ask("Say hi");
+    await answer({ status: "done", message: "Hi." });
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast at the bottom");
+    await settled(p, ".ai-toast");
+    const opened = await p.evaluate(async () => {
+      let copies = 0;
+      const observer = new MutationObserver(() => {
+        copies += document.querySelectorAll(".ai-toast[data-leaving]").length;
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      document.querySelector(".ai-button").click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      observer.disconnect();
+      return { centred: !!document.querySelector(".ai-input.centred"), copies };
+    });
+    assert.deepEqual(opened, { centred: true, copies: 0 });
+  });
+
+  await t.test("a toast that has come in keeps no transform or filter (blurry text in WebKit), and moving "
+    + "to the bottom does not play its enter again", async () => {
+    await ask("Say hi");
+    await answer({ status: "done", message: "Hi." });
+    await settled(p, ".ai-toast");
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast at the bottom");
+    const toast = await p.evaluate(() => {
+      const el = document.querySelector(".ai-toast");
+      const { transform, filter } = getComputedStyle(el);
+      return { animations: el.getAnimations().map((a) => a.animationName), transform, filter };
+    });
+    assert.deepEqual(toast, { animations: [], transform: "none", filter: "none" });
+    await p.click(".ai-button");
   });
 
   await t.test("after a result the input stays open and focused under the toast: ask again without the AI button",
     async () => {
     await ask("Add a square");
     const square = { type: "rectangle", id: "square", x: 500, y: 300, width: 60, height: 60 };
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [square] }));
+    ok(await h.call("add_elements", { elements: [square] }));
     assert.equal((await answer({ status: "done", message: "I added a square." })).action, "Undo");
 
     const input = await p.evaluate(() => ({
@@ -1429,7 +1977,7 @@ test("AI requests", async (t) => {
 
     await ask("Add a circle");
     const circle = { type: "ellipse", x: 500, y: 300, width: 80, height: 80 };
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [circle] }));
+    ok(await h.call("add_elements", { elements: [circle] }));
     assert.equal((await answer({ status: "done", message: "I added a circle." })).action, "Undo");
     await p.keyboard.press("Escape");
     await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed");
@@ -1466,7 +2014,7 @@ test("AI requests", async (t) => {
   await t.test("a click on the canvas closes the empty input and keeps the toast; typed text keeps the input open",
     async () => {
     await ask("Add a dot");
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [dot] }));
+    ok(await h.call("add_elements", { elements: [dot] }));
     await answer({ status: "done", message: "I added a dot." });
     await p.keyboard.type("x");
     await p.mouse.click(900, 600);
@@ -1483,7 +2031,7 @@ test("AI requests", async (t) => {
     const fieldIsFocused = () => p.evaluate(() => document.activeElement === document.querySelector(".ai-input input"));
     await ask("Add a dot");
     // a new id: the undone dot is still in the scene, deleted
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [{ ...dot, id: "dot2" }] }));
+    ok(await h.call("add_elements", { elements: [{ ...dot, id: "dot2" }] }));
     await answer({ status: "done", message: "I added a dot." });
     await p.focus(".ai-toast-action");
     await p.keyboard.press("Enter");
@@ -1518,7 +2066,7 @@ test("AI requests", async (t) => {
       type: "rectangle", id: "low", x: 1050, y: 605, width: 100, height: 50,
       backgroundColor: "#a5d8ff", fillStyle: "solid",
     };
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [low] }));
+    ok(await h.call("add_elements", { elements: [low] }));
     const message = "I added a box near the bottom of the canvas, to the right of everything else. ".repeat(4);
     await answer({ status: "done", message: message.trim() });
     // typed text keeps the input open while the box is selected: the input moves under it
@@ -1557,7 +2105,9 @@ test("AI requests", async (t) => {
     await waitFor(async () => !(await exists(".ai-input")), 3000, "the AI button closes the input");
     assert.equal(await exists(".ai-toast"), true, "the toast stays");
     await p.click(".ai-button");
-    assert.equal(await exists(".ai-toast"), false, "opening the input again clears the toast");
+    assert.equal(await exists(".ai-toast:not([data-leaving])"), false, "opening the input again clears the toast");
+    // its copy, if any, is gone (none when the centred input takes the toast's place)
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the toast's copy gone");
     await p.keyboard.press("Escape");
   });
 
@@ -1629,8 +2179,9 @@ test("AI requests", async (t) => {
     await p.click(".ai-button");
     await p.click(".ai-button");
     await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the cleared toast's copy gone");
     ok(await h.call("ai_result", { status: "done", message: "late" }));
-    await wait(200);
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.equal(await exists(".ai-toast"), false);
   });
 
@@ -1655,7 +2206,10 @@ test("Voice input", async (t) => {
   const settle = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const shell = async (kind, params) => ok(await h.call(kind, params));
   const count = async () => ok(await h.call("status")).elementCount;
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   const outline = (sel) => p.evaluate((s) => getComputedStyle(document.querySelector(s)).outlineStyle, sel);
   const field = () => p.evaluate(() => {
     const f = document.querySelector(".ai-input input");
@@ -1719,7 +2273,7 @@ test("Voice input", async (t) => {
   await p.mouse.wheel(0, 40);
   // ponytail: no scroll position to wait on; the other groups wait the same 300 ms.
   await new Promise((r) => setTimeout(r, 300));
-  ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: [
+  ok(await callAsApp(h, "add_elements", { elements: [
     { type: "rectangle", id: "box", x: 200, y: 300, width: 200, height: 100, backgroundColor: "#a5d8ff", fillStyle: "solid" },
   ] }));
 
@@ -2048,6 +2602,8 @@ test("Voice input", async (t) => {
       const id = await clickMic();
       await shell("voice_result", { id, error: "stt_failed", message: "x" });
       await showsToast("Couldn’t turn your voice into text.");
+      await settled(p, ".ai-input");
+      await settled(p, ".ai-toast");
       const [input, shown] = await p.evaluate(() =>
         [".ai-input", ".ai-toast"].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()));
       await closeInput();
@@ -2183,7 +2739,7 @@ test("AI draft and lock", async (t) => {
   });
 
   const boxes = [box("a", 100, 100), box("u", 300, 100), box("c", 500, 100)];
-  ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: boxes }));
+  ok(await callAsApp(h, "add_elements", { elements: boxes }));
   await click(900, 600);
 
   await t.test("the tools refuse to run when no request is open", async () => {
@@ -2199,7 +2755,7 @@ test("AI draft and lock", async (t) => {
     const before = await saved();
     await ask("Recolour it and add one");
     ok(await h.call("update_elements", { updates: [{ id: "a", backgroundColor: "#ffc9c9" }] }));
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("n", 100, 300)] }));
+    ok(await h.call("add_elements", { elements: [box("n", 100, 300)] }));
     ok(await h.call("delete_elements", { ids: ["c"] }));
     const draft = ok(await h.call("get_scene"));
     assert.deepEqual(draft.elements.map((e) => e.id).sort(), ["a", "n", "u"], "the AI sees its own changes");
@@ -2224,8 +2780,8 @@ test("AI draft and lock", async (t) => {
 
   await t.test("the Done toast's Undo takes out the whole AI change", async () => {
     await ask("Two boxes");
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("t1", 100, 300)] }));
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("t2", 300, 300)] }));
+    ok(await h.call("add_elements", { elements: [box("t1", 100, 300)] }));
+    ok(await h.call("add_elements", { elements: [box("t2", 300, 300)] }));
     await answer({ status: "done", message: "Added two boxes." });
     assert.ok((await saved()).byId.t2);
     await p.click(".ai-toast-action");
@@ -2241,7 +2797,7 @@ test("AI draft and lock", async (t) => {
       const versionBefore = await version();
       await ask(`try ${result.error}`);
       ok(await h.call("update_elements", { updates: [{ id: "u", backgroundColor: "#ffc9c9" }] }));
-      ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box(`n-${result.error}`, 500, 300)] }));
+      ok(await h.call("add_elements", { elements: [box(`n-${result.error}`, 500, 300)] }));
       await answer(result);
       assert.equal((await saved()).json, before.json, `${result.error}: canvas unchanged`);
       assert.equal(await version(), versionBefore, `${result.error}: not even a version bump`);
@@ -2353,7 +2909,9 @@ test("AI draft and lock", async (t) => {
     });
     assert.equal(cancelled, true);
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
-    assert.equal(await exists(".ai-locked"), false);
+    assert.equal(await exists(".ai-locked:not([data-leaving])"), false);
+    // its copy lifts (ai.css, 180 ms)
+    await waitFor(async () => !(await exists(".ai-locked")), 1000, "the veil gone");
     assert.equal(await showsSelection(), true, "the selection is back");
     assert.equal((await saved()).json, before.json);
     assert.equal((await h.call("get_scene")).ok, false, "no draft left open");
@@ -2383,7 +2941,7 @@ test("AI draft and lock", async (t) => {
 
   await t.test("a result in the middle of a drag waits for it: the drag lands whole and keeps its own ⌘Z", async () => {
     await ask("add while dragging");
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("m", 700, 500)] }));
+    ok(await h.call("add_elements", { elements: [box("m", 700, 500)] }));
     const uY = (await saved()).byId.u.y;
     await p.mouse.move(350, TOP + uY + 40);
     await p.mouse.down();
@@ -2406,7 +2964,7 @@ test("AI draft and lock", async (t) => {
   await t.test("the Done toast drops Undo once the user selects something (that is an undo step too)", async () => {
     await click(900, 650);
     await ask("one more");
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("k", 700, 500)] }));
+    ok(await h.call("add_elements", { elements: [box("k", 700, 500)] }));
     await answer({ status: "done", message: "Added k." });
     assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-action")?.textContent), "Undo");
     await click(150, 140);
@@ -2424,7 +2982,9 @@ test("AI draft and lock", async (t) => {
       await ask(`release on ${JSON.stringify(result)}`);
       assert.equal(await exists(".ai-locked"), true);
       await answer(result);
-      assert.equal(await exists(".ai-locked"), false, JSON.stringify(result));
+      assert.equal(await exists(".ai-locked:not([data-leaving])"), false, JSON.stringify(result));
+      // its copy lifts (ai.css, 180 ms)
+      await waitFor(async () => !(await exists(".ai-locked")), 1000, `the veil gone ${JSON.stringify(result)}`);
       assert.equal((await saved()).byId.a.locked, false, JSON.stringify(result));
       await click(900, 650);
       await select(150, 140);
@@ -2442,7 +3002,7 @@ test("AI draft and lock", async (t) => {
   await t.test("done without a final message still lands the AI's work, with the text Done.", async () => {
     await click(900, 650);
     await ask("silent");
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("q", 700, 500)] }));
+    ok(await h.call("add_elements", { elements: [box("q", 700, 500)] }));
     await answer({ status: "done", message: "" });
     assert.ok((await saved()).byId.q);
     assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-message").textContent), "Done.");
@@ -2461,7 +3021,7 @@ test("AI draft and lock", async (t) => {
     const versionBefore = await version();
     await ask("give a the colour it already has");
     ok(await h.call("update_elements", { updates: [{ id: "a", backgroundColor: before.byId.a.backgroundColor }] }));
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("gone", 700, 300)] }));
+    ok(await h.call("add_elements", { elements: [box("gone", 700, 300)] }));
     ok(await h.call("delete_elements", { ids: ["gone"] }));
     await answer({ status: "done", message: "a is blue." });
     assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-action")), null, "no Undo");
@@ -2476,7 +3036,7 @@ test("AI draft and lock", async (t) => {
 
   await t.test("a dropped change takes its partners with it: label and container, arrow and shape", async () => {
     await click(900, 650);
-    ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: [
+    ok(await callAsApp(h, "add_elements", { elements: [
       { ...box("lb", 100, 300), width: 200, label: { text: "Hi" } },
       box("s", 400, 300),
       box("t", 600, 300),
@@ -2484,10 +3044,7 @@ test("AI draft and lock", async (t) => {
     await click(900, 650);
     await ask("delete lb and connect s to t");
     ok(await h.call("delete_elements", { ids: ["lb"] }));
-    ok(await h.call("add_elements", {
-      zoom_to_fit: false,
-      elements: [{ type: "arrow", id: "st", start: { id: "s" }, end: { id: "t" } }],
-    }));
+    ok(await h.call("add_elements", { elements: [{ type: "arrow", id: "st", start: { id: "s" }, end: { id: "t" } }] }));
     // the user edits the label of lb and moves s
     // (no floating AI button while the AI works: the selection is read from the scene)
     await click(120, 310);
@@ -2510,10 +3067,39 @@ test("AI draft and lock", async (t) => {
     assert.ok(!(after.byId.s.boundElements ?? []).some((b) => b.id === "st"));
   });
 
+  await t.test("an arrow attached elsewhere and a deleted frame are dropped whole when the user changed a partner",
+    async () => {
+    await click(900, 650);
+    ok(await callAsApp(h, "add_elements", { elements: [
+      box("o1", 800, 100), box("o2", 1000, 100), box("o3", 1000, 250),
+      { type: "arrow", id: "oa", start: { id: "o1" }, end: { id: "o2" } },
+      box("fc", 850, 480),
+      { type: "frame", id: "ff", x: 800, y: 450, width: 300, height: 150, name: "Frame", children: ["fc"] },
+    ] }));
+    await click(900, 650);
+    await ask("attach oa to o3 and delete the frame");
+    ok(await h.call("update_elements", { updates: [{ id: "oa", end: { id: "o3" } }] }));
+    ok(await h.call("delete_elements", { ids: ["ff"] }));
+    // the user moves o3 and renames the frame
+    await drag([1050, 290], [1050, 360]);
+    await click(900, 650);
+    await p.dblclick('[id$="-frame-name-ff"]');
+    await waitFor(() => exists('[id$="-frame-name-ff"] input'), 3000, "frame name editor");
+    await p.keyboard.type("Mine");
+    await p.keyboard.press("Enter");
+    await answer({ status: "done", message: "Done." });
+    const after = await saved();
+    assert.equal(after.byId.oa.endBinding.elementId, "o2", "the arrow stays on o2: the user moved o3");
+    assert.ok(after.byId.o2.boundElements.some((b) => b.id === "oa"));
+    assert.ok(!(after.byId.o3.boundElements ?? []).some((b) => b.id === "oa"));
+    assert.equal(after.byId.ff.name, "Mine", "the frame the user renamed stays");
+    assert.equal(after.byId.fc.frameId, "ff", "…with what is in it");
+  });
+
   await t.test("the lock never leaks: copies of a locked element in a frame, the clipboard; the user's own lock stays",
     async () => {
     await click(900, 650);
-    ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: [
+    ok(await callAsApp(h, "add_elements", { elements: [
       box("in", 150, 480),
       { type: "frame", id: "fr", x: 100, y: 450, width: 220, height: 150, name: "F", children: ["in"] },
       box("mine", 400, 480),
@@ -2564,13 +3150,13 @@ test("AI draft and lock", async (t) => {
     await click(900, 650);
     const zoom = ok(await h.call("diagnostics")).zoom;
     await ask("in sight");
-    ok(await h.call("add_elements", { zoom_to_fit: true, elements: [box("near", 700, 120)] }));
+    ok(await h.call("add_elements", { elements: [box("near", 700, 120)] }));
     await answer({ status: "done", message: "Added." });
     assert.equal(ok(await h.call("diagnostics")).zoom, zoom, "no zoom");
     await select(150, 140);
     await click(900, 650);
     await ask("far away");
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("far", 5000, 5000)] }));
+    ok(await h.call("add_elements", { elements: [box("far", 5000, 5000)] }));
     await answer({ status: "done", message: "Added far away." });
     assert.equal(ok(await h.call("diagnostics")).zoom, zoom, "still no zoom");
     // the view moved to it: it sits in the middle of the canvas
@@ -2583,7 +3169,7 @@ test("AI draft and lock", async (t) => {
     const other = JSON.stringify({ type: "excalidraw", version: 2, source: "test", elements: [], appState: {}, files: {} });
     await click(900, 650);
     await ask("replaced during the request");
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("lost", 100, 100)] }));
+    ok(await h.call("add_elements", { elements: [box("lost", 100, 100)] }));
     ok(await h.call("load_scene_json", { json: other }));
     assert.equal((await h.call("add_elements", { elements: [box("late", 0, 0)] })).ok, false, "draft gone");
     await answer({ status: "done", message: "Added." });
@@ -2592,7 +3178,7 @@ test("AI draft and lock", async (t) => {
 
     // replaced while the apply waits for the user's drag (a box selection) to end
     await ask("replaced while waiting");
-    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [box("lost2", 400, 100)] }));
+    ok(await h.call("add_elements", { elements: [box("lost2", 400, 100)] }));
     await p.mouse.move(900, 600);
     await p.mouse.down();
     await p.mouse.move(800, 500, { steps: 3 });
@@ -2604,6 +3190,29 @@ test("AI draft and lock", async (t) => {
     assert.deepEqual(Object.keys((await saved()).byId), [], "the waiting apply was dropped");
     assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-message").textContent), "Added.",
       "the first result ends the request; the second is ignored");
+  });
+
+  await t.test("a note switch during a request: the veil and placeholder don't dissolve over the new drawing",
+    async () => {
+    // The same drawing loaded again: same ids, same view, so only the switch itself can tell.
+    const one = JSON.stringify({ type: "excalidraw", version: 2, source: "test", appState: {}, files: {},
+      elements: [{ ...box("same", 0, 0), angle: 0, strokeColor: "#1e1e1e", strokeWidth: 2, strokeStyle: "solid",
+        roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1,
+        versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false }] });
+    ok(await h.call("load_scene_json", { json: one }));
+    await select(640, 367);
+    await ask("switched during the request");
+    assert.equal(await exists(".ai-placeholder"), true);
+    ok(await h.call("load_scene_json", { json: one }));
+    await p.evaluate(() => {
+      window.leavingCopies = 0;
+      new MutationObserver(() => {
+        window.leavingCopies += document.querySelectorAll(".ai-placeholder[data-leaving], .ai-locked[data-leaving]").length;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await answer({ error: "cancelled" });
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal(await p.evaluate(() => window.leavingCopies), 0);
   });
 
   await t.test("offline and no page errors", () => {
@@ -2879,6 +3488,7 @@ test("Settings and Setup check panels", async (t) => {
 
   await t.test("the gear opens Settings: a labelled modal dialog, focus inside, the gear pressed", async () => {
     await openSettings();
+    await settled(p, ".panel-overlay");
     const dialog = await p.evaluate(() => {
       const d = document.querySelector(".panel-overlay");
       return {
@@ -2980,8 +3590,11 @@ test("Settings and Setup check panels", async (t) => {
     await openSettings();
     assert.deepEqual(await texts(".settings-label > :first-child"), ["Theme", "Status", "API base URL", "API key", "Model"]);
     assert.deepEqual(await texts(".settings-hint"), ["AI features are off until Claude Code is installed and signed in."]);
+    const entered = () => p.evaluate(() => document.querySelector(".panel-overlay").dataset.enter);
+    assert.equal(await entered(), "open", "Settings opened over the page: the scrim fades in, the panel settles");
     await p.click('.panel button:text-is("Open Setup")');
     await waitFor(async () => (await panel()) === "setup", 3000, "Setup");
+    assert.equal(await entered(), "swap", "swapped for Settings: the panel only fades in");
     await close();
     assert.equal(await p.evaluate(() => document.activeElement.classList.contains("titlebar-settings")), true,
       "focus goes back to what opened the first panel");
@@ -3376,6 +3989,7 @@ test("Settings and Setup check panels", async (t) => {
   await t.test("a window too small for the panel: equal margins, below the title bar row, the body scrolls", async () => {
     await p.setViewportSize({ width: 960, height: 600 });
     await openSettings();
+    await settled(p, ".panel-overlay");
     const box = await p.evaluate(() => {
       const r = document.querySelector(".panel").getBoundingClientRect();
       const body = document.querySelector(".panel-body");

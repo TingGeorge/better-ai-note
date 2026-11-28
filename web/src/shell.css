@@ -14,6 +14,45 @@
   --color-text-tertiary: #a0a0aa;
   --color-status-ok: #30a46c;
   --sidebar-width: 220px;
+  /* Motion (not in Figma): small reveals, every exit and the press release; floating surfaces
+     (input, pill, toast, the placeholder's dissolve); a panel opened for the first time. One strong
+     ease-out stands in for a spring with no bounce over these small distances. */
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-panel: 220ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-ambient: ease-in-out;
+}
+
+/* Every enter and exit animates only opacity, transform and filter, from @keyframes on mount.
+   Reduce Motion keeps the fades: the !important transform and filter outrank the keyframes' own
+   (an animation beats normal declarations, not important ones). Spinners keep turning (they are
+   children of these, not these), and buttons keep their press background. */
+@keyframes invic-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-input,
+  .ai-pill,
+  .ai-toast,
+  .ai-placeholder,
+  .panel,
+  .ai-floating-button:active,
+  .ai-send:active,
+  .home .home-card:active,
+  .panel .button:active {
+    transform: none !important;
+  }
+  .ai-toast,
+  .ai-placeholder {
+    filter: none !important;
+  }
+  .ai-placeholder::after {
+    display: none;
+  }
 }
 
 .shell {
@@ -362,4 +401,38 @@
   color: var(--color-text-tertiary);
   font-size: 12px;
   line-height: 16px;
+}
+
+/* Press feedback (not in Figma): the background changes on mouse-down at once (no transition on
+   :active) and goes back over --dur-fast on release. The cards, standing alone, also give a
+   little. A row being opened keeps the look (shell.tsx usePendingPath) until its note opens.
+   The title bar buttons and the note rows release at once too: a transition there would also
+   fade their pressed (.active) and selected looks, which change on note switch and toggles. */
+.shell-sidebar .shell-sidebar-open-other,
+.home .home-recent-row {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.titlebar .titlebar-button:active,
+.shell-sidebar .shell-sidebar-row:active,
+.shell-sidebar .shell-sidebar-open-other:active,
+.home .home-recent-row:active,
+.home .home-recent-row.pending {
+  background: var(--color-bg-active);
+  transition: none;
+}
+/* The row's background reaches 8 px past its text, which stays where the design has it. */
+.home .home-recent-row {
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+}
+.home .home-card {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+.home .home-card:active {
+  background: var(--color-bg-active);
+  transform: scale(0.97);
+  transition: none;
 }

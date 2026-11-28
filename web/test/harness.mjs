@@ -89,6 +89,18 @@ export async function startHarness({ session = null, init, locale, inject = fals
   return { page, call, messages, external, errors, origin, requests, close };
 }
 
+/**
+ * Waits until what `selector` matches has finished its enter animations (ai.css, dialogs.css), so
+ * it is measured where it comes to rest. Endless ones (spinners, the shimmer) are not waited for.
+ */
+export async function settled(page, selector) {
+  await page.evaluate(async (s) => {
+    const animations = document.querySelector(s)?.getAnimations({ subtree: true }) ?? [];
+    const ending = animations.filter((a) => a.effect.getComputedTiming().iterations !== Infinity);
+    await Promise.all(ending.map((a) => a.finished.catch(() => {})));
+  }, selector);
+}
+
 export async function waitFor(fn, ms = 5000, what = "condition") {
   const end = Date.now() + ms;
   while (Date.now() < end) {

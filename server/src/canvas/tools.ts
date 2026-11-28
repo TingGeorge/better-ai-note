@@ -31,11 +31,6 @@ const MAX_SCALE = 2;
 
 const ELEMENT_TYPES = ["rectangle", "ellipse", "diamond", "text", "arrow", "line", "frame"] as const;
 
-const ZOOM_TO_FIT = z
-  .boolean()
-  .optional()
-  .describe("Zoom the user's view to show everything afterwards. Default true.");
-
 // looseObject everywhere: style fields are not listed, and unknown fields must reach the app
 const ELEMENT = z.looseObject({
   type: z.enum(ELEMENT_TYPES),
@@ -57,15 +52,19 @@ const ELEMENT = z.looseObject({
 });
 
 const GET_SCENE =
-  "Describe what is on the Excalidraw canvas: every element's id, type, position (x, y), size, text " +
-  "or label, colours, arrow connections (start/end element ids), plus the overall bounds, the ids the " +
-  "user currently has selected, the path of the open file and whether it has changes the user " +
-  "hasn't saved yet. Call it before editing, to find free space for new elements, and to see what " +
-  "the user selected. Labels of shapes and arrows are reported as `label` on the shape itself.";
+  "Describe what is on the Excalidraw canvas: every element, back to front (z-order), in the form " +
+  "add_elements takes: id, type, position (x, y), size, text, label (on the shape or arrow " +
+  "itself), the style fields that are not the default, arrow ends (start/end: {id}), frameId; plus " +
+  "the overall bounds, the ids the user currently has selected, the path of the open file and " +
+  "whether it has changes the user hasn't saved yet. label.id is for copying: arrows, frames and " +
+  "updates take the shape's id. image, freedraw, embeddable and magicframe elements are listed " +
+  "but add_elements can't make them. " +
+  "Call it before editing, to find free space for new elements, and to see what the user selected.";
 
 const ADD_ELEMENTS =
-  "Add elements to the canvas. Coordinates are canvas pixels (x to the right, y down); use " +
-  "get_scene's `bounds` to place new things next to existing ones instead of on top of them.\n" +
+  "Add elements to the canvas. Coordinates are canvas pixels (x to the right, y down; x, y is the " +
+  "top-left corner); use get_scene's `bounds` to place new things next to existing ones instead " +
+  "of on top of them.\n" +
   "\n" +
   "Each element:\n" +
   "- type: rectangle | ellipse | diamond | text | arrow | line | frame\n" +
@@ -79,7 +78,8 @@ const ADD_ELEMENTS =
   "edge automatically and stays attached when the shapes move. Don't give x/y/points for " +
   "these.\n" +
   "- free arrow or line: x, y and points [[0,0],[dx1,dy1],...] relative to x, y.\n" +
-  '- frame: {type: "frame", children: [ids], name} groups elements visually.\n' +
+  '- frame: {type: "frame", children: [ids], name} groups elements visually; the children may ' +
+  "be new or already on the canvas.\n" +
   '- Style (any element): strokeColor, backgroundColor (hex, e.g. stroke "#1e1e1e"; fills ' +
   '"#a5d8ff" blue, "#b2f2bb" green, "#ffec99" yellow, "#ffc9c9" red, "#d0bfff" violet, ' +
   '"#e9ecef" grey), fillStyle ("solid" | "hachure" | "cross-hatch"), strokeWidth (1 | 2 | 4), ' +
@@ -105,16 +105,19 @@ const ADD_MERMAID =
 
 const UPDATE_ELEMENTS =
   "Change existing elements by id. Supported fields: x, y (move), width, height, text (the text of " +
-  "a text element, or the label of a shape/arrow), fontSize, fontFamily, strokeColor, " +
-  "backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, roundness, angle " +
-  "(radians), points (arrows/lines), startArrowhead, endArrowhead, link, locked, groupIds, name " +
-  "(frames). text on a shape or arrow with no label adds a centred label that moves with it. " +
-  "Labels move with their shape and attached arrows are re-routed. Example: " +
+  "a text element, or the label of a shape/arrow), label ({text?, fontSize?, fontFamily?, " +
+  "strokeColor?, opacity?, textAlign?, verticalAlign?}: the label's text and style), fontSize, " +
+  "fontFamily, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, " +
+  "roundness, angle (radians), points (arrows/lines), start / end (arrows: {id} attaches that end, " +
+  "null detaches it), startArrowhead, endArrowhead, link, locked, groupIds, name (frames), frameId " +
+  "(a frame's id, or null). text on a shape or arrow with no label adds a centred label that moves " +
+  "with it. Labels move with their shape, attached arrows are re-routed, and moving a frame moves " +
+  "what is in it. Example: " +
   '[{"id":"api","x":0,"y":200,"backgroundColor":"#b2f2bb"},{"id":"db","text":"Postgres"}]';
 
 const DELETE_ELEMENTS =
   "Delete elements by id. A shape's label is deleted with it; arrows attached to it are kept but " +
-  "detached. The user can undo with ⌘Z.";
+  "detached; what is in a deleted frame is kept. The user can undo with ⌘Z.";
 
 const RENDER_IMAGE =
   "Render the drawing (or only some elements) as a PNG and return it to you, so you can check what " +
@@ -140,7 +143,6 @@ export const canvasTools = [
     ADD_ELEMENTS,
     {
       elements: z.array(ELEMENT).min(1),
-      zoom_to_fit: ZOOM_TO_FIT,
     },
     (args, extra) => appTextResult("add_elements", args, extra),
     {
@@ -158,7 +160,6 @@ export const canvasTools = [
     {
       definition: z.string().describe("Mermaid source."),
       font_size: z.number().optional().describe("Font size of the text in pixels. Default 16."),
-      zoom_to_fit: ZOOM_TO_FIT,
     },
     (args, extra) => appTextResult("add_mermaid", args, extra),
     {

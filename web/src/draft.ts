@@ -147,7 +147,9 @@ function sameContent(a: El, b: El): boolean {
 /**
  * Drops the accepted changes that point at a dropped element, or that a dropped element points
  * at (in the AI's version or in the canvas's), repeated until nothing more is dropped.
- * `versions`: the canvas's elements and the draft's, so both versions of a dropped one count.
+ * `versions`: the canvas's elements and the draft's, so both versions of each one count. Both
+ * versions of an accepted one too: a child the AI takes out of a frame the user changed points at
+ * that frame only in the canvas's version, and a frame has no pointer back to its children.
  */
 function dropPartners(accepted: Map<string, El>, dropped: Set<string>, versions: readonly El[]) {
   const pointersById = new Map<string, string[]>();
@@ -158,8 +160,8 @@ function dropPartners(accepted: Map<string, El>, dropped: Set<string>, versions:
   let more = dropped.size > 0;
   while (more) {
     more = false;
-    for (const [id, element] of accepted) {
-      const pointsAtDropped = pointersOf(element).some((target) => dropped.has(target));
+    for (const id of accepted.keys()) {
+      const pointsAtDropped = pointersById.get(id)!.some((target) => dropped.has(target));
       const droppedPointsAtIt = [...dropped].some((d) => pointersById.get(d)?.includes(id));
       if (pointsAtDropped || droppedPointsAtIt) {
         accepted.delete(id);
