@@ -8,7 +8,8 @@
 //   bun ../docs/experiments/memory-compaction.ts live <noteFolder> "<text>" [image.png]   (real adapter)
 // "/compact" as <text> compacts the conversation without a model reply.
 // Env: MODEL (default haiku); AUTOPCT sets CLAUDE_AUTOCOMPACT_PCT_OVERRIDE for the child (it did not
-// trigger auto-compaction; settings.autoCompactWindow does, see auto-compaction.ts); NOPRESERVE=1 makes trim drop the messages the boundary lists as kept;
+// trigger auto-compaction; settings.autoCompactWindow does, see auto-compaction.ts);
+// NOPRESERVE=1 makes trim drop the messages the boundary lists as kept;
 // ENABLE_CLAUDEAI_MCP_SERVERS=false keeps the claude.ai connectors out of resumed runs.
 //
 // Results (2026-11-28, SDK 0.3.332, Claude Code 2.1.332, haiku):

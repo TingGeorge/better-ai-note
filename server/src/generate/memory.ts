@@ -13,9 +13,17 @@ export type Memory = {
 type CompactMetadata = {
   preservedSegment?: unknown;
   preservedMessages?: {
+    // The summary this boundary belongs to
+    anchorUuid?: unknown;
     uuids?: unknown;
     allUuids?: unknown;
   };
+};
+
+type PreservedMessages = {
+  anchorUuid: string;
+  uuids: string[];
+  allUuids: string[];
 };
 
 // A note keeps its memory in one file: the SDK conversation record, one entry per line, images
@@ -140,20 +148,29 @@ function keptForResume(entries: SessionStoreEntry[], path: string): SessionStore
     return entries;
   }
 
-  // After /compact the summary's parent is the boundary; after an auto-compaction two attachments
-  // (session context, date) sit between them, so only the order is checked
-  const hasSummary = entries
+  const preserved = preservedMessages(entries[boundaryIndex]!.compactMetadata);
+  if (preserved === undefined) {
+    return entries;
+  }
+
+  // The boundary names its summary (anchorUuid), as Claude Code itself checks. Not the summary's
+  // parentUuid: after an auto-compaction two attachments (session context, date) sit in between.
+  const hasItsSummary = entries
     .slice(boundaryIndex + 1)
-    .some((entry) => entry.isCompactSummary === true);
-  if (!hasSummary) {
+    .some((entry) => entry.isCompactSummary === true && entry.uuid === preserved.anchorUuid);
+  if (!hasItsSummary) {
     return entries;
   }
 
-  const keptUuids = preservedUuids(entries[boundaryIndex]!.compactMetadata);
-  if (keptUuids === undefined) {
+  // A kept message missing from the file (a batch that never arrived, say): Claude Code's own
+  // trimmer refuses then, so this does too
+  const uuidsInFile = new Set(entries.map((entry) => entry.uuid));
+  const hasEveryKeptMessage = preserved.uuids.every((uuid) => uuidsInFile.has(uuid));
+  if (!hasEveryKeptMessage) {
     return entries;
   }
 
+  const keptUuids = new Set([...preserved.uuids, ...preserved.allUuids]);
   return entries.filter((entry, index) => index >= boundaryIndex || keptUuids.has(entry.uuid ?? ""));
 }
 
@@ -179,16 +196,21 @@ function blankIfOnlyBookkeeping(entries: SessionStoreEntry[], path: string): Ses
 }
 
 // The kept messages, but only when the metadata has the shape that was measured
-// (preservedMessages with string arrays uuids and allUuids); undefined means "do not trim"
-function preservedUuids(compactMetadata: unknown): Set<string> | undefined {
+// (preservedMessages with a string anchorUuid and string arrays uuids and allUuids);
+// undefined means "do not trim"
+function preservedMessages(compactMetadata: unknown): PreservedMessages | undefined {
   const preserved = (compactMetadata as CompactMetadata | undefined)?.preservedMessages;
   const isStringArray = (value: unknown) =>
     Array.isArray(value) && value.every((item) => typeof item === "string");
-  if (!isStringArray(preserved?.uuids) || !isStringArray(preserved?.allUuids)) {
+  const isMeasuredShape =
+    typeof preserved?.anchorUuid === "string" &&
+    isStringArray(preserved.uuids) &&
+    isStringArray(preserved.allUuids);
+  if (!isMeasuredShape) {
     return undefined;
   }
 
-  return new Set([...(preserved!.uuids as string[]), ...(preserved!.allUuids as string[])]);
+  return preserved as PreservedMessages;
 }
 
 // A write that fails halfway would leave a broken line, and the SDK's retry would append after

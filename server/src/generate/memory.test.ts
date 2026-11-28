@@ -89,39 +89,77 @@ test("drops_everything_before_the_last_summary_except_kept_messages", async () =
 
 // Shaped like what Claude Code 2.1.332 wrote when it compacted by itself
 // (docs/experiments/auto-compaction.ts): the kept messages are the last reply and the new request,
-// and two attachments sit between the boundary and the summary
+// and a bookkeeping line and two attachments sit between the boundary and the summary
 test("drops_everything_before_an_automatic_summary_that_follows_attachments", async () => {
   const folder = await newNoteFolder();
   const old = message("u1", "user");
-  const keptReply = { ...message("a1", "assistant"), parentUuid: "u1" };
-  const keptRequest = { ...message("u2", "user"), parentUuid: "a1" };
-  const keptAttachment = { type: "attachment", uuid: "t2", parentUuid: "u2", sessionId: SESSION };
-  const kept = [keptReply, keptRequest, keptAttachment];
-  const boundary = {
-    type: "system",
-    subtype: "compact_boundary",
-    uuid: "b1",
-    parentUuid: null,
-    logicalParentUuid: "t2",
-    sessionId: SESSION,
-    compactMetadata: {
-      trigger: "auto",
-      preTokens: 67679,
-      postTokens: 2699,
-      cumulativeDroppedTokens: 64980,
-      preservedSegment: { headUuid: "a1", anchorUuid: "s1", tailUuid: "t2" },
-      preservedMessages: { anchorUuid: "s1", uuids: ["a1", "u2", "t2"], allUuids: ["a1", "u2", "t2"] },
-    },
-  };
-  const context = { type: "attachment", uuid: "c1", parentUuid: "b1", sessionId: SESSION };
-  const date = { type: "attachment", uuid: "d1", parentUuid: "c1", sessionId: SESSION };
-  const summary = compactSummary("s1", "d1");
-  const reply = { ...message("a2", "assistant"), parentUuid: "s1" };
-  await writeMemory(folder, [old, ...kept, boundary, context, date, summary, reply]);
+  const kept = [message("a1", "assistant"), message("u2", "user"), attachment("t2")];
+  const compaction = autoCompaction("1", ["a1", "u2", "t2"]);
+  const reply = message("a2", "assistant");
+  await writeMemory(folder, [old, ...kept, ...compaction, reply]);
 
   await openMemory(folder);
 
-  expect(await readMemory(folder)).toEqual([...kept, boundary, context, date, summary, reply]);
+  expect(await readMemory(folder)).toEqual([...kept, ...compaction, reply]);
+});
+
+test("trims_an_already_trimmed_file_to_its_second_compaction", async () => {
+  const folder = await newNoteFolder();
+  const first = [message("a1", "assistant"), ...autoCompaction("1", ["a1"])];
+  const kept = [message("a2", "assistant"), message("u3", "user"), attachment("t3")];
+  const second = autoCompaction("2", ["a2", "u3", "t3"]);
+  const reply = message("a3", "assistant");
+  await writeMemory(folder, [...first, ...kept, ...second, reply]);
+
+  await openMemory(folder);
+
+  expect(await readMemory(folder)).toEqual([...kept, ...second, reply]);
+});
+
+test("keeps_the_file_when_an_automatic_boundary_has_no_summary_yet", async () => {
+  const folder = await newNoteFolder();
+  const withoutSummary = autoCompaction("1", ["a1"]).slice(0, -1);
+  const entries = [message("u1", "user"), message("a1", "assistant"), ...withoutSummary];
+
+  await expectFileUnchangedByOpen(folder, entries);
+});
+
+test("keeps_the_file_when_a_second_compaction_has_no_summary_yet", async () => {
+  const folder = await newNoteFolder();
+  const first = [message("a1", "assistant"), ...autoCompaction("1", ["a1"])];
+  const kept = [message("a2", "assistant"), message("u3", "user")];
+  const secondWithoutSummary = autoCompaction("2", ["a2", "u3"]).slice(0, -1);
+  const entries = [...first, ...kept, ...secondWithoutSummary];
+
+  await expectFileUnchangedByOpen(folder, entries);
+});
+
+test("keeps_the_file_when_the_summary_is_not_the_one_the_boundary_names", async () => {
+  const folder = await newNoteFolder();
+  const withoutSummary = autoCompaction("1", ["a1"]).slice(0, -1);
+  const straySummary = compactSummary("x1", "d1");
+  const before = [message("u1", "user"), message("a1", "assistant")];
+  const entries = [...before, ...withoutSummary, straySummary];
+
+  await expectFileUnchangedByOpen(folder, entries);
+});
+
+test("keeps_the_file_when_the_named_summary_comes_before_the_boundary", async () => {
+  const folder = await newNoteFolder();
+  const [boundary, ...between] = autoCompaction("1", ["a1"]).slice(0, -1);
+  const summary = compactSummary("s1", "d1");
+  const before = [message("u1", "user"), message("a1", "assistant")];
+  const entries = [...before, summary, boundary!, ...between];
+
+  await expectFileUnchangedByOpen(folder, entries);
+});
+
+test("keeps_the_file_when_a_kept_message_is_missing_from_it", async () => {
+  const folder = await newNoteFolder();
+  const compaction = autoCompaction("1", ["a1", "u2"]);
+  const entries = [message("u1", "user"), message("a1", "assistant"), ...compaction];
+
+  await expectFileUnchangedByOpen(folder, entries);
 });
 
 test("keeps_the_file_when_the_summary_has_not_arrived", async () => {
@@ -297,6 +335,60 @@ function compactBoundary(uuid: string, preservedUuids: string[]): SessionStoreEn
       preservedMessages: { anchorUuid: "s1", uuids: preservedUuids, allUuids: preservedUuids },
     },
   };
+}
+
+function attachment(uuid: string): SessionStoreEntry {
+  return {
+    type: "attachment",
+    uuid,
+    sessionId: SESSION,
+  };
+}
+
+// The rows Claude Code 2.1.332 wrote for one auto-compaction, numbered n: boundary, a bookkeeping
+// line without a uuid, two attachments (session context, date), then the summary the boundary
+// names in anchorUuid
+function autoCompaction(n: string, preservedUuids: string[]): SessionStoreEntry[] {
+  const boundary = {
+    type: "system",
+    subtype: "compact_boundary",
+    uuid: `b${n}`,
+    parentUuid: null,
+    logicalParentUuid: preservedUuids.at(-1),
+    sessionId: SESSION,
+    compactMetadata: {
+      trigger: "auto",
+      preTokens: 67679,
+      postTokens: 2699,
+      cumulativeDroppedTokens: 64980,
+      preservedSegment: {
+        headUuid: preservedUuids[0],
+        anchorUuid: `s${n}`,
+        tailUuid: preservedUuids.at(-1),
+      },
+      preservedMessages: {
+        anchorUuid: `s${n}`,
+        uuids: preservedUuids,
+        allUuids: preservedUuids,
+      },
+    },
+  };
+  const bookkeeping = { type: "data-flow-records", sessionId: SESSION };
+  const context = { ...attachment(`c${n}`), parentUuid: `b${n}` };
+  const date = { ...attachment(`d${n}`), parentUuid: `c${n}` };
+  return [boundary, bookkeeping, context, date, compactSummary(`s${n}`, `d${n}`)];
+}
+
+async function expectFileUnchangedByOpen(
+  folder: string,
+  entries: SessionStoreEntry[],
+): Promise<void> {
+  await writeMemory(folder, entries);
+  const before = await Bun.file(`${folder}/memory.jsonl`).text();
+
+  await openMemory(folder);
+
+  expect(await Bun.file(`${folder}/memory.jsonl`).text()).toBe(before);
 }
 
 async function writeMemory(folder: string, entries: SessionStoreEntry[]): Promise<void> {

@@ -1,4 +1,5 @@
-// Experiment: the auto-compaction window, and whether AUTO-compaction works with our memory adapter.
+// Experiment: the auto-compaction window, and whether AUTO-compaction works with our memory
+// adapter.
 // Run from server/ so the installed SDK resolves:
 //   bun ../docs/experiments/auto-compaction.ts window <model> [autoCompactWindow]
 //   bun ../docs/experiments/auto-compaction.ts ask <noteFolder> <fillerRows> "<text>"
@@ -25,7 +26,8 @@
 //   Kept: the last reply and the new request (with its attachment), written before the boundary.
 //   Different from /compact: two attachments (session context, date) sit between the boundary and
 //   the summary, so the summary's parentUuid is not the boundary. memory.ts required that and did
-//   not trim (191834 bytes stayed); fixed to check only that a summary comes after the boundary.
+//   not trim (191834 bytes stayed). Fixed: the summary the boundary names
+//   (preservedMessages.anchorUuid) must come after it, and every kept message must be in the file.
 // - Next open trimmed memory.jsonl 191834 -> 38474 bytes. Resume from the trimmed file and from the
 //   untrimmed copy (RAW) sent the same 8667 prompt tokens. Two resumes after the trim recalled all
 //   three facts; cache_read 7775/8667 and 8640/8750.
@@ -118,7 +120,10 @@ async function windowFacts(model: string, autoCompactWindow?: number) {
   try {
     for await (const _ of q) {
     }
-  } catch {}
+  } catch (error) {
+    // The abort above ends the stream with an error; printed so any other error shows too
+    console.log(`stream ended: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 async function ask(folder: string, fillerRows: number, text: string) {
@@ -227,9 +232,19 @@ function rawStore(path: string): SessionStore {
 }
 
 // A dull shop inventory, different on every run. (Random word salad was refused by a safety
-// classifier on the first try, "[bio]", and that ends the session.) One row is about 20 tokens.
+// classifier on the first try, "[bio]".) One row is about 30 tokens.
 function fillerText(rows: number, seed: number): string {
-  const items = "paper cups,pencils,tea towels,flower pots,notebooks,candles,mugs,spoons,baskets".split(",");
+  const items = [
+    "paper cups",
+    "pencils",
+    "tea towels",
+    "flower pots",
+    "notebooks",
+    "candles",
+    "mugs",
+    "spoons",
+    "baskets",
+  ];
   const colours = "blue,green,white,yellow,grey,red".split(",");
   let state = seed % 2147483647;
   const lines: string[] = [];
