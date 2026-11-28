@@ -185,19 +185,24 @@ func noteJSON(_ folder: URL) -> [String: JSON] {
     ]
 }
 
-/// The note a launch opens in place of Home: the one shown when Invic last quit, when the Mac
-/// keeps windows on quitting (System Settings > Desktop & Dock > "Close windows when quitting an
-/// application" off) and the launch is not for something opened in Finder (that wins). nil for
-/// Home, also when that folder is gone or no longer a note (`isNote`).
+/// The drawing a launch opens in place of Home: that of the note shown when Invic last quit, when
+/// the Mac keeps windows on quitting (System Settings > Desktop & Dock > "Close windows when
+/// quitting an application" off) and the launch is not for something opened in Finder (that wins).
+/// Only a note whose drawing is there: nil for Home, also when the folder is gone, could not be
+/// listed in time (`names` gives nil), holds no drawing (a launch never writes a blank one) or is no
+/// longer a note.
 // ponytail: decided from the setting only; Quit's ⌥ variants ("Quit and Keep Windows" / "Quit and
 // Close All Windows") are not told apart. Upgrade: AppKit's window restoration.
 func noteToReopenAtLaunch(
-    lastOpenNote: String?, keepsWindows: Bool, launchedToOpen: Bool, isNote: (URL) -> Bool
+    lastOpenNote: String?, keepsWindows: Bool, launchedToOpen: Bool, names: (URL) -> [String]?
 ) -> URL? {
     guard keepsWindows, !launchedToOpen, let lastOpenNote else { return nil }
 
     let folder = URL(fileURLWithPath: lastOpenNote, isDirectory: true)
-    return isNote(folder) ? folder : nil
+    guard let fileNames = names(folder) else { return nil }
+    guard case .existing(let drawing) = noteCanvas(in: folder, fileNames: fileNames) else { return nil }
+
+    return drawing
 }
 
 /// The note folder that opening `url` (Finder, `open`) opens as it is, by the rules above; nil

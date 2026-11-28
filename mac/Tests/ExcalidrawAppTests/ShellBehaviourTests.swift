@@ -38,13 +38,14 @@ import Testing
 
 @Test func aRelaunchReopensTheLastNoteOnlyWhenTheMacKeepsWindows() {
     let trip = "/Users/me/Notes/Trip"
-    let tripFolder = URL(fileURLWithPath: trip, isDirectory: true)
+    let tripDrawing = URL(fileURLWithPath: trip, isDirectory: true).appendingPathComponent("Trip.excalidraw")
     let launch = { (lastOpenNote: String?, keepsWindows: Bool) in
         noteToReopenAtLaunch(
-            lastOpenNote: lastOpenNote, keepsWindows: keepsWindows, launchedToOpen: false, isNote: { _ in true })
+            lastOpenNote: lastOpenNote, keepsWindows: keepsWindows, launchedToOpen: false,
+            names: { _ in ["Trip.excalidraw", "memory.jsonl"] })
     }
 
-    #expect(launch(trip, true) == tripFolder)
+    #expect(launch(trip, true) == tripDrawing)
     // "Close windows when quitting an application" on (the macOS default)
     #expect(launch(trip, false) == nil)
     // Home was shown at the quit
@@ -53,12 +54,34 @@ import Testing
 
 @Test func aNoteOpenedFromFinderOrAFolderGoneWinsOverTheLastNote() {
     let trip = "/Users/me/Notes/Trip"
+    let fine: (URL) -> [String]? = { _ in ["Trip.excalidraw"] }
 
-    let fromFinder = noteToReopenAtLaunch(lastOpenNote: trip, keepsWindows: true, launchedToOpen: true) { _ in true }
-    let folderGone = noteToReopenAtLaunch(lastOpenNote: trip, keepsWindows: true, launchedToOpen: false) { _ in false }
+    let fromFinder = noteToReopenAtLaunch(lastOpenNote: trip, keepsWindows: true, launchedToOpen: true, names: fine)
+    let folderGone = noteToReopenAtLaunch(lastOpenNote: trip, keepsWindows: true, launchedToOpen: false) { _ in nil }
 
     #expect(fromFinder == nil)
     #expect(folderGone == nil)
+}
+
+@Test func aRelaunchNeverReopensANoteWithoutItsDrawing() {
+    let reopened = { (names: [String]) in
+        noteToReopenAtLaunch(lastOpenNote: "/Users/me/Notes/Trip", keepsWindows: true, launchedToOpen: false) { _ in
+            names
+        }
+    }
+
+    // A folder holding only the AI's memory would get a blank drawing written into it (.missing)
+    #expect(reopened(["memory.jsonl"]) == nil)
+    #expect(reopened([]) == nil)
+    // In iCloud, not downloaded yet
+    #expect(reopened([".Trip.excalidraw.icloud"]) == nil)
+}
+
+@Test func aFolderThatCannotBeListedGivesNothing() {
+    let folder = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+
+    #expect(contentsOfFolder(folder, within: 5) != nil)
+    #expect(contentsOfFolder(URL(fileURLWithPath: "/no/such/folder"), within: 5) == nil)
 }
 
 @Test func newNoteSuggestsTheFirstNameNotTakenInTheFolder() {

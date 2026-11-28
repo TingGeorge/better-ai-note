@@ -23,13 +23,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Launched by opening a note (Finder, `open`), or into the note shown at the last quit: the
-        // page starts on that note's canvas, so Home never shows first
+        // page starts on that note's canvas, so Home never shows first. A share that stalls or an
+        // iCloud folder being fetched must not hold every launch up: listed for a second at most
         let reopening = noteToReopenAtLaunch(
             lastOpenNote: store.lastOpenNote,
             keepsWindows: UserDefaults.standard.bool(forKey: "NSQuitAlwaysKeepsWindows"),
             launchedToOpen: pendingURL != nil
-        ) { self.noteFolderToOpen($0) != nil }
-        let opening = pendingURL.flatMap(noteFolderToOpen) ?? reopening
+        ) { contentsOfFolder($0, within: launchListingTimeout) }
+        let opening = pendingURL.flatMap(noteFolderToOpen) ?? reopening?.deletingLastPathComponent()
         let canvas = CanvasController(store: store, server: server, opening: opening)
         canvas.onNewNote = { [weak self] in self?.createNote() }
         canvas.onOpenNote = { [weak self] in self?.chooseNote() }
@@ -56,7 +57,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         server.start()
 
         canvas.show()
-        if let url = pendingURL ?? reopening { openNote(url) }
+        if let pendingURL {
+            openNote(pendingURL)
+        } else if let reopening {
+            // Its drawing is there (checked above): straight to it, without listing the folder again
+            openCanvas(reopening, writingFirst: nil)
+        }
         pendingURL = nil
         // No note is being opened after all (not a note, gone, or a question to answer first): Home
         if !canvas.isSwitching { canvas.endOpening() }
@@ -78,6 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
         return noteFolderOpened(by: url, isFolder: isFolder, names: names)
     }
+
+    /// How long a launch waits for the last note's folder to be listed before it shows Home.
+    private let launchListingTimeout: TimeInterval = 1
 
     private func terminateForSignal() {
         let finish = {
@@ -561,5 +570,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         NSApp.helpMenu = help
         return main
     }
+}
+
+/// The names in `folder`, or nil when it cannot be listed (gone, no permission) within `seconds`.
+// ponytail: after a timeout the listing thread stays blocked until the volume answers
+func contentsOfFolder(_ folder: URL, within seconds: TimeInterval) -> [String]? {
+    nonisolated(unsafe) var names: [String]?
+    let listed = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+        names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+        listed.signal()
+    }
+    guard listed.wait(timeout: .now() + seconds) == .success else {
+        NSLog("Invic: the last note's folder was not listed within %.0f s; showing Home", seconds)
+        return nil
+    }
+
+    return names
 }
 #endif
