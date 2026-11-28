@@ -185,6 +185,21 @@ func noteJSON(_ folder: URL) -> [String: JSON] {
     ]
 }
 
+/// The note a launch opens in place of Home: the one shown when Invic last quit, when the Mac
+/// keeps windows on quitting (System Settings > Desktop & Dock > "Close windows when quitting an
+/// application" off) and the launch is not for something opened in Finder (that wins). nil for
+/// Home, also when that folder is gone or no longer a note (`isNote`).
+// ponytail: decided from the setting only; Quit's ⌥ variants ("Quit and Keep Windows" / "Quit and
+// Close All Windows") are not told apart. Upgrade: AppKit's window restoration.
+func noteToReopenAtLaunch(
+    lastOpenNote: String?, keepsWindows: Bool, launchedToOpen: Bool, isNote: (URL) -> Bool
+) -> URL? {
+    guard keepsWindows, !launchedToOpen, let lastOpenNote else { return nil }
+
+    let folder = URL(fileURLWithPath: lastOpenNote, isDirectory: true)
+    return isNote(folder) ? folder : nil
+}
+
 /// The note folder that opening `url` (Finder, `open`) opens as it is, by the rules above; nil
 /// when it asks a question first or fails. `names`: the files in the folder, or next to the
 /// drawing. Only for what the page shows while the note opens (`opening` in

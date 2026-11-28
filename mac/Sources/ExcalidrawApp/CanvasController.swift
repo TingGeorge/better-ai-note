@@ -1076,6 +1076,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 self.lastSavedAt = nil
                 self.store.documentOpened(url, dirty: restored)
                 self.store.noteOpened(url.deletingLastPathComponent())
+                self.store.noteShown(url.deletingLastPathComponent())
                 self.updateTitle()
                 // A note is in: `opening` ends with this push (endOpening then has nothing to send)
                 self.openingNote = nil
@@ -1118,6 +1119,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.aiRequest?.cancel()
             self.voiceInput.cancel()
             self.store.documentClosed(file)
+            self.store.noteShown(nil)
             self.call("new_scene") { _ in }
             self.file = nil
             self.dirty = false
@@ -1575,8 +1577,11 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         let shownNote = file
         if let file {
             if dirty { store.keepForRecovery(file) }
-            // Again so soon: the page likely stops on this very drawing, so it opens to Home
-            if !isLoop {
+            // Again so soon: the page likely stops on this very drawing, so it opens to Home (and
+            // a relaunch does not bring it back either)
+            if isLoop {
+                store.noteShown(nil)
+            } else {
                 noteToReopen = file
                 // The reloaded page shows this note's canvas until it is back, not Home
                 openingNote = file.deletingLastPathComponent()

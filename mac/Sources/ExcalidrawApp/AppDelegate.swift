@@ -22,9 +22,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Launched by opening a note (Finder, `open`): the page starts on that note's canvas, so
-        // Home never shows first. A later launch into the last open note would pass it here too.
-        let canvas = CanvasController(store: store, server: server, opening: pendingURL.flatMap(noteFolderToOpen))
+        // Launched by opening a note (Finder, `open`), or into the note shown at the last quit: the
+        // page starts on that note's canvas, so Home never shows first
+        let reopening = noteToReopenAtLaunch(
+            lastOpenNote: store.lastOpenNote,
+            keepsWindows: UserDefaults.standard.bool(forKey: "NSQuitAlwaysKeepsWindows"),
+            launchedToOpen: pendingURL != nil
+        ) { self.noteFolderToOpen($0) != nil }
+        let opening = pendingURL.flatMap(noteFolderToOpen) ?? reopening
+        let canvas = CanvasController(store: store, server: server, opening: opening)
         canvas.onNewNote = { [weak self] in self?.createNote() }
         canvas.onOpenNote = { [weak self] in self?.chooseNote() }
         canvas.onOpenRecentNote = { [weak self] folder in
@@ -50,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         server.start()
 
         canvas.show()
-        if let pendingURL { openNote(pendingURL) }
+        if let url = pendingURL ?? reopening { openNote(url) }
         pendingURL = nil
         // No note is being opened after all (not a note, gone, or a question to answer first): Home
         if !canvas.isSwitching { canvas.endOpening() }

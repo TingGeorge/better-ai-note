@@ -35,6 +35,31 @@ import Testing
     #expect(!isCrashLoop(previousCrash: first, now: first.addingTimeInterval(3600)))
 }
 
+@Test func aRelaunchReopensTheLastNoteOnlyWhenTheMacKeepsWindows() {
+    let trip = "/Users/me/Notes/Trip"
+    let tripFolder = URL(fileURLWithPath: trip, isDirectory: true)
+    let launch = { (lastOpenNote: String?, keepsWindows: Bool) in
+        noteToReopenAtLaunch(
+            lastOpenNote: lastOpenNote, keepsWindows: keepsWindows, launchedToOpen: false, isNote: { _ in true })
+    }
+
+    #expect(launch(trip, true) == tripFolder)
+    // "Close windows when quitting an application" on (the macOS default)
+    #expect(launch(trip, false) == nil)
+    // Home was shown at the quit
+    #expect(launch(nil, true) == nil)
+}
+
+@Test func aNoteOpenedFromFinderOrAFolderGoneWinsOverTheLastNote() {
+    let trip = "/Users/me/Notes/Trip"
+
+    let fromFinder = noteToReopenAtLaunch(lastOpenNote: trip, keepsWindows: true, launchedToOpen: true) { _ in true }
+    let folderGone = noteToReopenAtLaunch(lastOpenNote: trip, keepsWindows: true, launchedToOpen: false) { _ in false }
+
+    #expect(fromFinder == nil)
+    #expect(folderGone == nil)
+}
+
 @Test func newNoteSuggestsTheFirstNameNotTakenInTheFolder() {
     #expect(uniqueNoteName("Untitled note", notIn: ["Trip", ".DS_Store"]) == "Untitled note")
     #expect(uniqueNoteName("Untitled note", notIn: ["Untitled note"]) == "Untitled note 2")
