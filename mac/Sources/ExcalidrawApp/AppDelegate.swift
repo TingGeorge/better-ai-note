@@ -326,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         canvas.saveBeforeClosing { ok in
             guard ok else { return NSApp.reply(toApplicationShouldTerminate: false) }
 
-            // Saved or discarded on purpose: no recovery copy
+            // Saved; after Don't Save its recovery copy stays (Store.documentClosed)
             if let file = canvas.file { self.store.documentClosed(file) }
             self.store.flush()
             NSApp.reply(toApplicationShouldTerminate: true)

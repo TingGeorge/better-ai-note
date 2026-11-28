@@ -993,6 +993,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
         // Before the snapshot: a result applied after it would be dropped with the note. A "done"
         // already sent reached the page before get_scene_json, so it is in the snapshot.
+        // ponytail: not when the page holds that apply until the user's drag ends (ai.tsx
+        // afterGesture) and the note is left mid-drag; that result is lost. Upgrade: have
+        // mark_saved return dirty and save again before closing.
         aiRequest?.cancel()
         guard hasDocument, dirty else { return completion(true) }
 
@@ -1091,12 +1094,13 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         alert.addButton(withTitle: "Cancel")
         if offeringDontSave {
             alert.addButton(withTitle: "Don't Save")
-            // Only a failure after the page gave the drawing wrote the recovery copy (writeDrawing)
-            if case .noDrawing = failure {
-                alert.informativeText += "\n\nIf you don't save, the changes since the last save are lost."
-            } else {
+            // A failure after the page gave the drawing wrote the recovery copy (writeDrawing), unless
+            // that write failed too (a full disk)
+            if let file, store.keepsRecoveryCopy(file) {
                 alert.informativeText += "\n\nIf you don't save, Invic keeps the changes and brings them back "
                     + "the next time this note is opened."
+            } else {
+                alert.informativeText += "\n\nIf you don't save, the changes since the last save are lost."
             }
         }
 

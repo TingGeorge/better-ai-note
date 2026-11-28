@@ -106,14 +106,22 @@ final class Store {
     /// failed save left is the only copy of those changes: it stays, and they come back the next
     /// time the note is opened (also after a relaunch). Otherwise the copy goes.
     func documentClosed(_ url: URL) {
-        let hasUnsavedCopy = open.contains { key($0.url) == key(url) && $0.dirty }
-        if hasUnsavedCopy, keepForRecovery(url) {
+        if keepsRecoveryCopy(url) {
+            keepForRecovery(url)
             return
         }
 
         open.removeAll { key($0.url) == key(url) }
         persistState()
         discardAutosave(for: url)
+    }
+
+    /// Whether closing `url` now keeps its recovery copy (documentClosed): a failed save wrote one
+    /// that is readable, so Don't Save can promise the changes come back.
+    func keepsRecoveryCopy(_ url: URL) -> Bool {
+        flush()
+        let hasUnsavedCopy = open.contains { key($0.url) == key(url) && $0.dirty }
+        return hasUnsavedCopy && Self.validJSON(at: autosaveURL(for: url)) != nil
     }
 
     private func discardAutosave(for url: URL) {
