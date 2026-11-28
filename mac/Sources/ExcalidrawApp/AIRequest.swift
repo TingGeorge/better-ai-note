@@ -47,11 +47,20 @@ func postGenerate(_ body: JSON, server: ServerProcess) async -> String {
     }
 }
 
-/// The request got no HTTP answer: it timed out, or the server could not be reached.
+/// The request got no usable HTTP answer: it timed out, the server could not be reached, or it
+/// answered something URLSession could not read.
 func requestFailed(_ error: Error) -> String {
     // By the code: localizedDescription is in the Mac's language
-    let isTimeout = (error as? URLError)?.code == .timedOut
-    let reason = isTimeout ? "timeout" : "unreachable"
+    let reason: String
+    switch (error as? URLError)?.code {
+    case .timedOut:
+        reason = "timeout"
+    case .badServerResponse:
+        // The server answered, but not with valid HTTP
+        reason = "server_error"
+    default:
+        reason = "unreachable"
+    }
     return agentFailed(reason: reason, "The request to the AI server failed: \(error.localizedDescription)")
 }
 

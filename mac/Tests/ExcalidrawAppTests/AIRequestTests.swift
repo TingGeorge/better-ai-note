@@ -10,21 +10,24 @@ struct AIRequestTests {
     @Test func aTimeoutIsToldApartFromAServerThatCannotBeReachedByItsCode() throws {
         let timedOut = try JSON.parse(requestFailed(URLError(.timedOut)))
         let refused = try JSON.parse(requestFailed(URLError(.cannotConnectToHost)))
+        let garbled = try JSON.parse(requestFailed(URLError(.badServerResponse)))
 
         #expect(timedOut["error"]?.string == "agent_failed")
         #expect(timedOut["reason"]?.string == "timeout")
         #expect(refused["reason"]?.string == "unreachable")
+        #expect(garbled["reason"]?.string == "server_error")
         #expect(refused["message"]?.string?.hasPrefix("The request to the AI server failed: ") == true)
     }
 
     @Test func anAnswerThePageCannotUseIsAServerError() throws {
         let unauthorized = Data(#"{"error":"unauthorized","message":"Missing or wrong access token"}"#.utf8)
+        let body = String(decoding: unauthorized, as: UTF8.self)
 
         let answer = try JSON.parse(answerForPage(unauthorized, status: 401))
 
         #expect(answer["error"]?.string == "agent_failed")
         #expect(answer["reason"]?.string == "server_error")
-        #expect(answer["message"]?.string == "The AI server answered HTTP 401: \(String(decoding: unauthorized, as: UTF8.self))")
+        #expect(answer["message"]?.string == "The AI server answered HTTP 401: \(body)")
     }
 
     @Test func theServersOwnReasonPassesThroughUntouched() {
