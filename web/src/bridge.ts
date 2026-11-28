@@ -775,7 +775,17 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
     window.dispatchEvent(new CustomEvent("stt-test-result", { detail: p }));
     return {};
   },
+  /** Voice input, read by ai.tsx (see the voice messages at the top of CanvasController.swift). */
+  voice_started: (_api, p) => dispatchVoice("voice_started", p),
+  voice_level: (_api, p) => dispatchVoice("voice_level", p),
+  voice_transcribing: (_api, p) => dispatchVoice("voice_transcribing", p),
+  voice_result: (_api, p) => dispatchVoice("voice_result", p),
 };
+
+function dispatchVoice(kind: string, params: Params) {
+  window.dispatchEvent(new CustomEvent("voice", { detail: { kind, params } }));
+  return {};
+}
 
 // ---------------------------------------------------------------------------
 // Edit and View menu commands (the app's menu bar drives the canvas through these)

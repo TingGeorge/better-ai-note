@@ -125,8 +125,62 @@
   color: #ffffff;
   background: var(--color-accent);
 }
-.ai-send:disabled {
+/* No pointer events: a click on a disabled button would otherwise take the focus off the field. */
+.ai-icon-button:disabled {
   opacity: 0.35;
+  pointer-events: none;
+}
+
+/* Voice input. Recording (Figma Canvas 5): the input itself has the keyboard. */
+.ai-input:focus {
+  outline: none;
+}
+.ai-recording-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #ff3b30;
+}
+.ai-waveform {
+  flex: 1;
+  min-width: 1px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+.ai-waveform > span {
+  width: 2px;
+  flex: none;
+  border-radius: 1px;
+  background: var(--color-accent);
+}
+.ai-waveform > span.idle {
+  height: 3px;
+  background: rgba(60, 105, 253, 0.3);
+}
+/* Same-width digits: otherwise the waveform loses or gains a bar as the seconds tick. */
+.ai-timer {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: #1d1d1f;
+  font-size: 13px;
+  line-height: 18px;
+}
+.ai-stop {
+  background: #ff3b30;
+}
+.ai-stop-square {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #ffffff;
+}
+/* Transcribing (agent-drawn V1): the field shows the wait in the placeholder's colour, no caret. */
+.ai-input.transcribing input {
+  caret-color: transparent;
 }
 
 /* AI Working Pill and AI Toast: centred at the bottom of the canvas (--canvas-left: beside the
@@ -149,6 +203,10 @@
 }
 .ai-toast.no-action {
   padding-right: 12px;
+}
+/* A voice toast while the input is centred at the bottom: 12 px above the input (not in the design). */
+.ai-toast.above-input {
+  bottom: calc(var(--canvas-bottom-inset) - 4px + 44px + 12px);
 }
 .ai-pill svg,
 .ai-toast svg {

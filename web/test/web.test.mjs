@@ -949,7 +949,7 @@ test("AI requests", async (t) => {
     await p.keyboard.type("   ");
     assert.equal(await p.evaluate(() => document.querySelector(".ai-send").disabled), true, "blank text can't be sent");
     await p.click(".ai-icon-button[aria-label='Voice input']");
-    assert.equal(await exists(".ai-input"), true, "the microphone does nothing yet");
+    assert.equal(await exists(".ai-input"), true, "the microphone keeps the input open");
     const focused = await p.evaluate(() => document.activeElement.tagName);
     assert.equal(focused, "INPUT", "clicking it keeps the text field focused");
     // Escape that cancels an input method's candidate doesn't close the input
@@ -1221,6 +1221,323 @@ test("AI requests", async (t) => {
     ok(await h.call("ai_result", { status: "done", message: "late" }));
     await wait(200);
     assert.equal(await exists(".ai-toast"), false);
+  });
+
+  await t.test("offline and no page errors", () => {
+    assert.deepEqual(h.external, []);
+    assert.deepEqual(h.errors, []);
+  });
+});
+
+// Voice input in the AI input (ai.tsx). The shell's messages are sent by hand, as the comment at the
+// top of CanvasController.swift describes them.
+test("Voice input", async (t) => {
+  const h = await startHarness();
+  t.after(() => h.close());
+  const p = h.page;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
+  const text = (sel) => p.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
+  const posted = (type) => h.messages.filter((m) => m.type === type);
+  const shell = async (kind, params) => {
+    ok(await h.call(kind, params));
+    await wait(50);
+  };
+  const field = () => p.evaluate(() => {
+    const f = document.querySelector(".ai-input input");
+    if (!f) {
+      return null;
+    }
+    return {
+      value: f.value,
+      placeholder: f.placeholder,
+      readOnly: f.readOnly,
+      focused: document.activeElement === f,
+      caret: f.selectionStart,
+    };
+  });
+  const buttons = () => p.evaluate(() => ({
+    mic: document.querySelector(".ai-input [aria-label='Voice input']")?.disabled ?? null,
+    send: document.querySelector(".ai-input .ai-send")?.disabled ?? null,
+  }));
+  const toast = async () => ({ message: await text(".ai-toast-message"), action: await text(".ai-toast-action") });
+  const openInput = async () => {
+    await p.click(".ai-button");
+    await waitFor(() => exists(".ai-input"), 3000, "input");
+  };
+  const closeInput = async () => {
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed");
+  };
+  /** Clicks the microphone; returns the id of the voiceStart it posted. */
+  const clickMic = async () => {
+    const before = posted("voiceStart").length;
+    await p.click(".ai-input [aria-label='Voice input']");
+    await waitFor(() => posted("voiceStart").length === before + 1, 3000, "voiceStart");
+    return posted("voiceStart").at(-1).id;
+  };
+  /** The shell's side of a whole dictation, up to the result. */
+  const dictate = async (result) => {
+    const id = await clickMic();
+    await shell("voice_started", { id, maxSeconds: 300 });
+    await shell("voice_level", { id, level: 0.4, seconds: 0.1 });
+    await p.click(".ai-stop");
+    await shell("voice_transcribing", { id });
+    await shell("voice_result", { id, ...result });
+    return id;
+  };
+  // The canvas starts under the 40 pt title bar: scrolled up by as much, screen = canvas coordinates.
+  await p.mouse.move(640, 400);
+  await p.mouse.wheel(0, 40);
+  await wait(300);
+
+  await t.test("the microphone posts voiceStart with a new id and is disabled; no recording UI before voice_started",
+    async () => {
+    await openInput();
+    const id = await clickMic();
+    assert.ok(Number.isInteger(id), `id ${id}`);
+    assert.deepEqual(await buttons(), { mic: true, send: true });
+    assert.equal(await exists(".ai-waveform"), false, "not recording yet: the permission dialog may be up");
+    assert.equal((await field()).focused, true, "the field keeps the keyboard");
+    // a click on the disabled microphone starts nothing and keeps the field focused
+    const mic = await p.evaluate(() => document.querySelector(".ai-input [aria-label='Voice input']").getBoundingClientRect().toJSON());
+    await p.mouse.click(mic.x + 16, mic.y + 16);
+    await wait(100);
+    assert.equal(posted("voiceStart").length, 1);
+    assert.equal((await field()).focused, true);
+
+    await shell("voice_started", { id, maxSeconds: 300 });
+    const recording = await p.evaluate(() => ({
+      field: !!document.querySelector(".ai-input input"),
+      dot: !!document.querySelector(".ai-recording-dot"),
+      waveform: !!document.querySelector(".ai-waveform"),
+      timer: document.querySelector(".ai-timer")?.textContent,
+      stop: document.querySelector(".ai-stop")?.getAttribute("aria-label"),
+      mic: !!document.querySelector(".ai-input [aria-label='Voice input']"),
+      send: !!document.querySelector(".ai-send"),
+      focused: document.activeElement === document.querySelector(".ai-input"),
+    }));
+    assert.deepEqual(recording, {
+      field: false,
+      dot: true,
+      waveform: true,
+      timer: "0:00",
+      stop: "Stop recording",
+      mic: false,
+      send: false,
+      focused: true,
+    });
+  });
+
+  await t.test("voice_level draws one bar per level and the timer shows whole seconds; keys don't reach the canvas",
+    async () => {
+    const id = posted("voiceStart").at(-1).id;
+    await shell("voice_level", { id, level: 0, seconds: 0.1 });
+    await shell("voice_level", { id, level: 0.5, seconds: 0.2 });
+    await shell("voice_level", { id, level: 1, seconds: 7.93 });
+    const bars = await p.evaluate(() => {
+      const waveform = document.querySelector(".ai-waveform");
+      const spans = [...waveform.children];
+      return {
+        heights: spans.slice(0, 4).map((s) => s.getBoundingClientRect().height),
+        idle: spans.filter((s) => s.classList.contains("idle")).length,
+        count: spans.length,
+        fits: Math.floor((waveform.clientWidth + 2) / 4),
+      };
+    });
+    assert.deepEqual(bars.heights, [4, 15, 26, 3], "level 0..1 is 4..26 px, then the flat bars not yet recorded");
+    assert.equal(bars.count, bars.fits, "as many bars as fit");
+    assert.equal(bars.idle, bars.count - 3);
+    assert.equal(await text(".ai-timer"), "0:07");
+    await shell("voice_level", { id, level: 0.2, seconds: 65.99 });
+    assert.equal(await text(".ai-timer"), "1:05");
+    // a full waveform keeps the newest bars
+    for (let i = 0; i < bars.count; i++) {
+      await p.evaluate(([id, i]) =>
+        window.excalidrawBridge.handle("voice_level", JSON.stringify({ id, level: i % 2, seconds: 66 })), [id, i]);
+    }
+    const full = await p.evaluate(() => [...document.querySelectorAll(".ai-waveform > span")].map((s) => s.className));
+    assert.equal(full.length, bars.count, "the timer's digits keep their width");
+    assert.equal(full.includes("idle"), false);
+
+    await p.keyboard.press("r");
+    await p.keyboard.press("Delete");
+    assert.equal(ok(await h.call("diagnostics")).activeTool, "selection", "r did not pick the rectangle tool");
+  });
+
+  await t.test("Stop posts voiceStop with the same id; transcribing shows V1 and nothing can be sent", async () => {
+    const id = posted("voiceStart").at(-1).id;
+    await p.click(".ai-stop");
+    await waitFor(() => posted("voiceStop").length === 1, 3000, "voiceStop");
+    assert.deepEqual(posted("voiceStop")[0], { type: "voiceStop", id });
+    assert.equal(await exists(".ai-waveform"), true, "recording until the shell says otherwise");
+
+    await shell("voice_transcribing", { id });
+    const transcribing = await field();
+    assert.deepEqual([transcribing.value, transcribing.placeholder, transcribing.readOnly, transcribing.focused],
+      ["", "Turning your voice into text…", true, true]);
+    assert.deepEqual(await buttons(), { mic: true, send: true });
+    await p.keyboard.press("Enter");
+    await wait(100);
+    assert.equal(posted("aiSend").length, 0);
+  });
+
+  await t.test("the text lands in the field, caret at the end, Send enabled, and is not sent", async () => {
+    const id = posted("voiceStart").at(-1).id;
+    await shell("voice_result", { id, text: " Add a table with due dates below the list " });
+    const result = await field();
+    assert.deepEqual(result, {
+      value: "Add a table with due dates below the list",
+      placeholder: "Ask AI…",
+      readOnly: false,
+      focused: true,
+      caret: "Add a table with due dates below the list".length,
+    });
+    assert.deepEqual(await buttons(), { mic: false, send: false });
+    await wait(200);
+    assert.equal(posted("aiSend").length, 0, "the user sends it");
+
+    // a late copy of the same recording's answers changes nothing
+    await shell("voice_result", { id, text: "late" });
+    await shell("voice_transcribing", { id });
+    assert.equal((await field()).value, "Add a table with due dates below the list");
+    assert.equal((await field()).readOnly, false);
+  });
+
+  await t.test("dictation is added after typed text with a space; no speech leaves the field as it was", async () => {
+    await p.fill(".ai-input input", "Make it ");
+    await dictate({ text: "blue" });
+    assert.equal((await field()).value, "Make it blue");
+    await dictate({ text: "" });
+    assert.equal((await field()).value, "Make it blue");
+    // typing still never reaches the canvas
+    await p.keyboard.type(" r");
+    assert.equal(ok(await h.call("diagnostics")).activeTool, "selection");
+    assert.equal((await field()).value, "Make it blue r");
+    await p.fill(".ai-input input", "");
+  });
+
+  await t.test("Escape before voice_started and while recording posts voiceCancel and closes the input", async () => {
+    const early = await clickMic();
+    await closeInput();
+    assert.deepEqual(posted("voiceCancel").at(-1), { type: "voiceCancel", id: early });
+
+    await openInput();
+    const id = await clickMic();
+    assert.ok(id > early, "a new id for every voiceStart");
+    await shell("voice_started", { id, maxSeconds: 300 });
+    await closeInput();
+    assert.deepEqual(posted("voiceCancel").at(-1), { type: "voiceCancel", id });
+    await openInput();
+    assert.equal(await exists(".ai-waveform"), false, "the plain input again");
+    assert.deepEqual(await buttons(), { mic: false, send: true });
+
+    // and while transcribing, with the AI button
+    const third = await clickMic();
+    await shell("voice_started", { id: third, maxSeconds: 300 });
+    await shell("voice_transcribing", { id: third });
+    await p.click(".ai-button");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
+    assert.deepEqual(posted("voiceCancel").at(-1), { type: "voiceCancel", id: third });
+  });
+
+  await t.test("a stale voice_started or voice_level is answered with voiceCancel; a stale result is ignored", async () => {
+    const stale = posted("voiceStart").at(-1).id;
+    const before = posted("voiceCancel").length;
+    await shell("voice_started", { id: stale, maxSeconds: 300 });
+    await shell("voice_level", { id: stale, level: 0.5, seconds: 1 });
+    assert.deepEqual(posted("voiceCancel").slice(before), [
+      { type: "voiceCancel", id: stale },
+      { type: "voiceCancel", id: stale },
+    ]);
+    assert.equal(await exists(".ai-input"), false, "nothing shows");
+
+    await openInput();
+    const current = await clickMic();
+    await shell("voice_started", { id: stale, maxSeconds: 300 });
+    assert.deepEqual(posted("voiceCancel").at(-1), { type: "voiceCancel", id: stale });
+    assert.equal(await exists(".ai-waveform"), false, "the current recording has not started");
+    await shell("voice_result", { id: stale, text: "from an old recording" });
+    await shell("voice_result", { id: stale, error: "stt_failed", message: "x" });
+    await shell("voice_started", { id: "x", maxSeconds: 300 });
+    assert.equal(posted("voiceCancel").at(-1).id, stale, "no answer to a message without a whole-number id");
+    assert.equal((await field()).value, "");
+    assert.equal(await exists(".ai-toast"), false);
+    await shell("voice_result", { id: current, error: "cancelled", message: "cancelled" });
+    assert.equal(await exists(".ai-toast"), false, "cancelled just ends the recording");
+    assert.deepEqual(await buttons(), { mic: false, send: true });
+    await closeInput();
+  });
+
+  ok(await callAsApp(h, "add_elements", { zoom_to_fit: false, elements: [
+    { type: "rectangle", id: "box", x: 200, y: 300, width: 200, height: 100, backgroundColor: "#a5d8ff", fillStyle: "solid" },
+  ] }));
+
+  await t.test("each failure keeps the input open with its toast; its button does what it says", async () => {
+    await p.mouse.click(300, 350);
+    await waitFor(() => exists(".ai-floating-button"), 3000, "selected");
+    await p.click(".ai-floating-button");
+    await waitFor(() => exists(".ai-input"), 3000, "input");
+    const fail = async (error) => {
+      const id = await clickMic();
+      await shell("voice_result", { id, error, message: "detail for the log" });
+      await waitFor(() => exists(".ai-toast"), 3000, `toast for ${error}`);
+      assert.equal(await exists(".ai-input"), true, "the input stays open");
+      return id;
+    };
+
+    await fail("microphone_denied");
+    assert.deepEqual(await toast(), { message: "Invic can’t use the microphone.", action: "Open System Settings" });
+    await p.click(".ai-toast-action");
+    await waitFor(() => posted("openMicrophoneSettings").length === 1, 3000, "openMicrophoneSettings");
+    assert.equal(await exists(".ai-toast"), false);
+    assert.equal((await field()).focused, true, "the field keeps the keyboard");
+
+    const failed = await fail("stt_failed");
+    assert.deepEqual(await toast(), { message: "Couldn’t turn your voice into text.", action: "Try Again" });
+    await p.click(".ai-toast-action");
+    await waitFor(() => posted("voiceStart").at(-1).id > failed, 3000, "recording again with a new id");
+    assert.equal(await exists(".ai-toast"), false);
+    await shell("voice_result", { id: posted("voiceStart").at(-1).id, error: "recording_failed", message: "no mic" });
+    assert.deepEqual(await toast(), { message: "Couldn’t record your voice.", action: "Try Again" });
+    const before = posted("voiceStart").length;
+    await p.click(".ai-toast-action");
+    await waitFor(() => posted("voiceStart").length === before + 1, 3000, "Try Again records again");
+    await shell("voice_result", { id: posted("voiceStart").at(-1).id, error: "no_such_kind", message: "x" });
+    assert.deepEqual(await toast(), { message: "Couldn’t turn your voice into text.", action: "Try Again" });
+
+    await fail("stt_not_configured");
+    assert.deepEqual(await toast(), { message: "Voice input needs a speech-to-text key.", action: "Open Settings" });
+    await p.click(".ai-toast-action");
+    await waitFor(() => p.evaluate(() => document.querySelector(".panel-overlay")?.dataset.panel === "settings"), 3000,
+      "Settings open");
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".panel-overlay")), 3000, "Settings closed");
+    assert.equal(await exists(".ai-toast"), false);
+    assert.equal(await p.evaluate(() => document.activeElement?.tagName), "INPUT", "back in the field: Escape closes it");
+    await closeInput();
+  });
+
+  await t.test("nothing selected: the toast sits above the centred input", async () => {
+    await p.mouse.click(700, 650);
+    await openInput();
+    const id = await clickMic();
+    await shell("voice_result", { id, error: "stt_failed", message: "x" });
+    const [input, shown] = await p.evaluate(() =>
+      [".ai-input", ".ai-toast"].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()));
+    assert.equal(input.y - (shown.y + shown.height), 12);
+    await closeInput();
+    assert.equal(await exists(".ai-toast"), false, "the toast goes with the input");
+  });
+
+  await t.test("a note switch during a recording posts voiceCancel", async () => {
+    await openInput();
+    const id = await clickMic();
+    await shell("voice_started", { id, maxSeconds: 300 });
+    const other = { name: "other", path: "/Users/me/Desktop/other", location: "~/Desktop" };
+    ok(await h.call("set_shell_state", { ...NOTE_OPEN, note: other }));
+    await waitFor(() => posted("voiceCancel").at(-1)?.id === id, 3000, "voiceCancel");
+    assert.equal(await exists(".ai-input"), false);
   });
 
   await t.test("offline and no page errors", () => {

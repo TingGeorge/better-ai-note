@@ -26,7 +26,13 @@ export type NativeMessage =
   | SettingsMessage
   | { type: "chooseClaudeCode" }
   | { type: "checkClaudeCode" }
-  | { type: "testSpeechToText" };
+  | { type: "testSpeechToText" }
+  /** Voice input (ai.tsx); the rules, ids included, are at the top of CanvasController.swift. */
+  | { type: "voiceStart" | "voiceStop" | "voiceCancel"; id: number }
+  | { type: "openMicrophoneSettings" };
+
+/** voice_result's error kinds (CanvasController.swift). */
+export type VoiceError = "microphone_denied" | "recording_failed" | "stt_not_configured" | "stt_failed" | "cancelled";
 
 /** Any subset of the fields. sttApiKey is a new key, never "" (absent leaves the saved key). */
 export type SettingsMessage = {

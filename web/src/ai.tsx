@@ -2,8 +2,9 @@
 // it opens, and the working / done / failed states. The request goes to the Swift shell (see the AI
 // messages in native.ts); the page never talks to the server. While it runs, the AI's tools work on
 // a draft (draft.ts) and the elements handed to it are locked (lock.ts).
-// Design: Figma Canvas 1–4 and 7–10, and the agent-drawn A1–A4 (docs/figma/README.md).
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+// Voice input is dictation: the shell records, the text lands in the input, the user sends it.
+// Design: Figma Canvas 1–10, and the agent-drawn A1–A4 and V1–V4 (docs/figma/README.md).
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   CaptureUpdateAction,
@@ -17,8 +18,8 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { bytesToBase64 } from "./bridge";
 import { applyDraft, closeDraft, openDraft, type Draft } from "./draft";
 import { lockForRequest, unlockAfterRequest } from "./lock";
-import { postNative, type AiErrorKind } from "./native";
-import { openSetup } from "./panels";
+import { postNative, type AiErrorKind, type VoiceError } from "./native";
+import { openSettings, openSetup } from "./panels";
 import "./ai.css";
 
 type Api = ExcalidrawImperativeAPI;
@@ -59,6 +60,25 @@ type AiRequest = {
   ids: string[];
 };
 
+/** The current recording, as the AI input shows it. "starting": voiceStart sent, no voice_started yet. */
+type Voice =
+  | { name: "off" }
+  | { name: "starting" }
+  | { name: "recording"; levels: number[]; seconds: number }
+  | { name: "transcribing" };
+
+/** A voice failure, shown under the open input (V2–V4). */
+type VoiceToast = {
+  message: string;
+  action: "microphoneSettings" | "settings" | "retry";
+};
+
+/** The shell's voice messages, as bridge.ts passes them on (unchecked). */
+type VoiceMessage = {
+  kind: "voice_started" | "voice_level" | "voice_transcribing" | "voice_result";
+  params: Record<string, unknown>;
+};
+
 /** Excalidraw draws the selection outline 4 px outside the selected elements. */
 const SELECTION_PADDING = 4;
 /** Figma Canvas 2: the floating AI button sits 8 px right of the selection outline, 36 px above its top. */
@@ -79,6 +99,20 @@ const SCREENSHOT_MAX_SIZE = 1568;
 /** Canvas units of surroundings around the selection in the screenshot. */
 const SCREENSHOT_MARGIN = 40;
 
+/** Figma Canvas 5's waveform: 2 px bars, 2 px apart, 4–26 px high; not yet recorded: 3 px. */
+const BAR_WIDTH = 2;
+const BAR_GAP = 2;
+const BAR_MIN_HEIGHT = 4;
+const BAR_MAX_HEIGHT = 26;
+/** More levels than the widest waveform has bars. */
+const MAX_LEVELS = 200;
+
+/**
+ * Page-wide, not per AiPanel: a panel re-keyed for another note must not reuse an id whose late
+ * answers (voice_result cancelled) the shell may still send.
+ */
+let lastVoiceId = 0;
+
 const TEXT = {
   ai: "AI",
   input: "Ask AI",
@@ -89,6 +123,17 @@ const TEXT = {
   working: "AI is working…",
   cancel: "Cancel",
   actions: { undo: "Undo", retry: "Try Again", setup: "Open Setup" },
+  transcribing: "Turning your voice into text…",
+  stop: "Stop recording",
+  voiceActions: { microphoneSettings: "Open System Settings", settings: "Open Settings", retry: "Try Again" },
+};
+
+/** The agent-drawn V2–V4. recording_failed has no design: worded like V4. */
+const VOICE_FAILURES: Record<Exclude<VoiceError, "cancelled">, VoiceToast> = {
+  microphone_denied: { message: "Invic can’t use the microphone.", action: "microphoneSettings" },
+  recording_failed: { message: "Couldn’t record your voice.", action: "retry" },
+  stt_not_configured: { message: "Voice input needs a speech-to-text key.", action: "settings" },
+  stt_failed: { message: "Couldn’t turn your voice into text.", action: "retry" },
 };
 
 /** Failed requests. busy, usage_limit, unexpected_tools and cancelled are the agent-drawn A1–A4. */
@@ -109,6 +154,10 @@ export function AiPanel({ api }: { api: Api }) {
   const [lastRequest, setLastRequest] = useState<AiRequest | null>(null);
   /** Cancel was pressed during the current request (it can be before the aiSend went out). */
   const cancelPressed = useRef(false);
+  const [voice, setVoice] = useState<Voice>({ name: "off" });
+  const [voiceToast, setVoiceToast] = useState<VoiceToast | null>(null);
+  /** The current recording: from its voiceStart until its voice_result or the page's voiceCancel. */
+  const voiceId = useRef<number | null>(null);
   const view = useCanvasView(api, phase.name === "working" ? phase.ids : []);
   const toolbarRow = useToolbarRow();
   const isWorking = phase.name === "working";
@@ -140,6 +189,77 @@ export function AiPanel({ api }: { api: Api }) {
     return () => window.removeEventListener("ai-result", onResult);
     // phase.ids does not change while the request runs.
   }, [api, isWorking]);
+
+  // The shell's voice messages, for the panel's whole life: a recording the page has left must
+  // still be stopped.
+  useEffect(() => {
+    const onVoice = (e: Event) => {
+      const { kind, params } = (e as CustomEvent<VoiceMessage>).detail;
+      const id = params.id;
+      if (typeof id !== "number" || !Number.isInteger(id)) {
+        return;
+      }
+
+      // An older recording: a microphone live with nothing on screen is stopped.
+      if (id !== voiceId.current) {
+        if (kind === "voice_started" || kind === "voice_level") {
+          postNative({ type: "voiceCancel", id });
+        }
+        return;
+      }
+
+      if (kind === "voice_started") {
+        setVoice({ name: "recording", levels: [], seconds: 0 });
+      }
+      if (kind === "voice_level") {
+        setVoice((current) => withLevel(current, params));
+      }
+      if (kind === "voice_transcribing") {
+        setVoice({ name: "transcribing" });
+      }
+      if (kind !== "voice_result") {
+        return;
+      }
+
+      voiceId.current = null;
+      setVoice({ name: "off" });
+      if (typeof params.text === "string") {
+        // Added after what was typed, with a space; no speech heard leaves the input as it was.
+        const spoken = params.text.trim();
+        if (spoken) {
+          setDraft((typed) => (typed.trim() ? `${typed.trimEnd()} ${spoken}` : spoken));
+        }
+        return;
+      }
+      if (params.error === "cancelled") {
+        return;
+      }
+
+      console.warn("Voice input failed:", params.error, params.message);
+      setVoiceToast(voiceToastFor(params.error));
+    };
+    window.addEventListener("voice", onVoice);
+    return () => window.removeEventListener("voice", onVoice);
+  }, []);
+
+  // The input closing (Escape, the AI button, another note, the panel going away) ends the
+  // recording, also before voice_started: an Allow in the permission dialog would record unseen.
+  const isInputOpen = phase.name === "input";
+  useEffect(() => {
+    if (!isInputOpen) {
+      return;
+    }
+
+    return () => {
+      const id = voiceId.current;
+      voiceId.current = null;
+      setVoice({ name: "off" });
+      setVoiceToast(null);
+      if (id !== null) {
+        postNative({ type: "voiceCancel", id });
+      }
+    };
+  }, [isInputOpen]);
 
   // Undo stays only until the next change on the canvas, the selection included (Excalidraw makes
   // a selection change its own undo step); after that it would undo the user's step instead.
@@ -214,9 +334,41 @@ export function AiPanel({ api }: { api: Api }) {
     setPhase(phase.name === "input" ? { name: "idle" } : { name: "input" });
   };
 
+  const startVoice = () => {
+    if (voiceId.current !== null) {
+      return;
+    }
+
+    lastVoiceId += 1;
+    voiceId.current = lastVoiceId;
+    setVoice({ name: "starting" });
+    setVoiceToast(null);
+    postNative({ type: "voiceStart", id: lastVoiceId });
+  };
+
+  const stopVoice = () => {
+    if (voiceId.current !== null) {
+      postNative({ type: "voiceStop", id: voiceId.current });
+    }
+  };
+
+  const runVoiceAction = (action: VoiceToast["action"]) => {
+    setVoiceToast(null);
+    if (action === "retry") {
+      startVoice();
+    }
+    if (action === "microphoneSettings") {
+      postNative({ type: "openMicrophoneSettings" });
+    }
+    if (action === "settings") {
+      openSettings();
+    }
+  };
+
   const sendDraft = () => {
     const text = draft.trim();
-    if (!text) {
+    // Dictation is read before it is sent: nothing goes out while a recording is current.
+    if (!text || voice.name !== "off") {
       return;
     }
     setDraft("");
@@ -274,9 +426,12 @@ export function AiPanel({ api }: { api: Api }) {
           selectedCount={view.selectedIds.length}
           selection={view.selection}
           area={view.area}
+          voice={voice}
           onDraft={setDraft}
           onSend={sendDraft}
           onClose={() => setPhase({ name: "idle" })}
+          onMicrophone={startVoice}
+          onStop={stopVoice}
         />
       )}
       {phase.name === "working" && view.handedOver && <LockedSelection box={view.handedOver} />}
@@ -319,6 +474,18 @@ export function AiPanel({ api }: { api: Api }) {
             )}
           </div>
         )}
+        {/* V2–V4: the input stays open above the toast. With nothing selected the input is where
+            the toast goes, so the toast moves up over it (not in the design). */}
+        {phase.name === "input" && voiceToast && (
+          <div className={`ai-toast${view.selection ? "" : " above-input"}`}>
+            {ErrorIcon}
+            <span className="ai-toast-message">{voiceToast.message}</span>
+            <div className="ai-divider" />
+            <button className="ai-toast-action" onClick={() => runVoiceAction(voiceToast.action)}>
+              {TEXT.voiceActions[voiceToast.action]}
+            </button>
+          </div>
+        )}
       </div>
     </>
   );
@@ -329,11 +496,34 @@ function AiInput(props: {
   selectedCount: number;
   selection: Box | null;
   area: Box;
+  voice: Voice;
   onDraft: (text: string) => void;
   onSend: () => void;
   onClose: () => void;
+  onMicrophone: () => void;
+  onStop: () => void;
 }) {
-  const { draft, selectedCount, selection, area } = props;
+  const { draft, selectedCount, selection, area, voice } = props;
+  const container = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const isRecording = voice.name === "recording";
+  const isTranscribing = voice.name === "transcribing";
+
+  // The text field is gone while recording: the input itself keeps the keyboard, so Escape still
+  // closes it and no key reaches the canvas. After transcribing, the text is ready to edit
+  // (Figma Canvas 6): focus in the field, caret at the end.
+  const wasTranscribing = useRef(false);
+  useEffect(() => {
+    if (isRecording) {
+      container.current?.focus({ preventScroll: true });
+    }
+    if (wasTranscribing.current && field.current) {
+      const end = field.current.value.length;
+      field.current.focus({ preventScroll: true });
+      field.current.setSelectionRange(end, end);
+    }
+    wasTranscribing.current = isTranscribing;
+  }, [isRecording, isTranscribing]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
@@ -372,34 +562,123 @@ function AiInput(props: {
 
   return (
     <div
-      className={`ai-input${selection ? "" : " centred"}`}
+      ref={container}
+      tabIndex={-1}
+      className={`ai-input${selection ? "" : " centred"}${isTranscribing ? " transcribing" : ""}`}
       style={position}
       onKeyDown={closeOnEscape}
       onMouseDown={keepFocusInField}
     >
       {selectedCount > 0 && <span className="ai-chip">{selectedCount} selected</span>}
-      <input
-        autoFocus
-        aria-label={TEXT.input}
-        value={draft}
-        placeholder={selectedCount > 0 ? TEXT.placeholderWithSelection : TEXT.placeholder}
-        onChange={(e) => props.onDraft(e.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      {/* Drawn but not wired yet: voice input is part 8. */}
-      <button className="ai-icon-button" aria-label={TEXT.microphone}>
-        {MicIcon}
-      </button>
-      <button
-        className="ai-icon-button ai-send"
-        aria-label={TEXT.send}
-        disabled={!draft.trim()}
-        onClick={props.onSend}
-      >
-        {SendIcon}
-      </button>
+      {voice.name === "recording" ? (
+        // Figma Canvas 5
+        <>
+          <span className="ai-recording-dot" />
+          <Waveform levels={voice.levels} />
+          <span className="ai-timer">{formatTimer(voice.seconds)}</span>
+          <button className="ai-icon-button ai-stop" aria-label={TEXT.stop} onClick={props.onStop}>
+            <span className="ai-stop-square" />
+          </button>
+        </>
+      ) : (
+        // Figma Canvas 3, 4 and 6; while transcribing, V1 (the typed text comes back after it)
+        <>
+          <input
+            ref={field}
+            autoFocus
+            aria-label={TEXT.input}
+            readOnly={isTranscribing}
+            value={isTranscribing ? "" : draft}
+            placeholder={placeholderFor(isTranscribing, selectedCount)}
+            onChange={(e) => props.onDraft(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          <button
+            className="ai-icon-button"
+            aria-label={TEXT.microphone}
+            disabled={voice.name !== "off"}
+            onClick={props.onMicrophone}
+          >
+            {MicIcon}
+          </button>
+          <button
+            className="ai-icon-button ai-send"
+            aria-label={TEXT.send}
+            disabled={!draft.trim() || voice.name !== "off"}
+            onClick={props.onSend}
+          >
+            {SendIcon}
+          </button>
+        </>
+      )}
     </div>
   );
+}
+
+function placeholderFor(isTranscribing: boolean, selectedCount: number) {
+  if (isTranscribing) {
+    return TEXT.transcribing;
+  }
+  return selectedCount > 0 ? TEXT.placeholderWithSelection : TEXT.placeholder;
+}
+
+/**
+ * Figma Canvas 5: one bar per voice_level (about 10 a second), newest on the right once the
+ * waveform is full; the bars not yet recorded are flat. As many bars as fit the width.
+ */
+function Waveform({ levels }: { levels: number[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [barCount, setBarCount] = useState(0);
+
+  // Measured before the first paint, and again when the chip comes or goes.
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) {
+      return;
+    }
+
+    const measure = () => setBarCount(Math.floor((element.clientWidth + BAR_GAP) / (BAR_WIDTH + BAR_GAP)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const recorded = barCount > 0 ? levels.slice(-barCount) : [];
+  const idleCount = Math.max(barCount - recorded.length, 0);
+  return (
+    <div className="ai-waveform" ref={box} aria-hidden="true">
+      {recorded.map((level, i) => (
+        <span key={i} style={{ height: Math.round(BAR_MIN_HEIGHT + level * (BAR_MAX_HEIGHT - BAR_MIN_HEIGHT)) }} />
+      ))}
+      {Array.from({ length: idleCount }, (_, i) => (
+        <span key={`idle-${i}`} className="idle" />
+      ))}
+    </div>
+  );
+}
+
+/** voice_level's seconds (fractional) as "0:07". */
+function formatTimer(seconds: number) {
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/** voice_level: one more bar, and the time recorded so far. */
+function withLevel(voice: Voice, params: Record<string, unknown>): Voice {
+  if (voice.name !== "recording") {
+    return voice;
+  }
+
+  const level = Number.isFinite(params.level) ? clamp(params.level as number, 0, 1) : 0;
+  const seconds = Number.isFinite(params.seconds) ? (params.seconds as number) : voice.seconds;
+  return { name: "recording", levels: [...voice.levels, level].slice(-MAX_LEVELS), seconds };
+}
+
+/** voice_result's error kind; an unknown one is shown as stt_failed. */
+function voiceToastFor(error: unknown): VoiceToast {
+  const isKnown = typeof error === "string" && error !== "cancelled" && Object.hasOwn(VOICE_FAILURES, error);
+  return isKnown ? VOICE_FAILURES[error as keyof typeof VOICE_FAILURES] : VOICE_FAILURES.stt_failed;
 }
 
 /** Canvas / Locked selection, 4 px outside the handed-over elements like Excalidraw's selection outline. */
