@@ -780,7 +780,8 @@ export function AiPanel({ api }: { api: Api }) {
             }
         };
         const pause = () => clearTimeout(timer);
-        // Landed under a pointer that has not moved since: no mouseenter comes, yet it is on it.
+        // A new toast under a pointer that was already on the old one (its Undo just went): no
+        // mouseenter comes, yet the pointer is on it.
         if (toastBox.current?.matches(":hover")) {
             setHeldToast(shown);
             return;

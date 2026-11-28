@@ -7381,29 +7381,40 @@ test("failures that ask the user to act, Undo, and a reply that changed nothing 
     await gone();
 });
 
-test("a status toast that lands under the pointer waits until the pointer leaves", async (t) => {
+// The toast becomes a new one when its Undo goes: no mouseenter comes for it, the pointer is
+// already there. (One that lands under a still pointer gets a mouseenter a frame later in Chromium.)
+test("a toast under the pointer keeps waiting when its Undo goes", async (t) => {
     const h = await startHarness();
     t.after(() => h.close());
-    const { p, toast, inputOpen, pass, ask } = await toastClock(h);
+    const { p, sends, toast, pass, closeInput, gone, pointAtToast } = await toastClock(h);
+    const action = () =>
+        p.evaluate(() => document.querySelector(".ai-toast-action")?.textContent ?? null);
 
-    await ask("Draw a cat", { error: "busy" });
-    assert.equal(await inputOpen(), true, "the toast under the open input");
-    const place = await p.evaluate(() => {
-        const r = document.querySelector(".ai-toast:not([data-leaving])").getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    });
-    await pass(4500);
-    await waitFor(async () => (await toast()) === null, 2000, "the first toast gone");
-    // The pointer waits where the toast was; the next one lands there without it moving
-    await p.mouse.move(place.x, place.y);
-    await ask("Draw a dog", { error: "busy" });
+    ok(
+        await callAsApp(h, "add_elements", {
+            elements: [{ type: "rectangle", id: "r", x: 0, y: 0, width: 50, height: 50 }],
+        }),
+    );
+    await p.click(".ai-button");
+    await p.keyboard.type("Add a box");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().at(-1)?.request === "Add a box", 5000, "aiSend");
+    ok(await h.call("add_elements", { elements: [{ type: "ellipse", x: 100, y: 0 }] }));
+    await p.clock.pauseAt((await p.evaluate(() => Date.now())) + 100);
+    ok(await h.call("ai_result", { status: "done", message: "I added an ellipse." }));
+    await waitFor(async () => (await action()) === "Undo", 3000, "done toast");
+    await closeInput();
+    await pointAtToast();
+
+    await p.keyboard.press("ControlOrMeta+a");
+    await waitFor(async () => (await action()) === null, 3000, "Undo gone");
     await pass(10_000);
-    assert.notEqual(await toast(), null, "under the pointer: no time passes");
+    assert.equal(await toast(), "I added an ellipse.", "the pointer is still on it");
     await p.mouse.move(640, 300);
     await pass(4499);
     assert.notEqual(await toast(), null, "the pointer left: the full time");
     await pass(1);
-    await waitFor(async () => (await toast()) === null, 2000, "gone");
+    await gone();
 });
 
 test("a status toast waits while Settings or the Setup check covers it", async (t) => {

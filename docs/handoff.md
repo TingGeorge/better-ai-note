@@ -16,7 +16,7 @@
 ## 網頁的使用體驗修正：做好了（2026-11-28，只改 `web/`；審查後修過一輪）
 
 - **AI 失敗或取消時，打的字不會丟**：送出後字留著，失敗／取消時輸入框打開、整段選取（Enter 再送、打字取代）；做完才清空。**Try Again 送的是框裡現在的字**（改過就送改過的）。框裡的字和放回去的請求一樣才算「沒動過」＝「沒打字」：點畫布照樣關掉輸入框，字留著，下次打開還是選取的；改過就算使用者自己的字。
-- **只有「狀態」提示（busy、取消、「Done.」）4.5 秒後自己消失**，用原本的離場動畫。要使用者做事的失敗（用量上限、「Update Invic.」、bad_request、步數上限）沒有按鈕也不會消失。不計時（之後重新算 4.5 秒）：滑鼠在上面（包括提示出現在不動的滑鼠底下）、視窗不在前面、Settings／Setup check 蓋著（在面板底下出現、或面板打開時都一樣；面板全部關掉才重算，Settings 換成 Setup 不算關）。Undo／Try Again／Open Setup 照舊留著。
+- **只有「狀態」提示（busy、取消、「Done.」）4.5 秒後自己消失**，用原本的離場動畫。要使用者做事的失敗（用量上限、「Update Invic.」、bad_request、步數上限）沒有按鈕也不會消失。不計時（之後重新算 4.5 秒）：滑鼠在上面（包括 Undo 被拿掉、提示換成新的那一刻滑鼠本來就在上面：沒有 mouseenter，改看 `:hover`）、視窗不在前面、Settings／Setup check 蓋著（在面板底下出現、或面板打開時都一樣；面板全部關掉才重算，Settings 換成 Setup 不算關）。Undo／Try Again／Open Setup 照舊留著。
 - **AI 的回覆**：畫布有改時，回覆和 Undo 一起看過了，Undo 被下一個改動拿掉後，回覆也照常 4.5 秒消失。畫布沒改時（只聊天）回覆是唯一的結果，不會自己消失。**（我決定的，要使用者確認）**
 - **⌘. 取消正在跑的 AI 請求**（Escape 不動，給 Excalidraw）。不算「使用者在畫布上動了」，所以取消後輸入框照常帶著原本的字打開；請求中按 ⌘J 也不算。
 - **外殼選單用的 bridge 方法**（Swift 那邊加選單）：`toggle_ai_input`（Ask AI…，⌘J；請求中、有面板時、**在首頁（沒開筆記）時**不做事）、`cancel_ai_request`（Stop AI Request，⌘.；沒在跑就不做事）、`close_panel`（回 `{ closed }`：File > Close 先問它，`true` 就不要關筆記）。工具列 AI 按鈕的提示改成「Ask AI (⌘J)」。
@@ -31,7 +31,7 @@
   - **Swift 那邊的字（給 Swift 分支的人加測試）**：`AIRequest.swift` 的 `The AI server is not running`、`The request to the AI server failed: …`、`The AI server answered HTTP …`。逾時沒有自己的字：是 `The request to the AI server failed: ` 加上 Foundation 的 `localizedDescription`，用真的 URLSession 量到是 `The request timed out.`（英文系統）。Mac 是別的語言時這句可能不是英文，就會顯示成 Couldn’t reach the AI.：建議 Swift 那邊對 `URLError.timedOut` 給一句固定的字。
 - **Setup check 的指令旁加「Copy」**（只有要貼進 Terminal 的；`claude → /login` 沒有）：按了 1.5 秒顯示「Copied」、寬度不變。用選取 + `execCommand("copy")`，失敗時指令保持選取讓人按 ⌘C。VoiceOver 只由狀態區念一次「Copied」（按鈕的名字一直是 Copy），再按一次會再念。
 - 測試：`web.test.mjs` 後面那幾個。提示消失的測試把 Playwright 的時鐘在結果到之前停住、用 `runFor` 走，4.5 秒的邊界是準的（4499 還在、4500 消失）；畫布工具要時間在走，所以呼叫前先 `resume`。新加的測試拿掉對應的改動都會失敗，只有「輸入框開著時消失」「視窗在背景」兩項測的是原本就有的行為。
-- **沒驗證**（沒開 App）：WKWebView 裡 ⌘W／⌘. 是否真的先到網頁（⌃⌘F 打開搜尋側欄的現象說明是）、按住 ⌘W 時 WKWebView 送的重複按鍵是不是 `repeat`；提示出現在不動的滑鼠底下時 WebKit 的 `:hover`（只在 Chromium 測過）；`execCommand("copy")` 在 `excalidraw://` 頁面能不能寫進剪貼簿；VoiceOver 實際念出的內容；Figma 沒有這幾個畫面（失敗原因、Copy），要補。
+- **沒驗證**（沒開 App）：WKWebView 裡 ⌘W／⌘. 是否真的先到網頁（⌃⌘F 打開搜尋側欄的現象說明是）、按住 ⌘W 時 WKWebView 送的重複按鍵是不是 `repeat`；提示出現在不動的滑鼠底下時 WebKit 會不會補送 mouseenter（Chromium 一幀後會送，量過；WebKit 沒測）；`execCommand("copy")` 在 `excalidraw://` 頁面能不能寫進剪貼簿；VoiceOver 實際念出的內容；Figma 沒有這幾個畫面（失敗原因、Copy），要補。
 - **和設計文件不一致的地方**（沒改文件，要使用者決定）：`architecture.html` 的「畫面」寫「失敗顯示訊息和 Try Again」，現在步數上限、用量上限、unexpected_tools、bad_request 沒有 Try Again；`backend-architecture.html` 的錯誤種類表寫 agent_failed（含超過 12 步）「可以再試一次」，網頁對步數上限不再給 Try Again。
 
 ## 自動存檔：做好了（2026-11-28，使用者決定拿掉「要不要儲存」）
