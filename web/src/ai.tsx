@@ -63,6 +63,8 @@ type Toast = {
     icon: "ai" | "error";
     message: string;
     action?: "undo" | "retry" | "setup";
+    /** The message is the model's own reply, shown nowhere else: it never goes by itself. */
+    isReply?: boolean;
 };
 
 type Phase =
@@ -338,8 +340,10 @@ export function AiPanel({ api }: { api: Api }) {
                 target instanceof Element && !!target.closest(".excalidraw-container");
             // The toolbar's AI button sits in Excalidraw's toolbar but is the AI's own.
             const isAiButton = target instanceof Element && !!target.closest(".ai-button");
+            // ⌘J is the shell's Ask AI…: the user is after the AI, not the canvas.
             const isNotActingKey =
-                e instanceof window.KeyboardEvent && KEYS_NOT_ACTING.includes(e.key);
+                e instanceof window.KeyboardEvent &&
+                (KEYS_NOT_ACTING.includes(e.key) || (e.metaKey && e.key.toLowerCase() === "j"));
             // isTrusted: the Edit menu's keys (bridge.ts pressKey) are not the user on the canvas.
             if (e.isTrusted && isOnCanvas && !isAiButton && !isNotActingKey) {
                 actedOnCanvas.current = true;
@@ -475,7 +479,11 @@ export function AiPanel({ api }: { api: Api }) {
                 }
                 return {
                     ...current,
-                    toast: { icon: current.toast.icon, message: current.toast.message },
+                    toast: {
+                        icon: current.toast.icon,
+                        message: current.toast.message,
+                        isReply: current.toast.isReply,
+                    },
                 };
             });
         });
@@ -610,7 +618,9 @@ export function AiPanel({ api }: { api: Api }) {
 
     // Owner's decision: a pointer-down on the canvas closes the input while nothing is typed in it
     // (the result's toast and its Undo stay). Typed text, or a recording, keeps it open.
-    const closesOnCanvasClick = isInputOpen && draft === "" && voice.name === "off";
+    // A request put back untouched (draftRestored) counts as nothing typed: it stays in the draft.
+    const isNothingTyped = draft === "" || draftRestored;
+    const closesOnCanvasClick = isInputOpen && isNothingTyped && voice.name === "off";
     useEffect(() => {
         if (!closesOnCanvasClick) {
             return;
@@ -714,7 +724,8 @@ export function AiPanel({ api }: { api: Api }) {
     // request takes minutes: its result must not go unseen). It leaves through its exit copy.
     // Screen readers have it already: the live region reads it as it lands.
     const [heldToast, setHeldToast] = useState<Toast | null>(null);
-    const dismissesItself = showsResultToast && !!resultToast && !resultToast.action;
+    const dismissesItself =
+        showsResultToast && !!resultToast && !resultToast.action && !resultToast.isReply;
     const isHeld = !!resultToast && heldToast === resultToast;
     useEffect(() => {
         if (!dismissesItself || isHeld || !resultToast) {
@@ -1411,7 +1422,7 @@ function toastFor(result: unknown): Toast {
     if (fields.status === "done") {
         const hasMessage = typeof fields.message === "string" && fields.message !== "";
         const message = hasMessage ? (fields.message as string) : DONE_WITHOUT_MESSAGE;
-        return { icon: "ai", message, action: "undo" };
+        return { icon: "ai", message, action: "undo", isReply: hasMessage };
     }
     const kind = typeof fields.error === "string" ? fields.error : "";
     const toast = kind in FAILURES ? FAILURES[kind as AiErrorKind] : FAILURES.agent_failed;

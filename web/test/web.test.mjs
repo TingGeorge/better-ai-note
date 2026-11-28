@@ -7135,6 +7135,14 @@ test("a failed or cancelled request goes back into the input, selected; done cle
     await waitFor(() => sends().length === 1, 5000, "aiSend");
     await answer({ error: "agent_failed", message: "boom" });
     assert.deepEqual(await field(), { value: "Draw a cat", selected: [0, 10], focused: true });
+    await p.mouse.click(640, 300);
+    await waitFor(
+        async () => (await field()) === null,
+        3000,
+        "untouched: a canvas click closes it",
+    );
+    await p.click(".ai-button");
+    assert.deepEqual(await field(), { value: "Draw a cat", selected: [0, 10], focused: true });
 
     await p.keyboard.press("Enter");
     await waitFor(() => sends().length === 2, 5000, "sent again with Enter");
@@ -7216,6 +7224,15 @@ test("a toast without a button goes by itself after 4.5 s, not while hovered; Un
         "Undo",
         "a toast with a button stays",
     );
+
+    await p.keyboard.press("Escape");
+    await ask("Why is the sky blue?", { status: "done", message: "Light scatters." });
+    await pass(10_000);
+    assert.equal(
+        (await toast())?.message,
+        "Light scatters.",
+        "the model's reply, shown nowhere else, stays",
+    );
 });
 
 test("⌘. cancels a running AI request; the input opens again with it", async (t) => {
@@ -7264,6 +7281,20 @@ test("the shell's Ask AI… (⌘J) and Stop AI Request menu items, and the AI bu
         ["Ask AI (⌘J)", "Meta+J"],
     );
 
+    const commandJPrevented = await p.evaluate(
+        () =>
+            !document.querySelector(".excalidraw-container").dispatchEvent(
+                new KeyboardEvent("keydown", {
+                    key: "j",
+                    code: "KeyJ",
+                    metaKey: true,
+                    bubbles: true,
+                    cancelable: true,
+                }),
+            ),
+    );
+    assert.equal(commandJPrevented, false, "⌘J on the canvas goes on to the shell's menu");
+
     ok(await h.call("toggle_ai_input"));
     await waitFor(async () => (await inputFocused()) === true, 3000, "input open, focused");
     ok(await h.call("toggle_ai_input"));
@@ -7276,6 +7307,8 @@ test("the shell's Ask AI… (⌘J) and Stop AI Request menu items, and the AI bu
     await p.keyboard.type("Draw a cat");
     await p.keyboard.press("Enter");
     await waitFor(() => h.messages.some((m) => m.type === "aiSend"), 5000, "aiSend");
+    // ⌘J on the canvas meanwhile is not the user busy on it: the input still opens after
+    await p.keyboard.press("Meta+j");
     ok(await h.call("cancel_ai_request"));
     assert.equal(cancels(), 1, "Stop AI Request cancels the running request");
     ok(await h.call("ai_result", { error: "cancelled" }));
@@ -7430,12 +7463,25 @@ test("Setup check: Copy beside a command to paste; it reads Copied for a moment"
             };
         });
 
+    // Something selected on the canvas: Excalidraw's own copy must not take the click's copy.
+    ok(
+        await callAsApp(h, "add_elements", {
+            elements: [{ type: "rectangle", id: "r", x: 100, y: 300, width: 200, height: 100 }],
+        }),
+    );
+    await p.mouse.click(200, 340);
+    await waitFor(
+        () => h.messages.filter((m) => m.type === "editState").at(-1)?.hasSelection === true,
+        3000,
+        "the rectangle selected",
+    );
     await setState(panelShellState(panelClaudeCode("not_found", NOT_FOUND)));
     await openSetup();
+    // Last on document: sees what every other copy listener did to the event.
     await p.evaluate(() => {
         window.__copied = [];
-        document.addEventListener("copy", () =>
-            window.__copied.push(document.getSelection().toString()),
+        document.addEventListener("copy", (e) =>
+            window.__copied.push([document.getSelection().toString(), e.defaultPrevented]),
         );
     });
     const before = await button();
@@ -7443,7 +7489,7 @@ test("Setup check: Copy beside a command to paste; it reads Copied for a moment"
 
     await p.click(".setup-copy");
     assert.deepEqual(await p.evaluate(() => window.__copied), [
-        "curl -fsSL https://claude.ai/install.sh | bash",
+        ["curl -fsSL https://claude.ai/install.sh | bash", false],
     ]);
     const after = await button();
     assert.deepEqual([after.name, after.announced], ["Copied", "Copied"]);
