@@ -1,5 +1,6 @@
 import {
     query,
+    type SDKMessage,
     type SDKResultMessage,
     type SessionStoreEntry,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -72,15 +73,7 @@ export async function writeSummary(
                 abortController,
             },
         });
-        for await (const message of messages) {
-            // So the compaction's log line names the version this run used
-            if (message.type === "system" && message.subtype === "init") {
-                noteClaudeCodeVersion(message.claude_code_version);
-            }
-            if (message.type === "result") {
-                result ??= message;
-            }
-        }
+        result = await firstResult(messages);
     } catch (error) {
         // The abort surfaces as "Claude Code process aborted by user"
         if (hasTimedOut) {
@@ -109,6 +102,24 @@ export async function writeSummary(
     }
 
     return summary;
+}
+
+// Reads the whole run; notes the version its init message reports, so the compaction's log line
+// names the version this run used
+async function firstResult(
+    messages: AsyncIterable<SDKMessage>,
+): Promise<SDKResultMessage | undefined> {
+    let result: SDKResultMessage | undefined;
+    for await (const message of messages) {
+        if (message.type === "system" && message.subtype === "init") {
+            noteClaudeCodeVersion(message.claude_code_version);
+        }
+        if (message.type === "result") {
+            result ??= message;
+        }
+    }
+
+    return result;
 }
 
 // One line per text, tool call, tool result and image; thinking and bookkeeping are left out
