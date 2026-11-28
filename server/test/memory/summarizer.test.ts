@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Options, query, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
+import { lastReportedClaudeCodeVersion, noteClaudeCodeVersion } from "../../src/claude-code.ts";
 import { writeSummary } from "../../src/memory/summarizer.ts";
 
 const GOOD_SUMMARY =
@@ -132,6 +133,19 @@ test("says_it_timed_out_when_claude_code_gives_no_answer_in_time", async () => {
     const summarizing = writeSummary([], [[]], { runQuery: silent, timeoutMs: 50 });
 
     await expect(summarizing).rejects.toThrow("The Summarizer gave no answer within 50 ms");
+});
+
+test("notes_the_claude_code_version_its_init_message_reports", async () => {
+    noteClaudeCodeVersion("9.2.0-earlier-run");
+    const reporting = (() =>
+        (async function* () {
+            yield { type: "system", subtype: "init", claude_code_version: "9.2.1-summarizer" };
+            yield { type: "result", subtype: "success", is_error: false, result: GOOD_SUMMARY };
+        })()) as unknown as typeof query;
+
+    await writeSummary([], [[]], { runQuery: reporting });
+
+    expect(lastReportedClaudeCodeVersion()).toBe("9.2.1-summarizer");
 });
 
 // Plays back one result message and records what query() was given

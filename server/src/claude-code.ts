@@ -21,15 +21,17 @@ export function claudeCodeProcess(): ClaudeCodeProcess | undefined {
     };
 }
 
-// The version the last Claude Code run reported (its init message or initialize answer), so every
-// log line can name it without starting claude just to ask; null until a run has reported one.
-// ponytail: a line with no run of its own (bad_request, busy, a compaction, a recording), or a run
-// that reported nothing, names the version of the last run that did, so right after an upgrade it
-// can name the old one. Ceiling: the server never asks claude itself.
+// The version the last Claude Code run (the Agent's or the Summarizer's) reported in its init
+// message or initialize answer, so every log line can name it without starting claude just to
+// ask; null until a run has reported one.
+// ponytail: a line with no run of its own (bad_request, busy, a recording), a compaction whose
+// Summarizer failed before its init message, or a run that reported nothing, names the version of
+// the last run that did, so right after an upgrade it can name the old one. Ceiling: the server
+// never asks claude itself.
 let lastReportedVersion: string | null = null;
 
-/** Notes the version a run reported; anything but a string is ignored. */
-export function noteClaudeCodeVersion(version: unknown): void {
+/** Notes the version a run reported; a run that reported none keeps the last one. */
+export function noteClaudeCodeVersion(version: string | undefined): void {
     if (typeof version === "string") {
         lastReportedVersion = version;
     }

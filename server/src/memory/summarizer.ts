@@ -5,7 +5,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 // Imported as text, so `bun build --compile` puts it inside the program
 import summarizerRules from "../../prompts/summarizer.txt" with { type: "text" };
-import { claudeCodeProcess } from "../claude-code.ts";
+import { claudeCodeProcess, noteClaudeCodeVersion } from "../claude-code.ts";
 
 const MODEL = "haiku";
 // A hung call would keep the next request waiting; it then fails and is tried after the next round
@@ -73,6 +73,10 @@ export async function writeSummary(
             },
         });
         for await (const message of messages) {
+            // So the compaction's log line names the version this run used
+            if (message.type === "system" && message.subtype === "init") {
+                noteClaudeCodeVersion(message.claude_code_version);
+            }
             if (message.type === "result") {
                 result ??= message;
             }
