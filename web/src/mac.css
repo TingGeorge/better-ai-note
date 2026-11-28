@@ -309,6 +309,10 @@
         0 0 0 0.5px rgba(0, 0, 0, 0.14),
         0 10px 30px rgba(0, 0, 0, 0.16);
 }
+/* Dark: the white hairline and drop shadow of the other dark floating surfaces. */
+.excalidraw.theme--dark .context-menu {
+    box-shadow: var(--mac-glass-shadow);
+}
 .excalidraw .context-menu-item {
     border-radius: 6px;
     line-height: 20px;
