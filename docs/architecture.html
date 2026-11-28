@@ -570,7 +570,7 @@
 
   <div class="rows">
     <div class="row"><b>來源</b><span><a href="https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan">https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan</a>、<a href="https://code.claude.com/docs/en/legal-and-compliance">https://code.claude.com/docs/en/legal-and-compliance</a></span></div>
-    <div class="row"><b>風險</b><span>2026 年 2 月禁止、4 月封鎖、5 月重新開放、6 月暫停改制；官方寫明可能不經通知就採取措施。為了應付再變，Agent 的部分關在 <code>generate</code> 模組的一個地方。</span></div>
+    <div class="row"><b>風險</b><span>2026 年 2 月禁止、4 月封鎖、5 月重新開放、6 月暫停改制；官方寫明可能不經通知就採取措施。為了應付再變，用到 Claude Code 的地方只有兩處：<code>generate</code> 模組的 Agent，和（已定、還沒做）<code>memory</code> 模組寫摘要的 Summarizer。</span></div>
     <div class="row"><b>我的解讀</b><span>Agent SDK 總覽頁仍有「未經同意不可提供 claude.ai 登入或額度」一句，我解讀為指「App 自己做登入」。</span></div>
   </div>
 
@@ -829,7 +829,7 @@
     <li>AI 自己判斷要改掉原本的還是放旁邊；使用者也可以直接說放哪。</li>
     <li>範圍靠提示詞，不加程式限制；不提供「清空畫布」。</li>
     <li>一份筆記是一個一般資料夾：標準的畫布檔加上記憶檔。</li>
-    <li>記憶用 Agent SDK 內建的對話紀錄，透過轉接器存在筆記的資料夾裡；每次請求接續這段對話。壓縮不交給 SDK，由我們的 Memory 模組自己做：記憶永遠是一段摘要加最新幾輪；滿 15 輪時最舊 10 輪和舊摘要交給 Haiku 寫成新摘要，留最新 5 輪；一輪做完後超過 25 萬 token 也壓縮；在回答完之後馬上背景做，不在一輪中間做；25 萬先觸發時留最新 5 輪、超過就少留、最少 3 輪；壓縮還在跑時來了新請求，請求等它跑完（狀態列顯示整理記憶）；失敗就每一輪再試，請求照常不受影響（2026-11-28 決定，程式還沒改；現在的程式還是 SDK 自動壓縮、在壓縮點裁檔）。</li>
+    <li>記憶用 Agent SDK 內建的對話紀錄，透過轉接器存在筆記的資料夾裡；每次請求接續這段對話。記憶的程式是伺服器裡自己一個模組 <code>server/src/memory/</code>，和 <code>generate/</code> 並排（2026-11-28 決定，還沒搬，現在在 <code>generate/memory.ts</code>）。壓縮不交給 SDK，由我們的 Memory 模組自己做：記憶永遠是一段摘要加最新幾輪；滿 15 輪時最舊 10 輪和舊摘要交給 Haiku 寫成新摘要，留最新 5 輪；一輪做完後超過 25 萬 token 也壓縮；在回答完之後馬上背景做，不在一輪中間做；25 萬先觸發時留最新 5 輪、超過就少留、最少 3 輪；壓縮還在跑時來了新請求，請求等它跑完（狀態列顯示整理記憶）；失敗就每一輪再試，請求照常不受影響（2026-11-28 決定，程式還沒改；現在的程式還是 SDK 自動壓縮、在壓縮點裁檔）。</li>
     <li>AI 可以照記憶把東西還回來。</li>
     <li>語音輸入一開始就做，用 OpenAI 相容格式的 STT API 和使用者自己的金鑰。</li>
     <li>先不做深色的樣式（2026-11-28）。</li>

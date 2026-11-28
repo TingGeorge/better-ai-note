@@ -448,7 +448,7 @@
   <p>紫色框裡是伺服器；虛線框是模組，對應 <code>server/src/</code> 裡的一個資料夾。</p>
 
   <div class="legend">
-    <span><i style="background:#a5d8ff;border-color:#4a9eed"></i>模組（generate/、transcribe/、畫布工具）</span>
+    <span><i style="background:#a5d8ff;border-color:#4a9eed"></i>模組（generate/、memory/、transcribe/、畫布工具）</span>
     <span><i style="background:#b2f2bb;border-color:#22c55e"></i>入口（HTTP API）</span>
     <span><i style="background:#fff3bf;border-color:#f08c00"></i>共用的檔案（Response log）</span>
     <span><i style="background:#c3fae8;border-color:#0ca678"></i>設定（Prompts、Env）</span>
@@ -456,29 +456,31 @@
   </div>
 
   <div class="diagram">
-<svg viewBox="0 0 870 830" style="max-width:800px" role="img" aria-label="backend-components diagram">
+<svg viewBox="0 0 900 830" style="max-width:820px" role="img" aria-label="backend-components diagram">
   <defs><marker id="arr-backend-components" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker></defs>
-  <rect x="20" y="96" width="580" height="718" rx="10" fill="#d0bfff" fill-opacity="0.3" stroke="#8b5cf6" stroke-width="2"/>
+  <rect x="20" y="96" width="620" height="718" rx="10" fill="#d0bfff" fill-opacity="0.3" stroke="#8b5cf6" stroke-width="2"/>
   <rect x="196" y="172" width="208" height="100" rx="10" fill="none" stroke="#4a9eed" stroke-width="2" stroke-dasharray="8 6"/>
-  <rect x="196" y="384" width="398" height="282" rx="10" fill="none" stroke="#4a9eed" stroke-width="2" stroke-dasharray="8 6"/>
-  <rect x="416" y="690" width="178" height="104" rx="10" fill="none" stroke="#4a9eed" stroke-width="2" stroke-dasharray="8 6"/>
+  <rect x="196" y="384" width="234" height="278" rx="10" fill="none" stroke="#4a9eed" stroke-width="2" stroke-dasharray="8 6"/>
+  <rect x="446" y="384" width="178" height="190" rx="10" fill="none" stroke="#4a9eed" stroke-width="2" stroke-dasharray="8 6"/>
+  <rect x="446" y="690" width="178" height="104" rx="10" fill="none" stroke="#4a9eed" stroke-width="2" stroke-dasharray="8 6"/>
   <polyline points="105,72 105,204" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
   <polyline points="170,232 210,232" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
   <polyline points="170,444 210,444" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="390,232 650,232" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="390,232 680,232" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
   <polyline points="300,260 300,300" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
   <polyline points="300,416 300,356" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="390,328 650,328" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="390,328 680,328" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
   <polyline points="300,472 300,504" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="380,444 430,444" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="505,472 505,504" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="580,444 650,444" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="430,462 405,462 405,750 430,750" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="820,444 850,444 850,44 820,44" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="580,532 650,532" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="580,750 650,750" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="400,472 400,592" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="416,444 460,444" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="535,472 535,504" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="610,444 680,444" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="610,532 680,532" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="416,620 680,620" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="313,648 313,750 460,750" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="850,576 880,576 880,44 850,44" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
+  <polyline points="610,750 680,750" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
   <polyline points="150,532 210,532" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
-  <polyline points="505,560 505,592" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#arr-backend-components)"/>
   <a href="#c-shell">
     <rect x="30" y="16" width="150" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
     <text x="105" y="50" font-size="18" font-weight="700" text-anchor="middle">Swift shell</text>
@@ -508,9 +510,9 @@
     <text x="300" y="345" font-size="15" text-anchor="middle">log.ts</text>
   </a>
   <a href="#c-generate">
-    <rect x="210" y="416" width="170" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
-    <text x="295" y="439" font-size="18" font-weight="700" text-anchor="middle">generate</text>
-    <text x="295" y="461" font-size="15" text-anchor="middle">index.ts</text>
+    <rect x="210" y="416" width="206" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
+    <text x="313" y="439" font-size="18" font-weight="700" text-anchor="middle">generate</text>
+    <text x="313" y="461" font-size="15" text-anchor="middle">index.ts</text>
   </a>
   <a href="#c-prompt">
     <rect x="210" y="504" width="170" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
@@ -518,54 +520,55 @@
     <text x="295" y="549" font-size="15" text-anchor="middle">prompt.ts</text>
   </a>
   <a href="#c-agent">
-    <rect x="430" y="416" width="150" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
-    <text x="505" y="439" font-size="18" font-weight="700" text-anchor="middle">Agent</text>
-    <text x="505" y="461" font-size="15" text-anchor="middle">agent.ts</text>
+    <rect x="210" y="592" width="206" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
+    <text x="313" y="615" font-size="18" font-weight="700" text-anchor="middle">Agent</text>
+    <text x="313" y="637" font-size="15" text-anchor="middle">agent.ts</text>
   </a>
   <a href="#c-memory">
-    <rect x="430" y="504" width="150" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
-    <text x="505" y="527" font-size="18" font-weight="700" text-anchor="middle">Memory</text>
-    <text x="505" y="549" font-size="15" text-anchor="middle">memory.ts</text>
+    <rect x="460" y="416" width="150" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
+    <text x="535" y="439" font-size="18" font-weight="700" text-anchor="middle">Memory</text>
+    <text x="535" y="461" font-size="15" text-anchor="middle">index.ts</text>
   </a>
   <a href="#c-summarizer">
-    <rect x="430" y="592" width="150" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
-    <text x="505" y="615" font-size="18" font-weight="700" text-anchor="middle">Summarizer</text>
-    <text x="505" y="637" font-size="15" text-anchor="middle">Haiku</text>
+    <rect x="460" y="504" width="150" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
+    <text x="535" y="527" font-size="18" font-weight="700" text-anchor="middle">Summarizer</text>
+    <text x="535" y="549" font-size="15" text-anchor="middle">summarizer.ts</text>
   </a>
   <a href="#c-sttapi">
-    <rect x="650" y="204" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
-    <text x="735" y="238" font-size="18" font-weight="700" text-anchor="middle">STT API</text>
+    <rect x="680" y="204" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
+    <text x="765" y="238" font-size="18" font-weight="700" text-anchor="middle">STT API</text>
   </a>
   <a href="#c-logdir">
-    <rect x="650" y="300" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
-    <text x="735" y="334" font-size="18" font-weight="700" text-anchor="middle">Log folder</text>
+    <rect x="680" y="300" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
+    <text x="765" y="334" font-size="18" font-weight="700" text-anchor="middle">Log folder</text>
   </a>
   <a href="#c-cc">
-    <rect x="650" y="416" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
-    <text x="735" y="450" font-size="18" font-weight="700" text-anchor="middle">Claude Code</text>
+    <rect x="680" y="504" width="170" height="144" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
+    <text x="765" y="582" font-size="18" font-weight="700" text-anchor="middle">Claude Code</text>
   </a>
   <a href="#c-mcp">
-    <rect x="430" y="722" width="150" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
-    <text x="505" y="745" font-size="18" font-weight="700" text-anchor="middle">Canvas tools</text>
-    <text x="505" y="767" font-size="15" text-anchor="middle">index.ts</text>
+    <rect x="460" y="722" width="150" height="56" rx="10" fill="#a5d8ff" stroke="#4a9eed" stroke-width="2"/>
+    <text x="535" y="745" font-size="18" font-weight="700" text-anchor="middle">Canvas tools</text>
+    <text x="535" y="767" font-size="15" text-anchor="middle">index.ts</text>
   </a>
   <a href="#c-models">
-    <rect x="650" y="16" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
-    <text x="735" y="50" font-size="18" font-weight="700" text-anchor="middle">Claude models</text>
+    <rect x="680" y="16" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
+    <text x="765" y="50" font-size="18" font-weight="700" text-anchor="middle">Claude models</text>
   </a>
   <a href="#c-notes">
-    <rect x="650" y="504" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
-    <text x="735" y="538" font-size="18" font-weight="700" text-anchor="middle">Note folder</text>
+    <rect x="680" y="416" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
+    <text x="765" y="450" font-size="18" font-weight="700" text-anchor="middle">Note folder</text>
   </a>
   <a href="#c-app">
-    <rect x="650" y="722" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
-    <text x="735" y="745" font-size="18" font-weight="700" text-anchor="middle">App canvas</text>
-    <text x="735" y="767" font-size="15" text-anchor="middle">via socket</text>
+    <rect x="680" y="722" width="170" height="56" rx="10" fill="#e9ecef" stroke="#868e96" stroke-width="2"/>
+    <text x="765" y="745" font-size="18" font-weight="700" text-anchor="middle">App canvas</text>
+    <text x="765" y="767" font-size="15" text-anchor="middle">via socket</text>
   </a>
   <text x="200" y="121.1" font-size="18" font-weight="700" style="fill:#6741d9">Bun server</text>
   <text x="206" y="192.25" font-size="15" style="fill:#1971c2">transcribe/</text>
   <text x="206" y="404.25" font-size="15" style="fill:#1971c2">generate/</text>
-  <text x="426" y="710.25" font-size="15" style="fill:#1971c2">canvas/</text>
+  <text x="456" y="404.25" font-size="15" style="fill:#1971c2">memory/</text>
+  <text x="456" y="710.25" font-size="15" style="fill:#1971c2">canvas/</text>
   <text x="157" y="523.3" font-size="14" style="fill:#1e1e1e">read</text>
 </svg>
   </div>
@@ -578,6 +581,7 @@
     <div class="note" id="c-generate" style="--c:#4a9eed">
       <h3>generate <span class="tag t-ok">已定</span></h3>
       <p>模組的主檔。解析請求，照順序叫小幫手，把結果變成回應。別的地方只能引用這個檔。</p>
+      <p><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 由它打開這份筆記的記憶，把存檔用的轉接器交給 Agent；回應送出後告訴 Memory「這一輪做完了」。現在是 <code>agent.ts</code> 自己打開記憶。</p>
     </div>
     <div class="note" id="c-prompt" style="--c:#4a9eed">
       <h3>Prompt builder <span class="tag t-ok">已定</span></h3>
@@ -585,16 +589,17 @@
     </div>
     <div class="note" id="c-agent" style="--c:#4a9eed">
       <h3>Agent <span class="tag t-ok">已定</span></h3>
-      <p>用 Claude Agent SDK 啟動 Claude Code，只接上畫布模組的工具（每次請求新建一個）；開始時檢查它實際拿到的工具清單，不對就停下。會因規定改變而要換掉的東西都關在這一個檔。</p>
+      <p>用 Claude Agent SDK 啟動 Claude Code，只接上畫布模組的工具（每次請求新建一個）；開始時檢查它實際拿到的工具清單，不對就停下。會因規定改變而要換掉的東西都關在這一個檔；例外是 Summarizer，它也自己啟動 Claude Code。</p>
     </div>
     <div class="note" id="c-memory" style="--c:#4a9eed">
       <h3>Memory <span class="tag t-ok">已定</span></h3>
       <p>Agent SDK 的儲存轉接器（<code>SessionStore</code>，只有 <code>append</code> 和 <code>load</code>）。把對話紀錄寫進筆記的資料夾。</p>
+      <p><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 自己一個模組 <code>server/src/memory/</code>。主檔 <code>index.ts</code> 只給別人叫兩件事：打開一份筆記的記憶；「一輪做完了，需要就壓縮」。小幫手：<code>store.ts</code>（讀寫 <code>memory.jsonl</code>）、<code>rounds.ts</code>（切成一輪一輪、看上下文多大）、<code>summarizer.ts</code>。它不往回叫 <code>generate</code>。現在的程式還在 <code>generate/memory.ts</code>。</p>
       <p><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 也負責壓縮：每一輪回答完，看是不是滿 15 輪、或超過 25 萬 token；是的話在背景叫 Summarizer，把舊的幾輪換成一段摘要（<a href="#sec-memory">第 4 節</a>）。現在的程式還是讓 SDK 自己壓縮。</p>
     </div>
     <div class="note" id="c-summarizer" style="--c:#4a9eed">
       <h3>Summarizer <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></h3>
-      <p>另一個只寫摘要的 agent，模型用 Haiku，只有 Memory 叫它。拿舊摘要和最舊的 10 輪，寫出一段新摘要。實驗裡是另開一次 Haiku 的 <code>query()</code>：沒有工具、不存對話；舊的幾輪變成文字送進去（圖片變成「[image]」）。一次 3.8 秒、約 1,300 個提示 token。放哪個檔：還沒定。</p>
+      <p>另一個只寫摘要的 agent，模型用 Haiku，只有 Memory 叫它。檔案：<code>memory/summarizer.ts</code>。它自己啟動 Claude Code，不經過 Agent：兩邊的設定完全不同，所以不共用。拿舊摘要和最舊的 10 輪，寫出一段新摘要。實驗裡是另開一次 Haiku 的 <code>query()</code>：沒有工具、不存對話；舊的幾輪變成文字送進去（圖片變成「[image]」）。一次 3.8 秒、約 1,300 個提示 token。</p>
     </div>
     <div class="note" id="c-mcp" style="--c:#4a9eed">
       <h3>Canvas tools <span class="tag t-ok">已定</span></h3>
@@ -622,7 +627,7 @@
     </div>
     <div class="note" id="c-cc" style="--c:#868e96">
       <h3>Claude Code</h3>
-      <p>使用者自己裝、自己登入的程式。它要用畫布工具時，SDK 把呼叫送回伺服器裡的畫布模組。使用者平常的設定、skills、其他 MCP 都不載入。</p>
+      <p>使用者自己裝、自己登入的程式。伺服器裡有兩個地方啟動它：Agent（畫圖）和 Summarizer（寫摘要，還沒做）。它要用畫布工具時，SDK 把呼叫送回伺服器裡的畫布模組。使用者平常的設定、skills、其他 MCP 都不載入。</p>
     </div>
     <div class="note" id="c-app" style="--c:#868e96">
       <h3>App canvas</h3>
@@ -647,8 +652,8 @@
   </div>
 
   <div class="rows">
-    <div class="row"><b>三個模組</b><span><code>generate/</code>、<code>transcribe/</code>、<code>canvas/</code>。<code>index.ts</code> 是入口，<code>log.ts</code> 是共用的檔，都不算模組。<span class="tag t-ok">已定</span></span></div>
-    <div class="row"><b>沒有「外部服務」模組</b><span>每個外部的東西只在一個檔裡被呼叫。同一個服務被兩個模組用到時才抽出來。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>模組</b><span><code>generate/</code>、<code>transcribe/</code>、<code>canvas/</code>；加上 <code>memory/</code>（<span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span>，2026-11-28 決定從 <code>generate/</code> 搬出來）。<code>index.ts</code> 是入口，<code>log.ts</code> 是共用的檔，都不算模組。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>沒有「外部服務」模組</b><span>每個外部的東西只在一個檔裡被呼叫。同一個服務被兩個模組用到時才抽出來。<span class="tag t-ok">已定</span> 例外：Claude Code 會被 <code>agent.ts</code> 和 <code>memory/summarizer.ts</code> 兩個地方啟動，因為兩邊的設定完全不同（一個有畫布工具、存對話、很多步；一個沒有工具、不存、一回合），不共用。</span></div>
     <div class="row"><b>伺服器不存狀態</b><span>記憶在筆記資料夾，log 在 App 的資料夾。<span class="tag t-ok">已定</span></span></div>
     <div class="row"><b>Swift 的 <code>excalidraw-mcp</code></b><span>已拿掉（<code>1e779fd</code>）：App 外面的 agent 不能操作畫布。App 聽的 socket 還在，只給伺服器的畫布工具連。</span></div>
   </div>
@@ -665,9 +670,13 @@
       <tr><td><code>src/generate/request-body.ts</code></td><td>小幫手</td><td>讀 JSON、檢查每個欄位</td><td><code class="long">parseGenerateBody(request): Promise&lt;{ body } | { problem }&gt;</code></td></tr>
       <tr><td><code>src/generate/prompt.ts</code></td><td>小幫手</td><td>組出 <code>rules</code> 和 <code>content</code></td><td><code class="long">buildPrompt({ request, selectedIds, screenshot }): { rules, content }</code></td></tr>
       <tr><td><code>src/generate/agent.ts</code></td><td>小幫手</td><td>啟動 Agent、接畫布工具、檢查工具、可中止、判斷結果</td><td><code class="long">runAgent({ rules, content, noteFolder, model, signal }, runQuery = query): Promise&lt;AgentResult&gt;</code></td></tr>
-      <tr><td><code>src/generate/memory.ts</code></td><td>小幫手</td><td>記憶轉接器；打開時裁掉壓縮點之前用不到的</td><td><code class="long">openMemory(noteFolder): Promise&lt;{ sessionStore, resume }&gt;</code></td></tr>
+      <tr><td><code>src/generate/memory.ts</code></td><td>小幫手</td><td>記憶轉接器；打開時裁掉壓縮點之前用不到的。現在的檔，之後搬到 <code>memory/</code>（<span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span>）</td><td><code class="long">openMemory(noteFolder): Promise&lt;{ sessionStore, resume }&gt;</code></td></tr>
       <tr><td><code>src/generate/respond.ts</code></td><td>小幫手</td><td>寫一行 log，再回 JSON 和 HTTP 狀態碼</td><td><code class="long">logAndAnswer(entry): Promise&lt;Response&gt;</code></td></tr>
       <tr><td><code>src/generate/types.ts</code></td><td>型別</td><td>模組裡共用的型別</td><td><code>Model</code>、<code>AgentErrorKind</code></td></tr>
+      <tr><td><code>src/memory/index.ts</code> <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></td><td>主檔</td><td>別的模組只叫兩件事：打開一份筆記的記憶；一輪做完了，需要就壓縮</td><td>還沒定</td></tr>
+      <tr><td><code>src/memory/store.ts</code> <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></td><td>小幫手</td><td>讀寫 <code>memory.jsonl</code>（今天 <code>generate/memory.ts</code> 做的搬到這裡）</td><td>還沒定</td></tr>
+      <tr><td><code>src/memory/rounds.ts</code> <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></td><td>小幫手</td><td>把紀錄切成一輪一輪，讀出上下文多大</td><td>還沒定</td></tr>
+      <tr><td><code>src/memory/summarizer.ts</code> <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></td><td>小幫手</td><td>叫 Haiku 把舊摘要和最舊的幾輪寫成一段新摘要</td><td>還沒定</td></tr>
       <tr><td><code>src/canvas/index.ts</code></td><td>主檔</td><td>每次請求新建一個畫布 MCP 伺服器</td><td><code class="long">createCanvasMcpServer()</code>、<code>CANVAS_SERVER_NAME</code>、<code>CANVAS_TOOL_NAMES</code></td></tr>
       <tr><td><code>src/canvas/tools.ts</code></td><td>小幫手</td><td>六個工具的說明、參數、圖片上限</td><td><code>canvasTools</code>、<code>SERVER_INSTRUCTIONS</code></td></tr>
       <tr><td><code>src/canvas/app-socket.ts</code></td><td>小幫手</td><td>一條連到 App 的 socket，一行一個 JSON；斷了自己重連</td><td><code class="long">callApp(method, params, signal): Promise&lt;unknown&gt;</code></td></tr>
@@ -682,6 +691,7 @@
   <div class="rows">
     <div class="row"><b><code>rules</code> 和 <code>content</code></b><span>2a 定的：<code>rules</code> 是固定的系統提示；<code>content</code> 是這次請求的訊息（使用者的話、選取的 id、截圖）。分開是因為帶圖片一定要用串流輸入，而且系統提示每次要一模一樣，快取才命中。</span></div>
     <div class="row"><b>呼叫方向</b><span>主檔 → 小幫手 → 更底層的小幫手（<code>agent.ts</code> 用 <code>memory.ts</code>，也用 <code>canvas/index.ts</code>；兩個 <code>respond.ts</code> 用 <code>log.ts</code>），不往回叫。別的模組只引用主檔。<span class="tag t-ok">已定</span></span></div>
+    <div class="row"><b>記憶搬出去之後</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> <code>generate/index.ts</code> → <code>memory/index.ts</code> → 它自己的小幫手。<code>generate</code> 打開記憶、把轉接器交給 <code>agent.ts</code>；<code>agent.ts</code> 不再直接用記憶。<code>memory</code> 不往回叫 <code>generate</code>。</span></div>
     <div class="row"><b>測試</b><span>每個檔旁邊有 <code>*.test.ts</code>。Claude Code 用假的 <code>query()</code> 代替，App 用假的 socket 代替；<code>canvas/index.test.ts</code> 後半段在 headless Chromium 裡開真的網頁，要 build 好的 <code>web/dist</code> 和 Chromium（Playwright 的，或用 <code>PW_CHROMIUM</code> 指到 Chrome）。</span></div>
   </div>
 
@@ -788,7 +798,7 @@
     </div>
     <div class="note" id="f-step4" style="--c:#4a9eed">
       <h3>4 Open memory</h3>
-      <p>讀筆記資料夾的 <code>memory.jsonl</code>，從裡面找出要接續的對話；沒有就是第一次。檔案裡永遠是一段摘要加最新幾輪（<a href="#sec-memory">第 4 節</a>）。現在的程式這時還會裁掉 SDK 壓縮點之前用不到的內容；改成自己壓縮後，這件事拿掉。</p>
+      <p>現在是 <code>agent.ts</code> 打開記憶；<span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 改成 <code>generate</code> 主檔叫 <code>memory</code> 模組打開，再交給 Agent。讀筆記資料夾的 <code>memory.jsonl</code>，從裡面找出要接續的對話；沒有就是第一次。檔案裡永遠是一段摘要加最新幾輪（<a href="#sec-memory">第 4 節</a>）。現在的程式這時還會裁掉 SDK 壓縮點之前用不到的內容；改成自己壓縮後，這件事拿掉。</p>
     </div>
     <div class="note" id="f-step5" style="--c:#4a9eed">
       <h3>5 Start Agent</h3>
@@ -808,7 +818,7 @@
     </div>
     <div class="note" id="f-step9" style="--c:#4a9eed">
       <h3>9 Compact? <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></h3>
-      <p>回應送出後，Memory 看兩件事：滿 15 輪了嗎？上下文超過 25 萬 token 嗎？有一個是，就在背景壓縮（Haiku 寫新摘要）。不在一輪中間做。回答完馬上自己開始，不等下一個請求；壓縮還沒跑完時來了新請求，請求等它跑完（狀態列顯示整理記憶）。失敗就這次不壓、下一輪再試，使用者已經拿到的回應不受影響。</p>
+      <p>回應送出後，<code>generate</code> 主檔告訴 <code>memory</code> 模組「這一輪做完了」，Memory 看兩件事：滿 15 輪了嗎？上下文超過 25 萬 token 嗎？有一個是，就在背景壓縮（Haiku 寫新摘要）。不在一輪中間做。回答完馬上自己開始，不等下一個請求；壓縮還沒跑完時來了新請求，請求等它跑完（狀態列顯示整理記憶）。失敗就這次不壓、下一輪再試，使用者已經拿到的回應不受影響。</p>
     </div>
     <div class="note" id="f-cc" style="--c:#868e96">
       <h3>Claude Code（第 6 步裡）</h3>
@@ -965,7 +975,7 @@ Authorization: Bearer &lt;token&gt;
     </div>
     <div class="note" id="m-server" style="--c:#4a9eed">
       <h3>Bun server (Memory)</h3>
-      <p>請求進行中，<code>memory.ts</code> 把對話紀錄寫進 <code>memory.jsonl</code>。回答完之後，太長就在背景壓縮（已定，還沒做）。畫布檔它不碰。</p>
+      <p>請求進行中，記憶的轉接器（現在是 <code>generate/memory.ts</code>，之後搬到 <code>memory/</code>）把對話紀錄寫進 <code>memory.jsonl</code>。回答完之後，太長就在背景壓縮（已定，還沒做）。畫布檔它不碰。</p>
     </div>
   </div>
 
@@ -978,6 +988,10 @@ Authorization: Bearer &lt;token&gt;
     <div class="row"><b>檔案大小</b><span>記憶檔只放 AI 下次會讀到的內容，不是流水紀錄；不另外設保留期限。實驗：兩次請求、每次一張 94 KB 的 PNG，檔案 275 KB，其中 252 KB 是兩張截圖（各存一次）。之前量到的 490 KB 大部分是 claude.ai 連接器的工具定義，不是圖片。現在 <code>strictMcpConfig</code> 不讓連接器連上，照理不會再有（沒有重新量）。</span></div>
     <div class="row"><b>帳號資訊</b><span>Claude Code 會把帳號 email 和一些 id 寫進紀錄，所以 <code>memory.jsonl</code> 裡有。筆記資料夾分享給別人時要知道。（要使用者決定，見 handoff。）</span></div>
     <div class="row"><b>另一份副本</b><span>每次請求也會在 <code>~/.claude/projects/</code> 底下留一份副本，接受。<span class="tag t-ok">已定</span></span></div>
+  </div>
+
+  <div class="rows">
+    <div class="row"><b>自己一個模組</b><span><span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span> 記憶的程式放在 <code>server/src/memory/</code>，和 <code>generate/</code> 並排（<a href="#c-memory">第 1 節</a>）。別人只叫兩件事：打開一份筆記的記憶；一輪做完了，需要就壓縮。</span></div>
   </div>
 
   <h3 id="sec-compaction">自己壓縮 <span class="tag t-ok">已定</span><span class="tag t-prop">還沒做</span></h3>
@@ -1394,7 +1408,7 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
     <a href="excalidraw/backend-memory.excalidraw">excalidraw/backend-memory.excalidraw</a>、
     <a href="excalidraw/backend-voice-flow.excalidraw">excalidraw/backend-voice-flow.excalidraw</a>、
     <a href="excalidraw/backend-startup.excalidraw">excalidraw/backend-startup.excalidraw</a>。
-    2026-11-28 直接在這頁改了圖上的字（第 1 節 <code>canvas/</code>；第 3 節 <code>on a draft</code>、<code>App draft</code>），原始檔還是舊的字。同一天也直接在這頁加了第 1 節的 Summarizer、第 3 節的第 9 步、第 4 節「自己壓縮」那張圖，原始檔裡沒有。
+    2026-11-28 直接在這頁改了圖上的字（第 1 節 <code>canvas/</code>；第 3 節 <code>on a draft</code>、<code>App draft</code>），原始檔還是舊的字。同一天也直接在這頁加了第 1 節的 Summarizer、第 3 節的第 9 步、第 4 節「自己壓縮」那張圖，原始檔裡沒有。第 1 節的 <code>memory/</code> 框和為它重排的方塊位置，也只改在這頁，原始檔還是舊的排法。
   </footer>
 
 </main>
