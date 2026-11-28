@@ -796,23 +796,29 @@ test("startup shell and session", async (t) => {
   const BARS = [".titlebar", ".titlebar-sidebar-toggle", ".titlebar-title", ".titlebar-settings", ".statusbar",
     ".statusbar-path", ".statusbar-claude-code"];
 
-  await t.test("Home: the shell draws the bars and Home's fixed parts where React draws them", async () => {
-    const [shell, mounted] = await both({ session: { shellState: home } });
-    const parts = [...BARS, ".home-brand", ".home-brand img", ".home-card", ".home-card + .home-card",
-      ".home-card-shortcut", ".home-recent-header"];
-    // These hold what only React draws (the recent notes): where they are, not what is in them
-    const frames = [".home", ".home-column", ".home-recent"];
+  // Home shows 5 recent notes and "View all (N)" for more, or a line when there are none
+  const sixNotes = ["Trip plan", "Q4 budget", "Lecture 7 — sorting", "Reading list", "Ideas", "Old one"]
+    .map((name, i) => note(name, `~/Documents/Folder ${i}`));
+  for (const [label, notes] of [["two notes", recentNotes], ["six notes", sixNotes], ["no notes", []]]) {
+    await t.test(`Home, ${label}: the shell draws all of Home where React draws it`, async () => {
+      const [shell, mounted] = await both({ session: { shellState: { ...home, recentNotes: notes } } });
+      const parts = [...BARS, ".home", ".home-column", ".home-brand", ".home-brand img", ".home-card",
+        ".home-card + .home-card", ".home-card-shortcut", ".home-recent", ".home-recent-header", ".home-view-all",
+        ".home-recent-empty", ".home-recent-row", ".home-recent-row + .home-recent-row", ".home-recent-row:last-child",
+        ".home-recent-name", ".home-recent-path"];
+      const rows = (page) => page.evaluate(() => [...document.querySelectorAll(".home-recent-row")].map((e) => e.innerText));
 
-    assert.equal(await shell.page.evaluate(() => !!document.querySelector(".shell[inert]")), true, "the shell shows");
-    assert.equal(await mounted.page.evaluate(() => !!document.querySelector(".shell[inert]")), false, "React replaced it");
-    assert.deepEqual(await layout(shell.page, parts), await layout(mounted.page, parts));
-    assert.deepEqual(await topLeft(shell.page, frames), await topLeft(mounted.page, frames));
-    for (const part of [".titlebar", ".statusbar", ".home-brand", ".home-actions", ".home-recent-header"]) {
-      assert.ok((await pixels(shell.page, part)).equals(await pixels(mounted.page, part)), `${part} looks the same`);
-    }
-    const icon = (page) => page.evaluate(() => new URL(document.querySelector(".home-brand img").currentSrc).pathname);
-    assert.equal(await icon(shell.page), await icon(mounted.page), "the same icon file");
-  });
+      assert.equal(await shell.page.evaluate(() => !!document.querySelector(".shell[inert]")), true, "the shell shows");
+      assert.equal(await mounted.page.evaluate(() => !!document.querySelector(".shell[inert]")), false, "React replaced it");
+      assert.deepEqual(await layout(shell.page, parts), await layout(mounted.page, parts));
+      assert.deepEqual(await rows(shell.page), await rows(mounted.page));
+      for (const part of [".titlebar", ".statusbar", ".home-brand", ".home-actions", ".home-recent"]) {
+        assert.ok((await pixels(shell.page, part)).equals(await pixels(mounted.page, part)), `${part} looks the same`);
+      }
+      const icon = (page) => page.evaluate(() => new URL(document.querySelector(".home-brand img").currentSrc).pathname);
+      assert.equal(await icon(shell.page), await icon(mounted.page), "the same icon file");
+    });
+  }
 
   await t.test("launched into a note, sidebar remembered open: the note's canvas frame, no Home", async () => {
     const [shell, mounted] = await both({ session: { shellState: launching }, init: sidebarRemembered });
