@@ -153,8 +153,8 @@ export async function compactAfterRound(
         };
 
         // ponytail: a compaction keeps at least 3 rounds, so a note with 3 or fewer still over 200K
-        // stays refused (the page still says its memory was shortened) and only this log line says
-        // why. Upgrade path: summarize the kept rounds too, or tell the user to start a new note
+        // stays refused (the page says to start a new note if it keeps happening) and only this log
+        // line says why. Upgrade path: summarize the kept rounds too
         const cannotShrink = isCreditsRefusal && keep >= rounds.length;
         if (cannotShrink) {
             const refusal = `a request was refused for needing usage credits with ${rounds.length} rounds`;

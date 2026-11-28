@@ -8116,10 +8116,10 @@ test("agent_failed shows the text for its reason, never the message", async (t) 
         ["server_error", "The AI server had a problem.", "Try Again"],
         ["timeout", "The AI took too long.", "Try Again"],
         ["overloaded", "The AI is busy right now. Try again in a moment.", "Try Again"],
-        // The server shortened the note's memory, so trying again can fit
+        // The server shortens the note's memory when it can, so trying again can fit
         [
             "needs_credits",
-            "This note’s conversation got too long for your plan. Invic shortened its memory — try again.",
+            "This note’s conversation got too long for your plan. Invic shortens its memory when it can — try again. If it keeps happening, start a new note.",
             "Try Again",
         ],
         ["crashed", "The AI stopped unexpectedly.", "Try Again"],

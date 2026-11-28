@@ -239,10 +239,11 @@ const AGENT_FAILED_REASONS: Record<string, FailureReason> = {
     server_error: { message: "The AI server had a problem." },
     timeout: { message: "The AI took too long." },
     overloaded: { message: "The AI is busy right now. Try again in a moment." },
-    // The server compacts the note's memory right after this refusal, so Try Again can fit.
+    // The server compacts the note's memory right after this refusal, so Try Again can fit, but a
+    // note whose newest 3 rounds are over 200K cannot shrink: the text holds for both.
     needs_credits: {
         message:
-            "This note’s conversation got too long for your plan. Invic shortened its memory — try again.",
+            "This note’s conversation got too long for your plan. Invic shortens its memory when it can — try again. If it keeps happening, start a new note.",
     },
     crashed: { message: "The AI stopped unexpectedly." },
     // Try Again would stop at the same step cap.
