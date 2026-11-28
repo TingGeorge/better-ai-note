@@ -302,7 +302,10 @@ function noteMessage(message: SDKMessage, facts: RunFacts): void {
 
     // While on extra usage the plan's limit is passed but requests still go through
     if (message.type === "rate_limit_event" && message.rate_limit_info.status === "rejected") {
-        facts.usageLimitRejected = message.rate_limit_info.isUsingOverage !== true;
+        // Like a frame's error: only the first result counts, so an event after it changes nothing
+        if (facts.result === undefined) {
+            facts.usageLimitRejected = message.rate_limit_info.isUsingOverage !== true;
+        }
         return;
     }
 

@@ -573,6 +573,25 @@ test("a_cli_that_does_not_tag_api_errors_falls_back_to_the_rejected_rate_limit_e
     expect(fromShortLived).toMatchObject({ outcome: "agent_failed", reason: "overloaded" });
 });
 
+// Only the first result counts, so an event after it is as late as a frame after it
+test("a_rejected_event_after_the_first_result_does_not_turn_a_429_into_the_usage_limit", async () => {
+    const fake = fakeClaudeCode({
+        messages: [
+            initMessage(SIX_TOOLS),
+            assistantErrorMessage("rate_limit", "Rate limited", {
+                is_api_error_message: undefined,
+            }),
+            resultMessage({ is_error: true, api_error_status: 429, result: "Rate limited" }),
+            REJECTED_EVENT,
+        ],
+        thenThrow: "Claude Code returned an error result: 429",
+    });
+
+    const result = await runAgent(agentInput(), fake.runQuery);
+
+    expect(result).toMatchObject({ outcome: "agent_failed", reason: "overloaded" });
+});
+
 // No API-error frame says nothing about whether Claude Code tags them, so the event does not count
 test("a_rejected_event_and_a_crash_without_an_api_error_frame_is_not_the_usage_limit", async () => {
     const fake = fakeClaudeCode({
