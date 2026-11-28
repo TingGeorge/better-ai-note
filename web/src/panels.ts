@@ -1,12 +1,20 @@
-// The Settings and Setup check panels (Figma Settings 1–3, Setup check 1–5) are part 7. Until
-// then the controls that open them are drawn and wired to these two functions, which do nothing.
+// Opens the Settings and Setup check panels (dialogs.tsx). Any part of the page can call these;
+// the one panel host in App.tsx listens for the event.
 
-/** The title bar's settings gear. */
+export type PanelName = "settings" | "setup";
+
+export const OPEN_PANEL_EVENT = "open-panel";
+
+/** The title bar's settings gear, and the shell's open_settings (Invic > Settings…). */
 export function openSettings() {
-  // part 7: open the Settings panel here.
+  openPanel("settings");
 }
 
-/** The status bar's Claude Code state and the "Open Setup" action of the AI toast. */
+/** The status bar's Claude Code state, the AI toast's "Open Setup" and Settings' "Open Setup". */
 export function openSetup() {
-  // part 7: open the Setup check panel here.
+  openPanel("setup");
+}
+
+function openPanel(name: PanelName) {
+  window.dispatchEvent(new CustomEvent(OPEN_PANEL_EVENT, { detail: name }));
 }

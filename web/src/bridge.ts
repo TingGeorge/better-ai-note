@@ -23,6 +23,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { discardDrafts, requireDraft, type Draft } from "./draft";
 import { clipboardWithoutRequestLock, forgetRequestLock, withoutRequestLock } from "./lock";
 import { postNative } from "./native";
+import { openSettings } from "./panels";
 
 type Api = ExcalidrawImperativeAPI;
 // Elements are handled structurally here; Excalidraw validates them on updateScene.
@@ -752,7 +753,6 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
     if (typeof p.trafficLightsEnd === "number") {
       document.documentElement.style.setProperty("--mac-traffic-lights-end", `${p.trafficLightsEnd}px`);
     }
-    window.dispatchEvent(new CustomEvent("document-info", { detail: p }));
     return {};
   },
   /** Home or the open note, the recent notes, Claude Code's state (read by shell.tsx). */
@@ -763,6 +763,16 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
   /** The answer to the page's aiSend (see the AI messages in native.ts). */
   ai_result: (_api, p) => {
     window.dispatchEvent(new CustomEvent("ai-result", { detail: p }));
+    return {};
+  },
+  /** Invic > Settings… (⌘,). */
+  open_settings: () => {
+    openSettings();
+    return {};
+  },
+  /** The answer to the page's testSpeechToText (read by dialogs.tsx). */
+  stt_test_result: (_api, p) => {
+    window.dispatchEvent(new CustomEvent("stt-test-result", { detail: p }));
     return {};
   },
 };
@@ -810,6 +820,8 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
  */
 async function editCommand(_api: Api, p: Params) {
   if (isEditingText()) return { native: true };
+  // A Settings or Setup check panel covers the canvas: the menu must not change the drawing behind it.
+  if (document.querySelector(".panel-overlay")) return { native: true };
   // Excalidraw only takes clipboard events while it has the focus…
   const container = document.querySelector<HTMLElement>(".excalidraw-container");
   if (container && !container.contains(document.activeElement)) container.focus({ preventScroll: true });

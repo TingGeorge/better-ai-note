@@ -21,7 +21,21 @@ export type NativeMessage =
   /** What the Edit menu can do right now (see watchEditState in bridge.ts). */
   | { type: "editState"; textEditing: boolean; canUndo: boolean; canRedo: boolean; hasSelection: boolean }
   | AiSend
-  | { type: "aiCancel" };
+  | { type: "aiCancel" }
+  /** Settings and Setup check (dialogs.tsx); see the comment at the top of CanvasController.swift. */
+  | SettingsMessage
+  | { type: "chooseClaudeCode" }
+  | { type: "checkClaudeCode" }
+  | { type: "testSpeechToText" };
+
+/** Any subset of the fields. sttApiKey is a new key, never "" (absent leaves the saved key). */
+export type SettingsMessage = {
+  type: "settings";
+  model?: "haiku" | "sonnet" | "opus";
+  sttBaseURL?: string;
+  sttModel?: string;
+  sttApiKey?: string;
+};
 
 // AI requests (ai.tsx). The page never talks to the server and never sees the token.
 //

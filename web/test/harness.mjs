@@ -22,7 +22,8 @@ export const NOTE_OPEN = {
   claudeCode: { state: "found", path: "/Users/me/.local/bin/claude" },
 };
 
-export async function startHarness({ session = null, init } = {}) {
+/** `locale`: the browser's locale (Chromium's default when absent), e.g. for 12- or 24-hour times. */
+export async function startHarness({ session = null, init, locale } = {}) {
   const served = { shellState: NOTE_OPEN, ...session };
   const server = createServer(async (req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
@@ -46,7 +47,7 @@ export async function startHarness({ session = null, init } = {}) {
   const browser = await chromium.launch({
     executablePath: process.env.PW_CHROMIUM || (process.env.PLAYWRIGHT_BROWSERS_PATH ? "/opt/pw-browsers/chromium" : undefined),
   });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale });
   const external = [];
   await page.route("**/*", (route) => {
     const url = route.request().url();

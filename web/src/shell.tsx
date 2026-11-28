@@ -22,21 +22,53 @@ export type RecentNote = Note & {
 export type ShellState = {
   note: Note | null;
   recentNotes: RecentNote[];
-  claudeCode: {
-    state: string;
-    path: string | null;
-  };
+  claudeCode: ClaudeCode;
+  settings: Settings;
+};
+
+/** state: "checking" | "found" | "not_found" | "not_claude_code" | "not_responding" |
+    "version_too_old" | "not_signed_in"; any other is shown as "not ready". */
+export type ClaudeCode = {
+  state: string;
+  path: string | null;
+  displayPath: string | null;
+  version: string | null;
+  signedIn: boolean | null;
+  minimumVersion: string;
+};
+
+export type Settings = {
+  model: "haiku" | "sonnet" | "opus";
+  sttBaseURL: string;
+  sttModel: string;
+  sttApiKey: "set" | "not_set" | "unreadable";
 };
 
 const NO_NOTE_CHECKING: ShellState = {
   note: null,
   recentNotes: [],
-  claudeCode: { state: "checking", path: null },
+  claudeCode: {
+    state: "checking",
+    path: null,
+    displayPath: null,
+    version: null,
+    signedIn: null,
+    minimumVersion: "",
+  },
+  // The shell's defaults (Store.swift), for the page opened outside the app.
+  settings: {
+    model: "sonnet",
+    sttBaseURL: "https://api.openai.com/v1",
+    sttModel: "whisper-1",
+    sttApiKey: "not_set",
+  },
 };
 
 /** Home 2 lists this many recent notes; "View all (N)" shows the rest. */
 const HOME_RECENT_ROWS = 5;
 const SIDEBAR_OPEN_KEY = "invic.sidebarOpen";
+/** The user's locale decides 12- or 24-hour. */
+const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 // The Home brand icon is the app icon itself (one source, also used by scripts/build-app.sh).
@@ -68,7 +100,8 @@ function readShellState(raw: unknown): ShellState {
   return {
     note: fields.note ?? null,
     recentNotes: Array.isArray(fields.recentNotes) ? fields.recentNotes : [],
-    claudeCode: fields.claudeCode ?? NO_NOTE_CHECKING.claudeCode,
+    claudeCode: { ...NO_NOTE_CHECKING.claudeCode, ...fields.claudeCode },
+    settings: { ...NO_NOTE_CHECKING.settings, ...fields.settings },
   };
 }
 
@@ -121,7 +154,9 @@ export function TitleBar(props: {
         </button>
       </div>
       <div className="titlebar-title-group">
-        <span className="titlebar-title">{title}</span>
+        <span className="titlebar-title" dir="auto">
+          {title}
+        </span>
         {edited && <span className="titlebar-edited">— Edited</span>}
       </div>
       <div className="titlebar-right">
@@ -166,11 +201,13 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
       <div className="shell-sidebar-label">Notes</div>
       {props.recentNotes.map((note) => {
         const isOpen = note.path === props.openPath;
+        const date = formatOpenedAt(note.openedAt, now);
         return (
           <button
             key={note.path}
             className={`shell-sidebar-row${isOpen ? " selected" : ""}`}
             aria-current={isOpen ? "page" : undefined}
+            aria-label={`${note.name}, ${date}`}
             onClick={() => {
               // The open note is already shown.
               if (!isOpen) {
@@ -178,8 +215,10 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
               }
             }}
           >
-            <span className="shell-sidebar-name">{note.name}</span>
-            <span className="shell-sidebar-date">{formatOpenedAt(note.openedAt, now)}</span>
+            <span className="shell-sidebar-name" dir="auto">
+              {note.name}
+            </span>
+            <span className="shell-sidebar-date">{date}</span>
           </button>
         );
       })}
@@ -199,7 +238,7 @@ export function Home(props: { recentNotes: RecentNote[] }) {
   const hasMore = rows.length < total;
 
   return (
-    <main className="home">
+    <main className="home" tabIndex={-1}>
       <div className="home-column">
         <div className="home-brand">
           <img src={APP_ICON_URL} width="22" height="22" alt="" />
@@ -234,8 +273,15 @@ export function Home(props: { recentNotes: RecentNote[] }) {
             <div className="home-recent-empty">No notes yet. Notes you create or open will show up here.</div>
           )}
           {rows.map((note) => (
-            <button key={note.path} className="home-recent-row" onClick={() => openRecentNote(note.path)}>
-              <span className="home-recent-name">{note.name}</span>
+            <button
+              key={note.path}
+              className="home-recent-row"
+              aria-label={`${note.name}, ${note.location}`}
+              onClick={() => openRecentNote(note.path)}
+            >
+              <span className="home-recent-name" dir="auto">
+                {note.name}
+              </span>
               <span className="home-recent-path">{note.location}</span>
             </button>
           ))}
@@ -258,15 +304,20 @@ function openNote() {
 }
 
 /**
- * When a note was last opened, as the design writes it: today the time ("14:05", 24-hour),
- * "Yesterday", this year "Nov 20", older "Nov 20, 2025". English on purpose, whatever the locale.
+ * When a note was last opened, as the design writes it: today the time ("14:05", or "2:05 PM" with
+ * a 12-hour clock: the user's own setting), "Yesterday", this year "Nov 20", older "Nov 20, 2025".
+ * The words and month names stay English, as the design has them. Nothing for a broken time.
  * ponytail: worked out when the sidebar renders, so a row from before midnight says "14:05" until
  * the next render (any shell state or toggle).
  */
 function formatOpenedAt(openedAt: number, now: Date): string {
+  if (!Number.isFinite(openedAt)) {
+    return "";
+  }
+
   const opened = new Date(openedAt);
   if (isSameDay(opened, now)) {
-    return `${twoDigits(opened.getHours())}:${twoDigits(opened.getMinutes())}`;
+    return TIME_FORMAT.format(opened);
   }
 
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
@@ -287,11 +338,8 @@ function isSameDay(a: Date, b: Date) {
   return sameMonth && a.getDate() === b.getDate();
 }
 
-function twoDigits(value: number) {
-  return String(value).padStart(2, "0");
-}
-
-// Icons from docs/figma/icons (strokes use currentColor; the colours are in shell.css).
+// Icons from docs/figma/icons. The title bar's two use currentColor (coloured in shell.css, they
+// change when pressed); the others carry their fixed Figma colour.
 const SidebarIcon = (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
     <path d="M4 2.75H12C13.2426 2.75 14.25 3.75736 14.25 5V11C14.25 12.2426 13.2426 13.25 12 13.25H4C2.75736 13.25 1.75 12.2426 1.75 11V5C1.75 3.75736 2.75736 2.75 4 2.75Z" />

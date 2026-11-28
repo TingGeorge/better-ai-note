@@ -30,7 +30,6 @@
   color-scheme: light;
   color: var(--color-text-primary);
   font-family: var(--font-ui);
-  font-variation-settings: "wdth" 100;
 }
 .titlebar button,
 .statusbar button,
@@ -160,12 +159,18 @@
   animation: ai-spin 1s steps(8) infinite;
 }
 
-/* The canvas, with the sidebar beside it; Home covers the canvas while no note is open, so the
-   canvas keeps its real size underneath (the shell loads the drawing before it names the note). */
+/* The canvas, with the sidebar beside it. Home covers both while no note is open; underneath, the
+   canvas keeps the size it will have beside the note (the shell loads the drawing, which is fitted
+   to the view, before it names the note), so with the sidebar remembered open there is room for it. */
 .shell-main {
   flex: 1;
   min-height: 0;
   display: flex;
+  position: relative;
+}
+.shell-sidebar-room {
+  width: var(--sidebar-width);
+  flex: none;
 }
 .shell-content {
   flex: 1;
@@ -250,7 +255,10 @@
 .home {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  /* above the sidebar's room and the canvas's islands */
+  z-index: 6;
+  /* it takes the keyboard when a note closes (App.tsx); its buttons show their own focus */
+  outline: none;
   overflow-y: auto;
   background: var(--color-bg-window);
   -webkit-user-select: none;

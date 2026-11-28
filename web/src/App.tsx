@@ -29,15 +29,15 @@ import { uiStrings } from "./i18n";
 import { postNative, type Session } from "./native";
 import { AiPanel } from "./ai";
 import { Home, Sidebar, StatusBar, TitleBar, useShellState, useSidebarOpen } from "./shell";
+import { Panels } from "./dialogs";
 
 const menu = (action: "new" | "open" | "save") => () => postNative({ type: "menu", action });
 
 /** Height of the title bar row (shell.tsx), which the window's traffic lights share. */
 const TITLEBAR_HEIGHT = 40;
-/** What in that row is clickable; the rest of the row drags the window. Besides the title bar's
-    own buttons, anything of the canvas that reaches up into the row. */
-const TITLEBAR_BUTTONS =
-  ".titlebar button, .main-menu-trigger, .App-toolbar, .mac-top-actions button, .sidebar, .dropdown-menu, .Modal, .popover, .context-menu, .ai-floating-button, .ai-input";
+/** What in that row is clickable; the rest of the row drags the window: the title bar's own
+    buttons, and Excalidraw's dialogs and the page's panels, which cover the whole window. */
+const TITLEBAR_BUTTONS = ".titlebar button, .Modal, .panel-overlay";
 
 /** Keeps the app told where the buttons in the title bar row are (event-driven, no polling). */
 function useTitlebarHoles() {
@@ -63,8 +63,9 @@ function useTitlebarHoles() {
       }
     };
     const observer = new MutationObserver(schedule);
-    // "style": the AI islands move by their inline position.
-    observer.observe(document.body, {
+    // The whole document: set_document_info changes <html> itself (full screen, where the traffic
+    // lights end), which moves the sidebar toggle.
+    observer.observe(document.documentElement, {
       childList: true,
       subtree: true,
       attributes: true,
@@ -108,16 +109,16 @@ export function App({ session }: { session: Session }) {
     return () => window.removeEventListener("dirty", onDirty);
   }, []);
 
-  // Home covers the canvas; when a note opens, the canvas takes the keyboard (shortcuts work
-  // without a click first).
+  // Home covers the canvas. When a note opens, the canvas takes the keyboard (shortcuts work
+  // without a click first); when it closes, Home does (Tab then reaches its actions; no focus ring
+  // on a card, which Figma's Home does not show).
   const atHome = !shell.note;
-  // The sidebar lists the notes beside an open note; at Home the recent notes are on Home itself
-  // (the toggle there still shows, and changes, whether the sidebar opens beside the next note).
+  // The sidebar lists the notes beside an open note; at Home the recent notes are on Home itself,
+  // and the toggle looks closed as in Figma Home 1–2 (it still changes the remembered choice).
   const showSidebar = sidebarOpen && !atHome;
   useEffect(() => {
-    if (!atHome) {
-      document.querySelector<HTMLElement>(".excalidraw-container")?.focus({ preventScroll: true });
-    }
+    const target = atHome ? ".home" : ".excalidraw-container";
+    document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }, [atHome]);
 
   /** Tell the app how the canvas looks, so the title bar can blend in. */
@@ -202,15 +203,17 @@ export function App({ session }: { session: Session }) {
   }, [api]);
 
   return (
-    <div className={`shell${showSidebar ? " with-sidebar" : ""}`}>
+    <div className={`shell${sidebarOpen ? " with-sidebar" : ""}`}>
       <TitleBar
         title={shell.note?.name ?? "Invic"}
         edited={!atHome && dirty}
-        sidebarActive={sidebarOpen}
+        sidebarActive={showSidebar}
         onToggleSidebar={toggleSidebar}
       />
       <div className="shell-main">
         {shell.note && showSidebar && <Sidebar recentNotes={shell.recentNotes} openPath={shell.note.path} />}
+        {/* Under Home the canvas keeps the width it will have beside the sidebar (see shell.css). */}
+        {atHome && sidebarOpen && <div className="shell-sidebar-room" />}
         <div className="shell-content">
           <div className="shell-canvas" inert={atHome}>
             <Excalidraw
@@ -276,12 +279,14 @@ export function App({ session }: { session: Session }) {
                 <MainMenu.DefaultItems.ChangeCanvasBackground />
               </MainMenu>
             </Excalidraw>
-            {api && <AiPanel api={api} />}
+            {/* A new note starts with a fresh AI panel: no toast or input left from the last one. */}
+            {api && <AiPanel key={shell.note?.path ?? ""} api={api} />}
           </div>
-          {atHome && <Home recentNotes={shell.recentNotes} />}
         </div>
+        {atHome && <Home recentNotes={shell.recentNotes} />}
       </div>
       <StatusBar location={shell.note?.location ?? null} claudeCode={shell.claudeCode} />
+      <Panels api={api} shell={shell} />
     </div>
   );
 }

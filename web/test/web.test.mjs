@@ -279,7 +279,8 @@ test("the screens around the canvas", async (t) => {
   ];
   const found = { state: "found", path: "/Users/me/.local/bin/claude" };
   const atHome = { note: null, recentNotes: [], claudeCode: found };
-  const h = await startHarness({ session: { shellState: atHome } });
+  // en-GB: a 24-hour clock, as in Figma's "14:05"
+  const h = await startHarness({ session: { shellState: atHome }, locale: "en-GB" });
   t.after(() => h.close());
   const p = h.page;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -287,6 +288,34 @@ test("the screens around the canvas", async (t) => {
   const texts = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel);
   const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
   const sent = (type) => h.messages.filter((m) => m.type === type);
+  /** A saved drawing with one solid rectangle, as load_scene_json takes it. */
+  const sceneWith = (x, y, width, height) => JSON.stringify({
+    type: "excalidraw", version: 2, appState: {}, files: {},
+    elements: [{ id: "shape", type: "rectangle", x, y, width, height, angle: 0,
+      strokeColor: "#1e1e1e", backgroundColor: "#a5d8ff", fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid",
+      roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1,
+      isDeleted: false, boundElements: null, updated: 1, link: null, locked: false }],
+  });
+  /** Where the blue fill starts and ends along one row of the window (null: nowhere). */
+  const blueSpan = async (y) => {
+    const png = (await p.screenshot({ clip: { x: 0, y, width: 1280, height: 1 } })).toString("base64");
+    return p.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: img.width, height: 1 });
+      canvas.getContext("2d").drawImage(img, 0, 0);
+      const pixels = canvas.getContext("2d").getImageData(0, 0, img.width, 1).data;
+      const blue = [];
+      for (let x = 0; x < img.width; x++) {
+        const [r, g, b] = pixels.slice(x * 4, x * 4 + 3);
+        if (Math.abs(r - 0xa5) < 8 && Math.abs(g - 0xd8) < 8 && Math.abs(b - 0xff) < 8) blue.push(x);
+      }
+      return blue.length ? [blue[0], blue.at(-1)] : null;
+    }, png);
+  };
+  const pressed = () => p.evaluate(() => document.querySelector(".titlebar-sidebar-toggle").getAttribute("aria-pressed"));
+  const holes = () => sent("titlebarHoles").at(-1)?.rects ?? [];
   const setState = async (state) => {
     ok(await h.call("set_shell_state", state));
     await wait(100);
@@ -320,6 +349,29 @@ test("the screens around the canvas", async (t) => {
     assert.equal(await exists(".shell-canvas[inert]"), true, "the canvas underneath takes no keys or clicks");
     assert.equal(await p.evaluate(() => document.querySelector(".statusbar-path").textContent), "", "no location");
     assert.equal(await exists(".shell-sidebar"), false);
+    assert.equal(await pressed(), "false");
+    assert.equal(await p.evaluate(() => document.activeElement.className), "home", "Home has the keyboard");
+  });
+
+  await t.test("opened outside the app (no shell state in the session): Home, Claude Code being checked", async () => {
+    const bare = await startHarness({ session: { shellState: undefined } });
+    try {
+      assert.equal(await bare.page.evaluate(() => !!document.querySelector(".home")), true);
+      assert.equal(await bare.page.evaluate(() => document.querySelector(".statusbar-claude-code").textContent),
+        "Checking Claude Code…");
+    } finally {
+      await bare.close();
+    }
+  });
+
+  await t.test("title bar holes follow set_document_info alone: traffic lights' end, full screen", async () => {
+    ok(await h.call("set_document_info", { trafficLightsEnd: 100 }));
+    await waitFor(() => holes().some((r) => r.join() === "114,6,28,28"), 3000, "toggle 14 after the traffic lights");
+    ok(await h.call("set_document_info", { trafficLightsEnd: 100, fullscreen: true }));
+    await waitFor(() => holes().some((r) => r.join() === "14,6,28,28"), 3000, "toggle at 14 in full screen");
+    ok(await h.call("set_document_info", { trafficLightsEnd: 66, fullscreen: false }));
+    await waitFor(() => holes().some((r) => r.join() === "80,6,28,28"), 3000, "back at 80");
+    assert.equal((await rect(".titlebar-sidebar-toggle")).x, 80);
   });
 
   await t.test("the hand-drawn font loads at start (Home replaced the welcome screen that loaded it)", async () => {
@@ -337,6 +389,8 @@ test("the screens around the canvas", async (t) => {
     assert.deepEqual(await texts(".home-recent-name"), recent.slice(0, 5).map((n) => n.name));
     assert.deepEqual(await texts(".home-recent-path"), recent.slice(0, 5).map((n) => n.location));
     assert.deepEqual(await texts(".home-view-all"), ["View all (6)"]);
+    const label = await p.evaluate(() => document.querySelector(".home-recent-row").getAttribute("aria-label"));
+    assert.equal(label, "ai-note-test, ~/Desktop", "read as name, then location");
     await p.click(".home-view-all");
     assert.deepEqual(await texts(".home-recent-name"), recent.map((n) => n.name));
     assert.equal(await exists(".home-view-all"), false);
@@ -379,6 +433,30 @@ test("the screens around the canvas", async (t) => {
     await waitFor(async () => (await texts(".titlebar-edited")).length === 0, 3000, "saved: no mark");
   });
 
+  await t.test("another note starts without the last note's AI toast; a late answer is ignored", async () => {
+    await p.click(".ai-button");
+    await p.keyboard.type("Hello");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sent("aiSend").at(-1)?.request === "Hello", 5000, "aiSend");
+    ok(await h.call("ai_result", { status: "done", message: "Hi." }));
+    await waitFor(() => exists(".ai-toast"), 3000, "toast on the first note");
+    // the shell opens another note: the drawing first, then the state that names it
+    ok(await h.call("load_scene_json", { json: sceneWith(0, 0, 200, 100) }));
+    await setState({ note: recent[1], recentNotes: recent, claudeCode: found });
+    assert.equal(await exists(".ai-toast"), false);
+    // a request still running is answered after the switch: nobody waits for it any more
+    await p.click(".ai-button");
+    await p.keyboard.type("Still there?");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sent("aiSend").at(-1)?.request === "Still there?", 5000, "aiSend");
+    ok(await h.call("load_scene_json", { json: sceneWith(0, 0, 200, 100) }));
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.equal(await exists(".ai-pill"), false, "the new note is not busy");
+    ok(await h.call("ai_result", { error: "cancelled" }));
+    await wait(200);
+    assert.equal(await exists(".ai-toast"), false, "the late cancelled answer is ignored");
+  });
+
   await t.test("status bar: the note's location; Claude Code ready, checking, not ready", async () => {
     assert.deepEqual(await texts(".statusbar-path"), ["~/Desktop"]);
     const states = [
@@ -392,10 +470,15 @@ test("the screens around the canvas", async (t) => {
       assert.deepEqual(await texts(".statusbar-claude-code"), [text], state);
       assert.equal(await exists(icon), true, `${state}: ${icon}`);
     }
-    // the gear and the status open part 7's panels: nothing to send to the shell yet
+    // the gear and the status open the page's own panels (part 7): nothing goes to the shell
     const before = h.messages.length;
     await p.click(".titlebar-settings");
+    assert.equal(await exists('.panel-overlay[data-panel="settings"]'), true);
+    await p.keyboard.press("Escape");
     await p.click(".statusbar-claude-code");
+    assert.equal(await exists('.panel-overlay[data-panel="setup"]'), true);
+    await p.keyboard.press("Escape");
+    assert.equal(await exists(".panel-overlay"), false);
     const toShell = h.messages.slice(before).filter((m) => m.type === "menu" || m.type === "openRecentNote");
     assert.deepEqual(toShell, []);
   });
@@ -435,6 +518,19 @@ test("the screens around the canvas", async (t) => {
     const opens = sent("menu").filter((m) => m.action === "open").length;
     await p.click(".shell-sidebar-open-other");
     assert.equal(sent("menu").filter((m) => m.action === "open").length, opens + 1);
+  });
+
+  await t.test("another note opened: its name in the title, its row marked; a note missing from the list", async () => {
+    await setState({ note: recent[1], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await texts(".titlebar-title"), ["Trip plan"]);
+    assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), ["Trip plan"]);
+    assert.deepEqual(await texts(".statusbar-path"), ["~/Documents/Notes"]);
+    // the open note's folder was deleted meanwhile, so the shell left it out of the list
+    await setState({ note: note("Gone", "~/Desktop", Date.now()), recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await texts(".titlebar-title"), ["Gone"]);
+    assert.deepEqual(await texts(".shell-sidebar-row.selected"), [], "no row marked");
+    assert.deepEqual(await texts(".shell-sidebar-name"), recent.map((n) => n.name));
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
   });
 
   await t.test("beside the sidebar, the AI input with nothing selected is centred on the canvas", async () => {
@@ -478,9 +574,30 @@ test("the screens around the canvas", async (t) => {
       note("d", "~", at(2026, 10, 20, 8, 0)),
       note("e", "~", at(2026, 0, 1, 0, 0)),
       note("f", "~", at(2025, 10, 20, 12, 0)),
+      note("g", "~", NaN),
     ];
     await setState({ note: dated[0], recentNotes: dated, claudeCode: found });
-    assert.deepEqual(await texts(".shell-sidebar-date"), ["14:05", "09:05", "Yesterday", "Nov 20", "Jan 1", "Nov 20, 2025"]);
+    // en-GB (this harness): 24-hour
+    assert.deepEqual(await texts(".shell-sidebar-date"),
+      ["14:05", "9:05", "Yesterday", "Nov 20", "Jan 1", "Nov 20, 2025", ""]);
+  });
+
+  await t.test("with a 12-hour clock (en-US) today's time is written the 12-hour way", async () => {
+    const opened = { ...NOTE_OPEN.note, openedAt: new Date(2026, 10, 28, 14, 5).getTime() };
+    const us = await startHarness({
+      session: { shellState: { ...NOTE_OPEN, recentNotes: [opened] } },
+      locale: "en-US",
+    });
+    try {
+      await us.page.clock.setFixedTime(new Date(2026, 10, 28, 16, 30));
+      await us.page.click(".titlebar-sidebar-toggle");
+      ok(await us.call("set_shell_state", { ...NOTE_OPEN, recentNotes: [opened] }));
+      await waitFor(() => us.page.evaluate(() => !!document.querySelector(".shell-sidebar-date")), 3000, "sidebar");
+      const time = await us.page.evaluate(() => document.querySelector(".shell-sidebar-date").textContent);
+      assert.match(time, /^2:05\sPM$/);
+    } finally {
+      await us.close();
+    }
   });
 
   await t.test("closing the note shows Home again; the sidebar is only beside a note", async () => {
@@ -488,11 +605,26 @@ test("the screens around the canvas", async (t) => {
     assert.equal(await exists(".home"), true);
     assert.equal(await exists(".shell-sidebar"), false);
     assert.deepEqual(await texts(".titlebar-title-group"), ["Invic"]);
-    const pressed = () => p.evaluate(() => document.querySelector(".titlebar-sidebar-toggle").getAttribute("aria-pressed"));
-    assert.equal(await pressed(), "true", "the toggle still shows the sidebar opens beside the next note");
+    assert.equal(await pressed(), "false", "Figma Home: the toggle looks closed");
+    assert.equal(await p.evaluate(() => localStorage.getItem("invic.sidebarOpen")), "true", "still remembered");
+    assert.equal(await p.evaluate(() => document.activeElement.className), "home", "the keyboard is on Home, not lost");
+  });
+
+  await t.test("a note opened from Home with the sidebar remembered open is fitted to the canvas beside it", async () => {
+    // under Home the canvas already has the width it will have beside the sidebar
+    const canvas = await rect(".excalidraw");
+    assert.deepEqual([canvas.x, canvas.width], [220, 1280 - 220]);
+    ok(await h.call("load_scene_json", { json: sceneWith(0, 0, 3000, 200) }));
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    await wait(300);
+    const y = Math.round(canvas.y + canvas.height / 2);
+    const [first, last] = await blueSpan(y);
+    assert.ok(first > 220 && last < 1280 - 1, `the whole drawing is in view: blue from ${first} to ${last}`);
+    // and at Home, the toggle still changes the remembered choice
+    await setState({ ...atHome, recentNotes: recent });
     await p.click(".titlebar-sidebar-toggle");
-    assert.equal(await pressed(), "false");
     assert.equal(await p.evaluate(() => localStorage.getItem("invic.sidebarOpen")), "false");
+    assert.equal((await rect(".excalidraw")).x, 0);
   });
 
   await t.test("offline and no page errors", () => {
@@ -656,6 +788,11 @@ test("macOS polish", async (t) => {
     }));
     assert.equal(r.text, name);
     assert.ok(r.title.left >= r.toggle.right && r.title.right <= r.gear.left, JSON.stringify(r));
+    const cut = await p.evaluate(() => {
+      const title = document.querySelector(".titlebar-title");
+      return title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === "ellipsis";
+    });
+    assert.ok(cut, "the name is cut short with an ellipsis");
     ok(await h.call("set_shell_state", NOTE_OPEN));
     await p.setViewportSize({ width: 1280, height: 800 });
     await wait(300);
@@ -1760,4 +1897,449 @@ test("library shared between windows", async (t) => {
   await waitFor(() => h.page.evaluate(() => document.querySelectorAll(".library-unit").length > 0), 5000, "library item shown");
   assert.equal(posted(), before, "not sent back to the app");
   assert.deepEqual(h.errors, []);
+});
+
+// Part 7: the Settings and Setup check panels (dialogs.tsx). The shell's side is the comment at the
+// top of mac/Sources/ExcalidrawApp/CanvasController.swift; here the test plays the shell.
+test("Settings and Setup check panels", async (t) => {
+  const claudeCode = (state, extra = {}) => ({
+    state,
+    path: "/Users/me/.local/bin/claude",
+    displayPath: "~/.local/bin/claude",
+    version: "2.1.332",
+    signedIn: true,
+    minimumVersion: "2.1.332",
+    ...extra,
+  });
+  const settings = (extra = {}) => ({
+    model: "sonnet",
+    sttBaseURL: "https://api.openai.com/v1",
+    sttModel: "whisper-1",
+    sttApiKey: "set",
+    ...extra,
+  });
+  const shellState = (cc = claudeCode("found"), s = settings()) => ({ ...NOTE_OPEN, claudeCode: cc, settings: s });
+  const h = await startHarness({ session: { shellState: shellState(), theme: "light" } });
+  t.after(() => h.close());
+  const p = h.page;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
+  const texts = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel);
+  const sent = (type) => h.messages.filter((m) => m.type === type);
+  const panel = () => p.evaluate(() => document.querySelector(".panel-overlay")?.dataset.panel ?? null);
+  const focusInPanel = () => p.evaluate(() => !!document.querySelector(".panel-overlay")?.contains(document.activeElement));
+  const activeTool = async () => ok(await h.call("diagnostics")).activeTool;
+  const setState = async (state) => {
+    ok(await h.call("set_shell_state", state));
+    await wait(100);
+  };
+  const openSettings = async () => {
+    await p.click(".titlebar-settings");
+    await waitFor(async () => (await panel()) === "settings", 3000, "Settings open");
+  };
+  const close = async () => {
+    await p.keyboard.press("Escape");
+    await waitFor(async () => (await panel()) === null, 3000, "panel closed");
+  };
+  const fill = async (field, text) => {
+    await p.click(`#settings-${field}`);
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.type(text);
+  };
+  const fieldValue = (field) => p.evaluate((f) => document.querySelector(`#settings-${f}`).value, field);
+
+  await t.test("the gear opens Settings: a labelled modal dialog, focus inside, the gear pressed", async () => {
+    await p.click(".titlebar-settings");
+    await waitFor(async () => (await panel()) === "settings", 3000, "Settings open");
+    const dialog = await p.evaluate(() => {
+      const d = document.querySelector(".panel-overlay");
+      return {
+        tag: d.tagName,
+        modal: d.matches(":modal"),
+        ariaModal: d.getAttribute("aria-modal"),
+        label: document.getElementById(d.getAttribute("aria-labelledby")).textContent,
+        panel: d.querySelector(".panel").getBoundingClientRect().toJSON(),
+        gear: getComputedStyle(document.querySelector(".titlebar-settings")).backgroundColor,
+      };
+    });
+    assert.equal(dialog.tag, "DIALOG");
+    assert.equal(dialog.modal, true);
+    assert.equal(dialog.ariaModal, "true");
+    assert.equal(dialog.label, "Settings");
+    assert.deepEqual([dialog.panel.width, dialog.panel.height], [800, 584]);
+    assert.equal(dialog.gear, "rgb(236, 236, 240)");
+    assert.equal(await focusInPanel(), true);
+    assert.deepEqual(await texts(".settings-group-label"), [
+      "Appearance",
+      "Claude Code",
+      "Voice input· Voice needs its own speech-to-text key.",
+    ]);
+    assert.deepEqual(await texts(".settings-label > :first-child"), [
+      "Theme", "Status", "Location", "Model", "API base URL", "API key", "Model",
+    ]);
+  });
+
+  await t.test("Escape closes; focus goes back to the gear; Tab never leaves the panel", async () => {
+    for (let i = 0; i < 15; i++) {
+      await p.keyboard.press("Tab");
+      assert.equal(await focusInPanel(), true, `Tab ${i}`);
+    }
+    for (let i = 0; i < 15; i++) {
+      await p.keyboard.press("Shift+Tab");
+      assert.equal(await focusInPanel(), true, `Shift+Tab ${i}`);
+    }
+    await close();
+    assert.equal(await p.evaluate(() => document.activeElement.classList.contains("titlebar-settings")), true);
+  });
+
+  await t.test("the close button and the scrim close it; the canvas behind is inert", async () => {
+    await openSettings();
+    await p.click(".panel-close");
+    assert.equal(await panel(), null);
+    await openSettings();
+    // a press on the canvas behind lands on the scrim
+    await p.mouse.click(200, 400);
+    assert.equal(await panel(), null);
+  });
+
+  await t.test("the shell's open_settings, the status bar and the AI toast's Open Setup open the panels", async () => {
+    ok(await h.call("open_settings"));
+    await waitFor(async () => (await panel()) === "settings", 3000, "open_settings");
+    await close();
+    await p.click(".statusbar-claude-code");
+    await waitFor(async () => (await panel()) === "setup", 3000, "status bar");
+    assert.equal(await p.evaluate(() => document.querySelector(".panel-close")), null, "Setup has no close button");
+    await close();
+
+    await p.click(".ai-button");
+    await p.keyboard.type("hello");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sent("aiSend").length === 1, 5000, "aiSend");
+    ok(await h.call("ai_result", { error: "claude_code_unavailable", message: "x" }));
+    await waitFor(() => exists(".ai-toast-action"), 3000, "toast");
+    await p.click(".ai-toast-action");
+    await waitFor(async () => (await panel()) === "setup", 3000, "toast's Open Setup");
+    await close();
+    // the toast (the opener) is gone: the canvas has the keyboard
+    assert.equal(await p.evaluate(() => document.activeElement.classList.contains("excalidraw-container")), true);
+  });
+
+  await t.test("Settings 3's Open Setup swaps Settings for the Setup check", async () => {
+    await setState(shellState(claudeCode("not_found", { path: null, displayPath: null, version: null, signedIn: null })));
+    await openSettings();
+    assert.equal(await exists("#settings-sttBaseURL"), true);
+    assert.deepEqual(await texts(".settings-label > :first-child"), ["Theme", "Status", "API base URL", "API key", "Model"]);
+    assert.deepEqual(await texts(".settings-hint"), ["AI features are off until Claude Code is installed and signed in."]);
+    await p.click('.panel button:text-is("Open Setup")');
+    await waitFor(async () => (await panel()) === "setup", 3000, "Setup");
+    await close();
+    assert.equal(await p.evaluate(() => document.activeElement.classList.contains("titlebar-settings")), true,
+      "focus goes back to what opened the first panel");
+    await setState(shellState());
+  });
+
+  await t.test("Theme and Model; Choose Location…", async () => {
+    await openSettings();
+    const pressed = (group) =>
+      p.evaluate((g) => document.querySelector(`[aria-label="${g}"] [aria-pressed="true"]`).textContent, group);
+    assert.equal(await pressed("Theme"), "Light");
+    assert.equal(await pressed("Model"), "Sonnet");
+
+    await p.click('[aria-label="Model"] >> text=Opus');
+    assert.deepEqual(sent("settings").at(-1), { type: "settings", model: "opus" });
+    assert.equal(await pressed("Model"), "Sonnet", "drawn from the shell's state, not guessed");
+    await setState(shellState(claudeCode("found"), settings({ model: "opus" })));
+    assert.equal(await pressed("Model"), "Opus");
+
+    await p.click('[aria-label="Theme"] >> text=Dark');
+    assert.deepEqual(sent("themePreference").at(-1), { type: "themePreference", value: "dark" });
+    await waitFor(() => exists(".excalidraw.theme--dark"), 3000, "dark canvas");
+    await p.click('[aria-label="Theme"] >> text=Light');
+    await waitFor(async () => !(await exists(".excalidraw.theme--dark")), 3000, "light canvas");
+
+    await p.click('.panel button:text-is("Choose Location…")');
+    assert.equal(sent("chooseClaudeCode").length, 1);
+    await close();
+    await setState(shellState());
+  });
+
+  await t.test("Voice input: a field is sent on Enter or when the focus leaves the fields, once", async () => {
+    await openSettings();
+    const before = sent("settings").length;
+    await fill("sttModel", " whisper-2 ");
+    assert.equal(sent("settings").length, before, "not per keystroke");
+    await p.keyboard.press("Enter");
+    assert.deepEqual(sent("settings").at(-1), { type: "settings", sttModel: "whisper-2" });
+    await p.keyboard.press("Tab");
+    assert.equal(sent("settings").length, before + 1, "Enter then blur sends once");
+    assert.equal(await fieldValue("sttModel"), "whisper-2", "shown until the shell answers");
+
+    // the shell refuses it: its answer shows the old value again
+    await setState(shellState());
+    assert.equal(await fieldValue("sttModel"), "whisper-1");
+
+    // a field left as it was sends nothing
+    await p.click("#settings-sttBaseURL");
+    await p.keyboard.press("Tab");
+    assert.equal(sent("settings").length, before + 1);
+    await close();
+  });
+
+  await t.test("the key: never sent empty; a new URL and its key go in one message", async () => {
+    await openSettings();
+    const before = sent("settings").length;
+    assert.equal(await fieldValue("sttApiKey"), "", "the key never comes to the page");
+    assert.equal(await p.evaluate(() => document.querySelector("#settings-sttApiKey").type), "password");
+    await fill("sttApiKey", "   ");
+    await p.keyboard.press("Enter");
+    assert.equal(sent("settings").length, before, "an empty key leaves the saved one");
+
+    await fill("sttBaseURL", "https://stt.example.com/v1");
+    await p.keyboard.press("Tab");
+    await p.keyboard.type("sk-new");
+    await p.keyboard.press("Tab");
+    assert.equal(sent("settings").length, before, "still inside the Voice input fields");
+    await p.keyboard.press("Tab");
+    assert.deepEqual(sent("settings").slice(before), [
+      { type: "settings", sttBaseURL: "https://stt.example.com/v1", sttApiKey: "sk-new" },
+    ]);
+    await setState(shellState(claudeCode("found"), settings({ sttBaseURL: "https://stt.example.com/v1" })));
+    assert.equal(await fieldValue("sttApiKey"), "", "the field empties once the shell has the key");
+
+    // Escape drops an edit nobody committed
+    await fill("sttModel", "dropped");
+    await close();
+    assert.equal(sent("settings").length, before + 1);
+    await setState(shellState());
+  });
+
+  await t.test("the key's three states: bullets, T1's Not set (Test disabled), unreadable", async () => {
+    await openSettings();
+    const key = () => p.evaluate(() => document.querySelector("#settings-sttApiKey").placeholder);
+    const testDisabled = () => p.evaluate(() => document.querySelector(".settings-actions .button").disabled);
+    assert.equal(await key(), "••••••••••••••••••••");
+    assert.equal(await testDisabled(), false);
+    await setState(shellState(claudeCode("found"), settings({ sttApiKey: "not_set" })));
+    assert.equal(await key(), "Not set");
+    assert.equal(await testDisabled(), true);
+    await fill("sttApiKey", "sk-typed");
+    assert.equal(await testDisabled(), false, "a typed key can be tested");
+    await setState(shellState(claudeCode("found"), settings({ sttApiKey: "unreadable" })));
+    assert.match(await key(), /can’t be read/);
+    await close();
+    await setState(shellState());
+  });
+
+  await t.test("Test: the fields first, then one test; pending until the answer; failure and success", async () => {
+    await openSettings();
+    const button = () => p.evaluate(() => {
+      const b = document.querySelector(".settings-actions .button");
+      return { text: b.textContent, disabled: b.disabled };
+    });
+    const result = () => p.evaluate(() => document.querySelector(".test-result").textContent);
+    const before = h.messages.length;
+    await fill("sttModel", "whisper-3");
+    await p.click(".settings-actions .button");
+    const order = h.messages.slice(before).map((m) => m.type).filter((type) => type !== "titlebarHoles" && type !== "editState");
+    assert.deepEqual(order, ["settings", "testSpeechToText"]);
+    assert.deepEqual(await button(), { text: "Testing…", disabled: true });
+    await p.click(".settings-actions .button", { force: true });
+    assert.equal(sent("testSpeechToText").length, 1, "a second Test while one runs is not sent");
+
+    // closing and opening again does not forget the running Test
+    await close();
+    await openSettings();
+    assert.deepEqual(await button(), { text: "Testing…", disabled: true });
+
+    const message = "Test failed: The speech-to-text service at api.openai.com answered HTTP 401: bad key";
+    ok(await h.call("stt_test_result", { ok: false, message }));
+    await wait(100);
+    assert.equal(await result(), message);
+    assert.deepEqual(await button(), { text: "Test", disabled: false });
+
+    await p.click(".settings-actions .button");
+    ok(await h.call("stt_test_result", { ok: true }));
+    await wait(100);
+    assert.equal(await result(), "Test passed");
+    await close();
+    await setState(shellState());
+  });
+
+  await t.test("the Setup check from each Claude Code state, an unknown one too", async () => {
+    const rows = () => p.evaluate(() => [...document.querySelectorAll(".setup-row")].map((r) =>
+      [r.classList[1], r.querySelector(".setup-label").textContent, r.querySelector(".setup-detail").textContent]));
+    const view = async () => ({
+      title: await p.evaluate(() => document.querySelector(".panel-title").textContent),
+      rows: await rows(),
+      help: await p.evaluate(() => document.querySelector(".setup-command")?.textContent ?? null),
+      buttons: await texts(".setup-buttons button"),
+    });
+    const notChecked = "Not checked yet";
+    const cases = [
+      [claudeCode("checking"), {
+        title: "Checking Claude Code…",
+        rows: [
+          ["checking", "Claude Code installed", "Looking for the claude program…"],
+          ["checking", "Signed in", "Checking sign-in…"],
+          ["checking", "Version", "Checking version…"],
+        ],
+        help: null,
+        buttons: [],
+      }],
+      [claudeCode("not_found", { path: null, displayPath: null, version: null, signedIn: null }), {
+        title: "Claude Code not found",
+        rows: [
+          ["failed", "Claude Code installed", "Not found in the usual locations"],
+          ["waiting", "Signed in", notChecked],
+          ["waiting", "Version", notChecked],
+        ],
+        help: "curl -fsSL https://claude.ai/install.sh | bash",
+        buttons: ["Choose Location…", "Check Again"],
+      }],
+      [claudeCode("not_signed_in", { signedIn: false }), {
+        title: "Sign in to Claude Code",
+        rows: [
+          ["ok", "Claude Code installed", "~/.local/bin/claude"],
+          ["failed", "Signed in", "Not signed in"],
+          ["ok", "Version", "2.1.332"],
+        ],
+        help: "claude   →   /login",
+        buttons: ["Check Again"],
+      }],
+      [claudeCode("version_too_old", { version: "2.1.200", signedIn: null }), {
+        title: "Update Claude Code",
+        rows: [
+          ["ok", "Claude Code installed", "~/.local/bin/claude"],
+          ["waiting", "Signed in", notChecked],
+          ["warning", "Version", "Found 2.1.200 · requires 2.1.332 or later"],
+        ],
+        help: "claude update",
+        buttons: ["Check Again"],
+      }],
+      [claudeCode("found"), {
+        title: "Claude Code is ready",
+        rows: [
+          ["ok", "Claude Code installed", "~/.local/bin/claude"],
+          ["ok", "Signed in", "Using your Claude plan"],
+          ["ok", "Version", "2.1.332"],
+        ],
+        help: null,
+        buttons: ["Continue"],
+      }],
+      [claudeCode("not_claude_code", { displayPath: "~/Downloads/x", version: null, signedIn: null }), {
+        title: "Claude Code not found",
+        rows: [
+          ["failed", "Claude Code installed", "The chosen file is not Claude Code"],
+          ["waiting", "Signed in", notChecked],
+          ["waiting", "Version", notChecked],
+        ],
+        help: "curl -fsSL https://claude.ai/install.sh | bash",
+        buttons: ["Choose Location…", "Check Again"],
+      }],
+      [claudeCode("not_responding", { signedIn: null }), {
+        title: "Claude Code didn’t answer",
+        rows: [
+          ["ok", "Claude Code installed", "~/.local/bin/claude"],
+          ["failed", "Signed in", "Did not answer"],
+          ["ok", "Version", "2.1.332"],
+        ],
+        help: null,
+        buttons: ["Check Again"],
+      }],
+      [claudeCode("something_new", { signedIn: null }), {
+        title: "Claude Code not ready",
+        rows: [
+          ["ok", "Claude Code installed", "~/.local/bin/claude"],
+          ["waiting", "Signed in", notChecked],
+          ["ok", "Version", "2.1.332"],
+        ],
+        help: null,
+        buttons: ["Check Again"],
+      }],
+    ];
+    await p.click(".statusbar-claude-code");
+    await waitFor(async () => (await panel()) === "setup", 3000, "Setup");
+    for (const [cc, expected] of cases) {
+      await setState(shellState(cc));
+      assert.deepEqual(await view(), expected, cc.state);
+    }
+    // the status in Settings for the same states
+    await close();
+    const status = async (cc) => {
+      await setState(shellState(cc));
+      await openSettings();
+      const text = await p.evaluate(() => document.querySelector(".settings-row:nth-child(1) .settings-value").textContent);
+      const rowsShown = await texts(".settings-group:nth-child(2) .settings-label > :first-child");
+      await close();
+      return [text, rowsShown];
+    };
+    assert.deepEqual(await status(claudeCode("found")), ["Found · version 2.1.332 · signed in", ["Status", "Location", "Model"]]);
+    assert.deepEqual(await status(claudeCode("not_claude_code")), ["The chosen file is not Claude Code", ["Status", "Location"]]);
+    assert.deepEqual(await status(claudeCode("not_responding")), ["Not responding", ["Status", "Location"]]);
+    assert.deepEqual(await status(claudeCode("something_new")), ["Not ready", ["Status", "Location"]]);
+    await setState(shellState());
+  });
+
+  await t.test("Check Again, Choose Location… and Continue", async () => {
+    await setState(shellState(claudeCode("not_found", { path: null, displayPath: null, version: null, signedIn: null })));
+    await p.click(".statusbar-claude-code");
+    await waitFor(async () => (await panel()) === "setup", 3000, "Setup");
+    const choose = sent("chooseClaudeCode").length;
+    await p.click('.panel button:text-is("Choose Location…")');
+    assert.equal(sent("chooseClaudeCode").length, choose + 1);
+    await p.click('.panel button:text-is("Check Again")');
+    assert.equal(sent("checkClaudeCode").length, 1);
+
+    // the shell is checking: the buttons go, the keys stay with the panel
+    await setState(shellState(claudeCode("checking")));
+    assert.equal(await focusInPanel(), true, "focus did not fall to the page");
+    await p.keyboard.press("r");
+    assert.equal(await activeTool(), "selection", "the key did not reach the canvas");
+    await setState(shellState(claudeCode("found")));
+    await p.click('.panel button:text-is("Continue")');
+    assert.equal(await panel(), null);
+  });
+
+  await t.test("keys typed in a panel never reach the canvas; the Edit menu leaves the canvas alone", async () => {
+    await openSettings();
+    await fill("sttModel", "r2 x");
+    await p.keyboard.press("Backspace");
+    assert.equal(await activeTool(), "selection");
+    assert.equal(await fieldValue("sttModel"), "r2 ");
+    assert.deepEqual(ok(await h.call("edit", { action: "undo" })), { native: true });
+    await close();
+    await p.mouse.click(700, 600);
+    await p.keyboard.press("r");
+    await waitFor(async () => (await activeTool()) === "rectangle", 3000, "keys reach the canvas again");
+    await p.keyboard.press("v");
+  });
+
+  await t.test("the shell's state never opens a panel by itself", async () => {
+    await setState(shellState(claudeCode("not_found", { path: null, displayPath: null, version: null, signedIn: null })));
+    assert.equal(await panel(), null);
+    await setState(shellState());
+  });
+
+  await t.test("a window too small for the panel: equal margins, below the title bar row, the body scrolls", async () => {
+    await p.setViewportSize({ width: 960, height: 600 });
+    await openSettings();
+    const box = await p.evaluate(() => {
+      const r = document.querySelector(".panel").getBoundingClientRect();
+      const body = document.querySelector(".panel-body");
+      return { x: r.x, y: r.y, right: innerWidth - r.right, bottom: innerHeight - r.bottom, scrolls: body.scrollHeight > body.clientHeight };
+    });
+    assert.ok(box.y >= 40, `panel top ${box.y}`);
+    assert.ok(Math.abs(box.y - box.bottom) <= 1, `top ${box.y}, bottom ${box.bottom}`);
+    assert.equal(box.scrolls, true);
+    // the scrim takes the clicks in the title bar row
+    const lastHoles = () => h.messages.filter((m) => m.type === "titlebarHoles").at(-1).rects;
+    await waitFor(() => JSON.stringify(lastHoles()).includes("[0,0,960,600]"), 3000, "the scrim as a title bar hole");
+    await close();
+    await p.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  await t.test("offline and no page errors", () => {
+    assert.deepEqual(h.external, []);
+    assert.deepEqual(h.errors, []);
+  });
 });
