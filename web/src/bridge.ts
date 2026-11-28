@@ -1834,8 +1834,9 @@ function viewCommand(api: Api, p: Params) {
 // ---------------------------------------------------------------------------
 // Appearance: follow the system, or always light / dark (Settings, View menu, Excalidraw's menu)
 
-/** The Mac's look: the shell's word (set_mac_appearance) when it has said, else the media query. Right
-    after a pinned Light / Dark goes back to System the query can still answer with the pinned look. */
+/** The Mac's look: the shell's word (set_mac_appearance) when it has said since the last System, else
+    the media query. Right after a pinned Light / Dark goes back to System the query can still answer
+    with the pinned look. */
 const systemDark = () =>
     themeState.macAppearance
         ? themeState.macAppearance === "dark"
@@ -1849,6 +1850,10 @@ export const themeState = {
 /** `api` is null before Excalidraw is there: the page follows now, the canvas when it is ready. */
 export function setThemePreference(api: Api | null, preference: string) {
     themeState.preference = preference === "light" || preference === "dark" ? preference : "system";
+    if (themeState.preference !== "system") {
+        // The Mac may change while the window is pinned: the shell says again when it un-pins
+        themeState.macAppearance = null;
+    }
     const theme =
         themeState.preference === "system"
             ? systemDark()

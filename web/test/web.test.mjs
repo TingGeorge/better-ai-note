@@ -2253,6 +2253,28 @@ test("dark mode", async (t) => {
         );
     });
 
+    await t.test(
+        "the Mac changed while the theme was Dark: back to System, no stale look",
+        async () => {
+            const h = await startHarness({ session: { theme: "light" } });
+            t.after(() => h.close());
+            const pageTheme = () => h.page.evaluate(() => document.documentElement.dataset.theme);
+            ok(await h.call("set_mac_appearance", { appearance: "light" }));
+            ok(await h.call("set_theme_preference", { preference: "dark" }));
+            // The Mac turns dark (Auto) while the window is pinned to Dark
+            await h.page.emulateMedia({ colorScheme: "dark" });
+            await afterTwoFrames(h.page);
+            await h.page.click(".titlebar-settings");
+            await waitFor(() => h.page.$(".panel"), 3000, "Settings open");
+
+            await h.page.click('.segmented-option:text-is("System")');
+
+            assert.equal(await pageTheme(), "dark", "not the light the shell said before");
+            ok(await h.call("set_mac_appearance", { appearance: "dark" }));
+            assert.equal(await pageTheme(), "dark");
+        },
+    );
+
     await t.test("a theme switch at Home: no card fades from the old theme", async () => {
         const h = await home("light");
         t.after(() => h.close());

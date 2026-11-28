@@ -126,11 +126,11 @@
 //   set_theme_preference  { preference: "system" | "light" | "dark" }
 //     View > Theme. The page does not answer with themePreference; the shell saved it already.
 //   set_mac_appearance  { appearance: "light" | "dark" }
-//     The Mac's own look, sent whenever the window's look changes with the theme preference (View >
-//     Theme, or the page's themePreference), before set_theme_preference. While the window was
-//     pinned to Light / Dark, prefers-color-scheme in the page answers with that look, also for a
-//     moment after it goes back to System: under System the page takes this instead, until the
-//     media query changes again.
+//     The Mac's own look, sent when the window stops being pinned to Light / Dark because the
+//     preference went back to System (View > Theme, before set_theme_preference, or the page's
+//     themePreference). prefers-color-scheme in the page can still answer with the pinned look for
+//     a moment then: under System the page takes this instead, until the media query changes
+//     again. The page forgets it when the preference is Light / Dark again.
 //
 //   stt_test_result  { ok: true } | { ok: false; message: string }
 //     The answer to "testSpeechToText", exactly one for each that was not ignored. message is the
@@ -667,8 +667,11 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
         window.appearance = name.flatMap { NSAppearance(named: $0) }
         repositionTrafficLights()
-        // The app's look is the Mac's whatever the window is pinned to (nothing sets NSApp's)
-        call("set_mac_appearance", ["appearance": .string(pageTheme(of: NSApp.effectiveAppearance))]) { _ in }
+        // Back to System: the page's media query may still have the pinned look. The app's is the
+        // Mac's (nothing sets NSApp's appearance).
+        if name == nil {
+            call("set_mac_appearance", ["appearance": .string(pageTheme(of: NSApp.effectiveAppearance))]) { _ in }
+        }
     }
 
     /// The canvas's colour (the page's "appearance"), behind the window's edges.
