@@ -374,7 +374,7 @@ function judgeRun(facts: RunFacts, requestedModel: Model): AgentResult {
         return { ...counts, outcome: "claude_code_unavailable", message };
     }
 
-    // Like the usage limit, a frame's tag counts when no result came: trying again cannot help
+    // Like the usage limit, a frame's tag counts when no result came: it says why, so not a crash
     if (result === undefined) {
         const message = `The agent ended without a result: ${facts.thrownError ?? "no error was reported"}`;
         const needsCredits = facts.apiError === "long_context_credits_required";
@@ -456,9 +456,10 @@ function errorKind(facts: RunFacts): AgentErrorKind {
 // "overloaded" itself only appears on the api_retry messages, and is taken here too in case a
 // later Claude Code puts it on the assistant message. A 429 ("rate_limit") without Claude Code's
 // usage-limit tag (errorKind) is the API asking to slow down, so it counts as overloaded too.
-// Also a 429, but trying again cannot help: api_error "long_context_credits_required", which
+// Also a 429, but not overloaded: api_error "long_context_credits_required", which
 // Claude Code 2.1.332 sends when a request over the 200K-token context needs usage credits ("Usage
-// credits required for 1M context", read in its binary).
+// credits required for 1M context", read in its binary). The same request would be refused again;
+// a retry can fit only because generate compacts the note's memory after this reason.
 function apiFailureReason(result: SDKResultMessage, facts: RunFacts): FailureReason {
     const status = result.subtype === "success" ? result.api_error_status : undefined;
     const { assistantError } = facts;
