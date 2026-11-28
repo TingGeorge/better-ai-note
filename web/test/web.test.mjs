@@ -843,6 +843,62 @@ test("startup shell and session", async (t) => {
     assert.ok(shellPixel.equals(mountedPixel), "the same colour as the mounted canvas");
   });
 
+  /**
+   * Records every frame from the first paint on: whether the canvas's middle looks dark, whether
+   * Excalidraw's "Loading scene…" shows, and Excalidraw's theme once it is there.
+   */
+  const recordCanvasFrames = () => {
+    window.__canvasFrames = [];
+    const looksDark = () => {
+      const lightness = ([r, g, b]) => (r + g + b) / 3;
+      const canvas = document.querySelector("canvas.excalidraw__canvas.static");
+      const pixel = canvas?.getContext("2d").getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
+      if (pixel && pixel[3] === 255) {
+        // The dark theme inverts the canvas with a CSS filter
+        const inverted = getComputedStyle(canvas).filter !== "none";
+        return inverted ? lightness(pixel) > 127 : lightness(pixel) < 128;
+      }
+
+      // Nothing drawn there yet: the canvas frame's background shows, or the first opaque one
+      // behind it (walked up, not hit-tested: the startup shell is inert)
+      for (let e = document.querySelector(".shell-canvas"); e; e = e.parentElement) {
+        const bg = getComputedStyle(e).backgroundColor.match(/[\d.]+/g).map(Number);
+        if (bg.length === 3 || bg[3] === 1) return lightness(bg) < 128;
+      }
+      return null;
+    };
+    const tick = () => {
+      // Before the stylesheet applies nothing is painted (it blocks rendering)
+      const styled = getComputedStyle(document.querySelector(".shell")).display === "flex";
+      const excalidraw = document.querySelector(".excalidraw");
+      if (styled) {
+        window.__canvasFrames.push({
+          dark: looksDark(),
+          loading: [...document.querySelectorAll(".LoadingMessage")].some((e) => e.getClientRects().length > 0),
+          theme: excalidraw ? (excalidraw.classList.contains("theme--dark") ? "dark" : "light") : null,
+        });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+
+  for (const theme of ["light", "dark"]) {
+    await t.test(`launched into a note, ${theme} theme: the canvas keeps its colour until Excalidraw is ready`, async () => {
+      const h = await startHarness({ session: { shellState: launching, theme }, inject: true, init: recordCanvasFrames });
+      t.after(() => h.close());
+
+      // A little past "ready", for what changes then
+      await new Promise((r) => setTimeout(r, 300));
+      const frames = await h.page.evaluate(() => window.__canvasFrames);
+
+      assert.ok(frames.length > 5, `frames recorded: ${frames.length}`);
+      assert.deepEqual(frames.filter((f) => f.dark !== (theme === "dark")), [], "the canvas never changes colour");
+      assert.deepEqual(frames.filter((f) => f.loading), [], "no loading message");
+      assert.deepEqual(frames.filter((f) => f.theme !== null && f.theme !== theme), [], "Excalidraw in its theme from the start");
+    });
+  }
+
   await t.test("the app's injected session is used as is: no fetch", async () => {
     const h = await startHarness({ session: { shellState: home }, inject: true });
     t.after(() => h.close());

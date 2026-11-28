@@ -77,9 +77,10 @@
           }
           var theme = (window.__invicSession || {}).theme;
           var systemDark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
-          // Excalidraw's dark canvas (displayedBackground in bridge.ts of its default white)
+          // Excalidraw's dark canvas (shell.css), on <html>: it stays when React replaces the
+          // shell, until Excalidraw is ready (App.tsx)
           if (theme === "dark" || (theme !== "light" && systemDark)) {
-            document.getElementById("startup-canvas").style.background = "#121212";
+            document.documentElement.dataset.startupCanvas = "dark";
           }
         }
         if (!note || !sidebarOpen) {

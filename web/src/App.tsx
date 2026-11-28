@@ -190,6 +190,8 @@ export function App({ session }: { session: Session }) {
       // in it before that. Excalidraw's welcome screen (replaced by Home) used to load the
       // hand-drawn font this early; without it, the AI's first text is measured too narrow.
       document.fonts.load("20px Excalifont").catch((e) => console.error("Excalifont did not load", e));
+      // Excalidraw draws its own canvas now (shell.css)
+      document.documentElement.removeAttribute("data-startup-canvas");
       postNative({ type: "ready" });
     };
     waitForLoad();
@@ -222,9 +224,13 @@ export function App({ session }: { session: Session }) {
             <Excalidraw
               excalidrawAPI={setApi}
               initialData={initialData as any}
+              // Its first frame in the theme (initialData applies only after it has started).
+              // Excalidraw reads this again only when it changes, so it never undoes a later
+              // switch; given it, Excalidraw hides its theme toggle unless toggleTheme says so.
+              theme={initialData.appState.theme}
               langCode="en"
               aiEnabled={false}
-              UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false } }}
+              UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, toggleTheme: true } }}
               renderTopRightUI={() => (
                 <div className="mac-top-actions">
                   <button
