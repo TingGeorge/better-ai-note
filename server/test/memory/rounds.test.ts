@@ -150,6 +150,14 @@ test("after_a_credits_refusal_never_keeps_every_round_though_the_last_call_was_u
     expect(roundsToKeepUnderCreditsLimit(fresh(growingRounds(4, 38_000)))).toBe(3);
 });
 
+test("after_a_credits_refusal_dropping_only_rounds_without_a_model_call_does_not_fit", () => {
+    // Keeping five drops only the cancelled round, which adds nothing measured: keep four
+    const cancelled = [user("p0", "u0", "[Request interrupted by user]")];
+    const answered = roundsOfSizes([146_000, 13_000, 13_000, 13_000, 13_000]);
+
+    expect(roundsToKeepUnderCreditsLimit(fresh([cancelled, ...answered]))).toBe(4);
+});
+
 test("leaves_out_every_credits_refusal_at_the_end_and_none_before_an_answered_round", () => {
     const answered = growingRounds(2, 1_000);
     const later = [user("p7", "u7"), assistant("a7", "m7", 3_000)];

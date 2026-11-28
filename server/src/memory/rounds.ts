@@ -107,7 +107,7 @@ export function roundsToKeep(memory: SplitMemory): number {
         return roundCount >= MAX_ROUNDS ? KEPT_ROUNDS : roundCount;
     }
 
-    return keepUnder(perRound, context, CONTEXT_LIMIT);
+    return keepUnder(perRound, CONTEXT_LIMIT);
 }
 
 /**
@@ -145,16 +145,16 @@ function isCreditsRefusal(round: Round): boolean {
  * Upgrade path: aim a margin under 200K.
  */
 export function roundsToKeepUnderCreditsLimit(memory: SplitMemory): number {
-    const perRound = callsPerRound(memory);
-    return keepUnder(perRound, freshContext(perRound.flat()), CREDITS_LIMIT);
+    return keepUnder(callsPerRound(memory), CREDITS_LIMIT);
 }
 
 // The most of the newest rounds, 5 down to 3, that fit under `limit`; 3 when none do. Keeping every
-// round never fits: they are what is too big.
-function keepUnder(perRound: Call[][], context: number, limit: number): number {
+// round never fits: they are what is too big. Nor does dropping only rounds without a model call
+// (e.g. cancelled before the model answered): that drops nothing measured.
+function keepUnder(perRound: Call[][], limit: number): number {
     for (let keep = KEPT_ROUNDS; keep > MIN_KEPT_ROUNDS; keep -= 1) {
-        const keepsEveryRound = keep >= perRound.length;
-        if (!keepsEveryRound && keptTokens(perRound, keep, context) <= limit) {
+        const dropsSomeCall = perRound.slice(0, -keep).flat().length > 0;
+        if (dropsSomeCall && keptTokens(perRound, keep) <= limit) {
             return keep;
         }
     }
@@ -200,17 +200,13 @@ function callsPerRound(memory: SplitMemory): Call[][] {
 }
 
 // What the newest `keep` rounds add to the context: every growth of the context from the last call
-// before them to the last call. Growth is only counted between two calls measured the same way:
-// not across the last rewrite, and not where the context shrank (an older rewrite, whose kept
-// rounds are among the stale calls too).
+// before them (keepUnder makes sure there is one) to the last call. Growth is only counted between
+// two calls measured the same way: not across the last rewrite, and not where the context shrank
+// (an older rewrite, whose kept rounds are among the stale calls too).
 // ponytail: misses the prompt of the first round after a rewrite (up to a screenshot, ~1.5K) and
 // leaves out the system prompt, the tools and the new summary (about 5K)
-function keptTokens(perRound: Call[][], keep: number, context: number): number {
+function keptTokens(perRound: Call[][], keep: number): number {
     const callsBefore = perRound.slice(0, -keep).flat().length;
-    if (callsBefore === 0) {
-        return context;
-    }
-
     const calls = perRound.flat().slice(callsBefore - 1);
     let total = 0;
     for (let index = 1; index < calls.length; index += 1) {
