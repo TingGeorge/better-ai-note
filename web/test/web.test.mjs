@@ -7565,27 +7565,32 @@ test("⌘W and File > Close with a panel up close the panel, not the note", asyn
     t.after(() => h.close());
     const { p, panel, openSettings, openSetup } = panelHelpers(h);
     /** ⌘W on what has the keyboard; true when the page kept it from the shell's menu. */
-    const commandW = () =>
+    const commandW = (repeat = false) =>
         p.evaluate(
-            () =>
+            (repeat) =>
                 !(document.activeElement ?? document.body).dispatchEvent(
                     new KeyboardEvent("keydown", {
                         key: "w",
                         code: "KeyW",
                         metaKey: true,
+                        repeat,
                         bubbles: true,
                         cancelable: true,
                     }),
                 ),
+            repeat,
         );
 
     await openSettings();
     assert.equal(await commandW(), true, "kept from the menu");
     await waitFor(async () => (await panel()) === null, 3000, "Settings closed");
+    assert.equal(await commandW(true), true, "⌘W held: its repeats don't close the note");
+    assert.equal(await commandW(true), true);
     await openSetup();
     assert.equal(await commandW(), true);
     await waitFor(async () => (await panel()) === null, 3000, "the Setup check closed");
     assert.equal(await commandW(), false, "no panel: ⌘W goes on to the menu");
+    assert.equal(await commandW(true), false, "held with no panel closed by it: the menu's too");
 
     await openSettings();
     assert.deepEqual(ok(await h.call("close_panel")), { closed: true });

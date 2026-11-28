@@ -70,12 +70,25 @@ type PanelEnter = "open" | "swap";
 /** Escape for the panel that is up (set by Dialog). Returns false when it may not be closed. */
 let cancelOpenPanel: (() => boolean) | null = null;
 
+/** ⌘W just closed a panel: while it is held, its repeats must not go on to close the note. */
+let panelClosedByCommandW = false;
+
 // Registered when this module loads, so ahead of Excalidraw's own listeners on window (added when
 // it mounts): its command palette (⌘/, ⌘⇧P) would open behind a panel and run commands on the
 // canvas, and its sidebars would take the first Escape.
 window.addEventListener(
     "keydown",
     (e) => {
+        const isCloseShortcut =
+            e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "w";
+        // Cleared by the next key pressed anew, not by keyup: macOS sends none for keys held with ⌘.
+        if (isCloseShortcut && e.repeat && panelClosedByCommandW) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
+        panelClosedByCommandW = false;
+
         if (!isPanelOpen()) {
             return;
         }
@@ -98,9 +111,8 @@ window.addEventListener(
 
         // ⌘W closes the panel, not the note: the page sees the key before the shell's menu, which
         // a prevented key never reaches. A panel that may not close leaves ⌘W to the menu.
-        const isCloseShortcut =
-            e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "w";
         if (isCloseShortcut && cancelOpenPanel?.()) {
+            panelClosedByCommandW = true;
             e.preventDefault();
             e.stopImmediatePropagation();
         }
