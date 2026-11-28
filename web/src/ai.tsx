@@ -74,9 +74,8 @@ type Toast = {
     isStatus?: boolean;
 };
 
-/** One known cause of agent_failed (AGENT_FAILED_REASONS). */
+/** The page's text for one reason of agent_failed (AGENT_FAILED_REASONS). */
 type FailureReason = {
-    messageStart: string;
     message: string;
     noTryAgain?: boolean;
 };
@@ -230,40 +229,22 @@ const FAILURES: Record<AiErrorKind, Toast> = {
 };
 
 /**
- * agent_failed's known causes, by how the shell's or the server's message starts (AIRequest.swift,
- * server/src/generate): a short reason in plain words. The message itself, which can hold raw
- * error text, is never shown; anything else keeps FAILURES.agent_failed's text.
- * The first match wins. server/test/generate checks the server's starts.
- * ponytail: matched on our own English messages; a reworded one falls back to the generic text.
- * The timeout is Foundation's localizedDescription after AIRequest.swift's text, English only.
- * Upgrade: a reason code next to the message in the answer.
+ * agent_failed's text by the answer's `reason` (server/src/generate/types.ts FailureReason, and the
+ * shell's own in AIRequest.swift). The answer's message, which can hold raw error text, only goes
+ * to the log and is never shown; "unknown", another reason or none keeps FAILURES.agent_failed's.
  */
-const AGENT_FAILED_REASONS: FailureReason[] = [
-    { messageStart: "The AI server is not running", message: "Couldn’t reach the AI." },
-    {
-        messageStart: "The request to the AI server failed: The request timed out",
-        message: "The AI took too long.",
-    },
-    { messageStart: "The request to the AI server failed", message: "Couldn’t reach the AI." },
-    // The server was reached; it answered with something the shell doesn't take.
-    { messageStart: "The AI server answered HTTP", message: "The AI server had a problem." },
-    { messageStart: "The agent crashed", message: "The AI stopped unexpectedly." },
-    { messageStart: "The agent ended without a result", message: "The AI stopped unexpectedly." },
+const AGENT_FAILED_REASONS: Record<string, FailureReason> = {
+    unreachable: { message: "Couldn’t reach the AI." },
+    // Our server answered with something the shell doesn't take, or the API answered a 5xx.
+    server_error: { message: "The AI server had a problem." },
+    timeout: { message: "The AI took too long." },
+    overloaded: { message: "The AI is busy right now. Try again in a moment." },
+    crashed: { message: "The AI stopped unexpectedly." },
     // Try Again would stop at the same step cap.
-    {
-        messageStart: "The agent stopped after",
-        message: "The AI stopped after too many steps.",
-        noTryAgain: true,
-    },
-    {
-        messageStart: "The memory of this note could not be opened",
-        message: "Couldn’t open this note’s memory.",
-    },
-    {
-        messageStart: "Part of this request could not be saved to the note's memory",
-        message: "Couldn’t save this request to the note’s memory.",
-    },
-];
+    max_turns: { message: "The AI stopped after too many steps.", noTryAgain: true },
+    memory_open: { message: "Couldn’t open this note’s memory." },
+    memory_save: { message: "Couldn’t save this request to the note’s memory." },
+};
 
 /** The page's own failure: the picture of the canvas sent with the request. */
 const SCREENSHOT_FAILED: Toast = {
@@ -1469,8 +1450,10 @@ function toastFor(result: unknown): Toast {
     }
     const kind = typeof fields.error === "string" ? fields.error : "";
     const toast = kind in FAILURES ? FAILURES[kind as AiErrorKind] : FAILURES.agent_failed;
-    const message = typeof fields.message === "string" ? fields.message : "";
-    const known = AGENT_FAILED_REASONS.find((reason) => message.startsWith(reason.messageStart));
+    const reason = typeof fields.reason === "string" ? fields.reason : "";
+    const known = Object.hasOwn(AGENT_FAILED_REASONS, reason)
+        ? AGENT_FAILED_REASONS[reason]
+        : undefined;
     if (kind === "agent_failed" && known?.noTryAgain) {
         return { icon: "error", message: known.message };
     }

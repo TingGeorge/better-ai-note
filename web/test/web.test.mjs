@@ -3481,6 +3481,7 @@ test("AI requests", async (t) => {
             const sentBefore = sends().length;
             const failed = await answer({
                 error: "agent_failed",
+                reason: "crashed",
                 message: "The agent crashed: boom",
             });
             assert.deepEqual(failed, {
@@ -7700,7 +7701,7 @@ test("the toolbar's More tools button has a name for VoiceOver", async (t) => {
     assert.deepEqual(unnamed, [], "no button with a tooltip and no name");
 });
 
-test("agent_failed shows a short reason per known cause, never the raw message", async (t) => {
+test("agent_failed shows the text for its reason, never the message", async (t) => {
     const h = await startHarness();
     t.after(() => h.close());
     const p = h.page;
@@ -7715,59 +7716,34 @@ test("agent_failed shows a short reason per known cause, never the raw message",
                   ]
                 : null;
         });
+    // [reason, text, button]: every reason the server or the shell sends, then the fallbacks
     const cases = [
-        ["The AI server is not running", "Couldn’t reach the AI.", "Try Again"],
-        [
-            "The request to the AI server failed: Could not connect to the server.",
-            "Couldn’t reach the AI.",
-            "Try Again",
-        ],
-        // What URLSession gives for URLError.timedOut (measured, English)
-        [
-            "The request to the AI server failed: The request timed out.",
-            "The AI took too long.",
-            "Try Again",
-        ],
-        [
-            "The AI server answered HTTP 401: unauthorized",
-            "The AI server had a problem.",
-            "Try Again",
-        ],
-        [
-            "The agent crashed: TypeError: x is undefined",
-            "The AI stopped unexpectedly.",
-            "Try Again",
-        ],
-        [
-            "The agent ended without a result: exit code 1",
-            "The AI stopped unexpectedly.",
-            "Try Again",
-        ],
+        ["unreachable", "Couldn’t reach the AI.", "Try Again"],
+        ["server_error", "The AI server had a problem.", "Try Again"],
+        ["timeout", "The AI took too long.", "Try Again"],
+        ["overloaded", "The AI is busy right now. Try again in a moment.", "Try Again"],
+        ["crashed", "The AI stopped unexpectedly.", "Try Again"],
         // It would stop at the same step cap again
-        ["The agent stopped after 40 steps.", "The AI stopped after too many steps.", null],
-        [
-            "The memory of this note could not be opened: EACCES",
-            "Couldn’t open this note’s memory.",
-            "Try Again",
-        ],
-        [
-            "Part of this request could not be saved to the note's memory: ENOSPC",
-            "Couldn’t save this request to the note’s memory.",
-            "Try Again",
-        ],
-        ['API Error: 500 {"type":"error"}', "The AI request failed.", "Try Again"],
+        ["max_turns", "The AI stopped after too many steps.", null],
+        ["memory_open", "Couldn’t open this note’s memory.", "Try Again"],
+        ["memory_save", "Couldn’t save this request to the note’s memory.", "Try Again"],
+        ["unknown", "The AI request failed.", "Try Again"],
+        ["toString", "The AI request failed.", "Try Again"],
+        [undefined, "The AI request failed.", "Try Again"],
     ];
 
-    for (const [message, reason, action] of cases) {
+    for (const [reason, text, action] of cases) {
         await p.click(".ai-button");
         await p.keyboard.press("ControlOrMeta+a");
         await p.keyboard.type("Draw a cat");
         const before = sends();
         await p.keyboard.press("Enter");
         await waitFor(() => sends() === before + 1, 5000, "aiSend");
-        ok(await h.call("ai_result", { error: "agent_failed", message }));
+        // The message is for the log only: a start the old page matched on changes nothing
+        const message = "The agent stopped after 12 steps.";
+        ok(await h.call("ai_result", { error: "agent_failed", reason, message }));
         await waitFor(async () => (await shown()) !== null, 3000, "toast");
-        assert.deepEqual(await shown(), [reason, action], message);
+        assert.deepEqual(await shown(), [text, action], String(reason));
         await p.keyboard.press("Escape");
     }
 });

@@ -85,13 +85,17 @@ export type SettingsMessage = {
 //   - failed: { "error": kind, "message": "…" }     (the server's error body as is)
 //     kind: "bad_request" | "busy" | "claude_code_unavailable" | "unexpected_tools" | "usage_limit"
 //           | "agent_failed" | "cancelled"
+//     agent_failed also has "reason": "unreachable" | "server_error" | "timeout" | "overloaded"
+//           | "crashed" | "max_turns" | "memory_open" | "memory_save" | "unknown"
 //   After aiCancel the aborted request has no response body: Swift answers { "error": "cancelled" }
-//   itself. Any other failure Swift sees on its own (server not running, 401, a body it can't read)
-//   is { "error": "agent_failed", "message": what went wrong }.
+//   itself. Any other failure Swift sees on its own is agent_failed with its own reason:
+//   "unreachable" (server not running or not reachable), "timeout" or "server_error" (401, a body
+//   it can't read).
 //   While the request only waits for the note's memory to be organized, the server's
 //   memory_status { organizing } switches the working pill's label (CanvasController.swift).
-//   The page shows its own text for each kind; `message` is only shown for "done". Anything else
-//   (not an object, an unknown kind) is shown as agent_failed. "done" with an empty or missing
+//   The page shows its own text for each kind (for agent_failed, for each reason); `message` is only
+//   shown for "done", otherwise it is for the log. Anything else (not an object, an unknown kind)
+//   is shown as agent_failed. "done" with an empty or missing
 //   message is still done (the model can end without a final text); the page shows "Done.".
 export type AiSend = { type: "aiSend"; request: string; selectedIds: string[]; screenshot: string };
 
@@ -106,7 +110,7 @@ export type AiErrorKind =
 
 export type AiResult =
     | { status: "done"; message: string }
-    | { error: AiErrorKind; message?: string };
+    | { error: AiErrorKind; reason?: string; message?: string };
 
 export type Session = {
     /** Parsed .excalidraw JSON of the last autosave, or null. */
