@@ -409,11 +409,14 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             }
         }
         let spacing = trafficLightSpacing ?? 20
+        // A button's frame is wider than the circle it draws (14 pt around a 12 pt circle on
+        // the macOS it was measured on), so line up the circles, not the frames, with the design.
+        let circleInset = max(0, (buttons[0].frame.width - Self.circleDiameter) / 2)
         for (index, button) in buttons.enumerated() {
             guard let parent = button.superview else { continue }
             let size = button.frame.size
             let target = NSRect(
-                x: Self.edgeInset + CGFloat(index) * spacing,
+                x: Self.edgeInset - circleInset + CGFloat(index) * spacing,
                 y: (window.frame.height - Self.titlebarHeight / 2 - size.height / 2).rounded(),
                 width: size.width, height: size.height)
             let origin = parent.convert(target, from: nil).origin
@@ -422,7 +425,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 trafficLightMoves += 1
             }
         }
-        let end = buttons[2].convert(buttons[2].bounds, to: nil).maxX
+        let end = buttons[2].convert(buttons[2].bounds, to: nil).maxX - circleInset
         if end != trafficLightsEnd {
             trafficLightsEnd = end
             sendDocumentInfo()
@@ -469,9 +472,11 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
     }
 
-    /// Distance of the traffic lights from the window's left edge, in points (the design's
-    /// title bar: 14).
+    /// Distance of the traffic lights' circles from the window's left edge, in points (the
+    /// design's title bar: 14).
     static let edgeInset: CGFloat = 14
+    /// The design's traffic-light circles: 12 pt.
+    static let circleDiameter: CGFloat = 12
     /// Where the traffic lights end; the page lays out its menu button from here.
     private(set) var trafficLightsEnd: CGFloat = 70
 
