@@ -62,7 +62,9 @@ private func saveSTTAPIKey(_ key: String?) -> BridgeError? {
     guard let key else {
         let status = SecItemDelete(sttKeyItem as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            return BridgeError("Could not delete the speech-to-text key from the Keychain (OSStatus \(status))")
+            return BridgeError(
+                "The Keychain would not delete the old key (error \(status)), so it stays, and so does the old "
+                    + "base URL.")
         }
         return nil
     }
@@ -74,7 +76,7 @@ private func saveSTTAPIKey(_ key: String?) -> BridgeError? {
     }
 
     guard updated == errSecItemNotFound else {
-        return BridgeError("Could not save the speech-to-text key in the Keychain (OSStatus \(updated))")
+        return keyNotSaved(updated)
     }
 
     var newItem = sttKeyItem
@@ -83,8 +85,14 @@ private func saveSTTAPIKey(_ key: String?) -> BridgeError? {
     newItem[kSecAttrLabel as String] = "Invic speech-to-text API key"
     let added = SecItemAdd(newItem as CFDictionary, nil)
     guard added == errSecSuccess else {
-        return BridgeError("Could not save the speech-to-text key in the Keychain (OSStatus \(added))")
+        return keyNotSaved(added)
     }
     return nil
+}
+
+private func keyNotSaved(_ status: OSStatus) -> BridgeError {
+    BridgeError(
+        "The Keychain would not save the new key (error \(status)); the saved one stays as it was. Type the key "
+            + "again to try once more.")
 }
 #endif

@@ -43,7 +43,7 @@ extension CanvasController {
         let applying = server.applySettings(message)
         Task {
             if let problem = await applying.value {
-                showError(problem)
+                showError("The speech-to-text key could not be changed", problem.description)
             }
             pushShellState()
         }

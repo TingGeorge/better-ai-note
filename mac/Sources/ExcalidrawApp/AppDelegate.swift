@@ -144,9 +144,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             let names = isFolder.boolValue ? (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) : nil
             let isNote = names.map { noteCanvas(in: folder, fileNames: $0) != .notANote } ?? false
             guard isNote else {
-                let kind = isFolder.boolValue ? "A folder that is not a note" : "A file"
+                let kind = isFolder.boolValue ? "folder" : "file"
                 return showError(
-                    BridgeError("\(kind) named “\(folder.lastPathComponent)” is already there. Choose another name."))
+                    "A \(kind) named “\(folder.lastPathComponent)” is already there",
+                    "It is not a note, so Invic leaves it as it is. Choose New Note again and give the note another "
+                        + "name.")
             }
 
             return openNoteFolder(folder)
@@ -155,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         } catch {
-            return showError(BridgeError("Could not create the folder \(folder.path): \(error.localizedDescription)"))
+            return showError("The note “\(folder.lastPathComponent)” could not be created", error.localizedDescription)
         }
 
         // Opening saves the open note only now; if that fails and the user cancels, the new
@@ -189,8 +191,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         guard FileManager.default.fileExists(atPath: url.path) else {
             store.removeRecent(url)
             canvas?.pushShellState()
+            // Where it was is what helps find it again
             let place = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
-            return showError(BridgeError("“\(url.lastPathComponent)” is no longer in \(place)."))
+            return showError(
+                "“\(url.lastPathComponent)” can’t be found",
+                "It is no longer in \(place); it may have been renamed, moved or deleted. Open it from its new place "
+                    + "with File > Open….")
         }
 
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
@@ -199,8 +205,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
 
         guard url.pathExtension.lowercased() == "excalidraw" else {
-            let problem = "Invic opens note folders and .excalidraw drawings, not “\(url.lastPathComponent)”."
-            return showError(BridgeError(problem))
+            return showError(
+                "“\(url.lastPathComponent)” can’t be opened", "Invic opens note folders and .excalidraw drawings.")
         }
 
         let parent = url.deletingLastPathComponent()
@@ -208,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         do {
             siblings = try FileManager.default.contentsOfDirectory(atPath: parent.path)
         } catch {
-            return showError(BridgeError("Could not read the folder \(parent.path): \(error.localizedDescription)"))
+            return showError("“\(url.lastPathComponent)” can’t be opened", error.localizedDescription)
         }
 
         switch noteFor(drawing: url, siblingNames: siblings) {
@@ -216,15 +222,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             openNoteFolder(folder)
         case .otherDrawing(let name):
             showError(
-                BridgeError(
-                    "“\(url.lastPathComponent)” is not a note of its own: “\(parent.lastPathComponent)” is a note "
-                        + "and its drawing is “\(name)”. Open the folder to open that note."))
+                "“\(url.lastPathComponent)” is not a note of its own",
+                "It is in the note “\(parent.lastPathComponent)”, whose drawing is “\(name)”. To open that note, "
+                    + "open the folder “\(parent.lastPathComponent)”.")
         case .unclearNote:
             showError(
-                BridgeError(
-                    "“\(parent.lastPathComponent)” holds the AI’s memory of a note but several drawings, none named "
-                        + "“\(parent.lastPathComponent).excalidraw”. "
-                        + "Rename the note’s drawing to that, then open the folder."))
+                "“\(parent.lastPathComponent)” can’t be opened as a note",
+                "It holds the AI’s memory of a note but several drawings, none named "
+                    + "“\(parent.lastPathComponent).excalidraw”. Rename the note’s drawing to that, then open the "
+                    + "folder.")
         case .loose:
             offerNoteFolder(for: url)
         }
@@ -235,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         } catch {
-            return showError(BridgeError("Could not read the folder \(folder.path): \(error.localizedDescription)"))
+            return showError("“\(folder.lastPathComponent)” can’t be opened", error.localizedDescription)
         }
 
         let name = folder.lastPathComponent
@@ -247,20 +253,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             openCanvas(blank, writingFirst: CanvasController.emptyScene)
         case .notDownloaded(let drawing):
             showError(
-                BridgeError(
-                    "“\(drawing)” is in iCloud and not downloaded to this Mac yet. Download it in Finder, then open "
-                        + "the note again."))
+                "“\(name)” is not downloaded yet",
+                "Its drawing “\(drawing)” is in iCloud and not on this Mac yet. Download it in Finder, then open the "
+                    + "note again.")
         case .notANote:
             showError(
-                BridgeError(
-                    "“\(name)” is not a note folder. A note folder holds one drawing, “\(name).excalidraw”, and the "
-                        + "AI’s memory of it; this one holds other files. For a new note, choose an empty folder."))
+                "“\(name)” is not a note folder",
+                "A note folder holds one drawing, “\(name).excalidraw”, and the AI’s memory of it; this one holds "
+                    + "other files. For a new note, choose an empty folder.")
         }
     }
 
     private func openCanvas(_ file: URL, writingFirst blankScene: String?) {
+        let name = file.deletingLastPathComponent().lastPathComponent
         canvas?.open(file, writingFirst: blankScene) { error in
-            if let error { self.showError(error) }
+            if let error { self.showError("“\(name)” can’t be opened", error.description) }
         }
     }
 
@@ -288,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 try FileManager.default.moveItem(at: file, to: moved)
             } catch {
                 return self.showError(
-                    BridgeError("Could not move \(file.path) into \(folder.path): \(error.localizedDescription)"))
+                    "“\(file.lastPathComponent)” could not be moved into a new folder", error.localizedDescription)
             }
 
             self.store.recoveryMoved(from: file, to: moved)
@@ -296,8 +303,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    private func showError(_ error: BridgeError) {
-        canvas?.showError(error)
+    private func showError(_ title: String, _ detail: String) {
+        canvas?.showError(title, detail)
     }
 
     /// File > Open Recent: the same notes as Home's list, but kept in opened order (the macOS

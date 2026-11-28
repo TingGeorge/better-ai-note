@@ -1008,7 +1008,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 do {
                     try Data(blankScene.utf8).write(to: url, options: .withoutOverwriting)
                 } catch {
-                    return finish(BridgeError("Could not create \(url.path): \(error.localizedDescription)"))
+                    return finish(BridgeError("Invic could not write its new drawing. \(error.localizedDescription)"))
                 }
             }
 
@@ -1038,7 +1038,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             case .success(let scene):
                 text = scene
             case .failure(let error):
-                return completion(BridgeError("Could not read \(url.path): \(error.localizedDescription)"))
+                // Names the drawing and why ("… couldn’t be opened because you don’t have permission …")
+                return completion(BridgeError(error.localizedDescription))
             }
 
             // The note shown could be edited during the read: those edits are saved first
@@ -1052,7 +1053,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     /// Puts the drawing in the page; `restored`: it is the recovery copy, with changes its file
     /// does not have.
-    private func loadNote(_ url: URL, scene text: String, restored: Bool, completion: @escaping (BridgeError?) -> Void) {
+    private func loadNote(
+        _ url: URL, scene text: String, restored: Bool, completion: @escaping (BridgeError?) -> Void
+    ) {
         // Its canvas tools must not act on the next note
         // ponytail: cancelling does not wait for tool calls the server already started; one of
         // them could still land on the new note
@@ -1091,7 +1094,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             case .failure(let error):
                 completion(
                     BridgeError(
-                        "\(url.lastPathComponent) is not an Excalidraw drawing (\(error))"))
+                        "Its drawing “\(url.lastPathComponent)” is damaged or not an Excalidraw drawing; the note "
+                            + "shown stays open. (\(error))"))
             }
         }
     }
@@ -1229,7 +1233,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             alert.addButton(withTitle: "Make Folder and Save")
         case .noDrawing(let error), .error(let error):
             guard offeringDontSave else {
-                showError(error)
+                showError("“\(displayName)” could not be saved", error.description)
                 return completion(false)
             }
 
@@ -1259,7 +1263,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 } catch {
                     self.showError(
-                        BridgeError("Could not make the folder \(folder.path): \(error.localizedDescription)"))
+                        "The folder “\(folder.lastPathComponent)” could not be made", error.localizedDescription)
                     return completion(false)
                 }
 
@@ -1287,7 +1291,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             waiting.forEach { $0(failure) }
         }
         let timeout = Self.pageAnswerTimeout
-        let hung = BridgeError("The page gave no drawing within \(Int(timeout)) s; \(url.path) was not changed.")
+        let hung = BridgeError(
+            "The canvas gave no drawing within \(Int(timeout)) seconds, so its file was not changed. Try again in "
+                + "a moment.")
         // A reply after the timeout (also one queued until the page is ready) writes nothing
         answerWithin(timeout, else: .failure(hung), { self.call("get_scene_json", completion: $0) }) { result in
             let reply: JSON
@@ -1300,12 +1306,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
             // The page reloaded meanwhile (its process ended): what it gave is not this note
             guard self.file == url else {
-                return finish(.noDrawing(BridgeError("The drawing was reloaded; \(url.path) was not changed.")))
+                return finish(.noDrawing(BridgeError("The canvas was reloaded, so its file was not changed.")))
             }
 
             // Never an empty file in place of the drawing
             guard let json = reply["json"]?.string, !json.isEmpty else {
-                return finish(.noDrawing(BridgeError("The page gave no drawing to save; \(url.path) was not changed.")))
+                return finish(.noDrawing(BridgeError("The canvas gave no drawing to save, so its file was not changed.")))
             }
 
             let folder = url.deletingLastPathComponent()
@@ -1322,7 +1328,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 try Data(json.utf8).write(to: url, options: .atomic)
             } catch {
                 self.store.saveAutosave(scene: json, for: url)
-                return finish(.error(BridgeError("Could not save \(url.path): \(error.localizedDescription)")))
+                return finish(.error(BridgeError(error.localizedDescription)))
             }
 
             self.saveFailureShown = false
@@ -1467,11 +1473,13 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         answerWithin(3, else: (), { done in self.writeDrawing { _ in done(()) } }, then: finish)
     }
 
-    func showError(_ error: BridgeError) {
+    /// `title`: what failed, naming the note or file ("“Trip” can’t be opened"); `detail`: why,
+    /// and what the user can do about it.
+    func showError(_ title: String, _ detail: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Something went wrong"
-        alert.informativeText = error.description
+        alert.messageText = title
+        alert.informativeText = detail
         if window.isVisible {
             alert.beginSheetModal(for: window)
         } else {
@@ -1586,8 +1594,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         guard !isSwitching else { return }
 
         // No note is shown (the process ended with it), so nothing is saved first
+        let name = note.deletingLastPathComponent().lastPathComponent
         open(note) { error in
-            if let error { self.showError(error) }
+            if let error { self.showError("“\(name)” could not be opened again", error.description) }
         }
     }
 
