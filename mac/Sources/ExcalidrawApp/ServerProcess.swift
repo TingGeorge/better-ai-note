@@ -8,6 +8,10 @@ import Foundation
 /// meanwhile (several fields one after another) make one restart.
 let serverRestartDelay: Duration = .seconds(3)
 
+/// Invic becoming active again re-checks Claude Code at most this often: a look may ask the login
+/// shell (`zsh -i -l`, which runs the user's profile), and switching apps can come every second.
+let quietRecheckInterval: TimeInterval = 30
+
 /// The bundled Bun server (`Contents/MacOS/invic-server`), running while the app runs, started
 /// with the user's settings in its environment.
 /// The server ends itself when its stdin closes. Only this app holds the write end of that pipe,
@@ -197,11 +201,19 @@ final class ServerProcess {
     func recheckClaudeQuietly() {
         guard let claudeCheck, claudeCheck.state != .found, !isLookingForClaude else { return }
 
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = lastQuietRecheck, now - last < quietRecheckInterval {
+            return
+        }
+
+        lastQuietRecheck = now
         findAndCheckClaude()
     }
 
     /// A look started by lookForClaude or recheckClaudeQuietly has not ended yet.
     private var isLookingForClaude = false
+    /// When the last quiet re-check started (ProcessInfo.systemUptime); nil before the first.
+    private var lastQuietRecheck: TimeInterval?
 
     private func findAndCheckClaude() {
         isLookingForClaude = true

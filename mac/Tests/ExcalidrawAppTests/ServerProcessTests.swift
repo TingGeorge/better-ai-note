@@ -178,6 +178,35 @@ extension StoreTests {
         #expect(server.claudeCheck == ClaudeCodeCheck(state: .found, version: "2.1.500", signedIn: true))
     }
 
+    @Test func returningToInvicChecksAgainAtMostEvery30Seconds() async throws {
+        final class Looks: @unchecked Sendable {
+            private let lock = NSLock()
+            private var looks = 0
+            var count: Int { lock.withLock { looks } }
+            func add() { lock.withLock { looks += 1 } }
+        }
+        let looks = Looks()
+        let server = ServerProcess(
+            store: Store(), keyStore: FakeKeyStore(key: nil).store, serverExecutable: nil,
+            findClaude: {
+                looks.add()
+                return nil
+            })
+        var stateChanges = 0
+        server.onStateChange = { stateChanges += 1 }
+        server.lookForClaude()
+        // "checking", then not found
+        #expect(await eventually { stateChanges == 2 })
+
+        server.recheckClaudeQuietly()
+        #expect(await eventually { stateChanges == 3 })
+        server.recheckClaudeQuietly()
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(looks.count == 2)
+        #expect(stateChanges == 3)
+    }
+
     @Test func aQuietRecheckKeepsTheProblemShownUntilTheNewResult() async throws {
         let signedOut = try fakeClaude(version: "2.1.500 (Claude Code)", authStatus: #"{"loggedIn":false}"#)
         let signedIn = try fakeClaude(
