@@ -4,7 +4,16 @@
 // a draft (draft.ts) and the elements handed to it are locked (lock.ts).
 // Voice input is dictation: the shell records, the text lands in the input, the user sends it.
 // Design: Figma Canvas 1–10, and the agent-drawn A1–A6 and V1–V4 (docs/figma/README.md).
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   CaptureUpdateAction,
@@ -61,6 +70,19 @@ type AiRequest = {
   ids: string[];
 };
 
+/** The result toast as it was on screen, for its leaving copy. */
+type ToastSnapshot = {
+  toast: Toast;
+  className: string;
+  style: CSSProperties | undefined;
+};
+
+/** The handed-over elements' box as it was on screen, and the view it was measured in. */
+type BoxSnapshot = {
+  box: Box;
+  view: string;
+};
+
 /** The current recording, as the AI input shows it. "starting": voiceStart sent, no voice_started yet. */
 type Voice =
   | { name: "off" }
@@ -92,6 +114,9 @@ const INPUT_HEIGHT = 44;
 const FLOATING_BUTTON_SIZE = 28;
 /** Figma Canvas 7: the loading placeholder starts 33 px under the handed-over elements. */
 const PLACEHOLDER_GAP = 33;
+/** ai.css: the toast's exit (--dur-fast); the placeholder's and the veil's dissolve (--dur-base). */
+const TOAST_EXIT_MS = 120;
+const DISSOLVE_MS = 180;
 /** Keeps the input inside the canvas when the selection is near an edge. */
 const WINDOW_MARGIN = 16;
 /** Figma Canvas 4: the centred input sits 12 px above the status bar (ai.css). */
@@ -187,11 +212,11 @@ export function AiPanel({ api }: { api: Api }) {
 
   // The toast's real height: a long message wraps onto more lines, and the toast under the open
   // input must not cover it (toastPositionUnderInput). Measured before paint, after every render
-  // (the width follows the window).
+  // (the width follows the window). The layout height: the enter animation scales the box.
   const toastBox = useRef<HTMLDivElement>(null);
   const [toastHeight, setToastHeight] = useState(TOAST_HEIGHT);
   useLayoutEffect(() => {
-    const height = toastBox.current?.getBoundingClientRect().height;
+    const height = toastBox.current?.offsetHeight;
     if (height !== undefined && height !== toastHeight) {
       setToastHeight(height);
     }
@@ -530,6 +555,35 @@ export function AiPanel({ api }: { api: Api }) {
   const showFloatingButton = !!view.selection && !view.editingText && isResting;
   const showsResultToast = !!resultToast && !(isInputOpen && voiceToast);
   const showsToastUnderInput = isInputOpen && (showsResultToast || !!voiceToast);
+  const toastStyle = isInputOpen ? toastPositionUnderInput(view.selection, view.area, toastHeight) : undefined;
+  // Beside the open input a toast comes out of it (ai.css): above it (A5) or below it (A6).
+  let toastPlace = "";
+  if (isInputOpen) {
+    toastPlace = toastStyle ? " above-input" : " below-input";
+  }
+  const resultToastClass = `ai-toast${resultToast?.action ? "" : " no-action"}${toastPlace}`;
+
+  // What just went away stays a moment as a copy, to play its exit: the result toast, and the
+  // placeholder and veil once the request is over (the result is already drawn under them).
+  const [leavingToast, dropLeavingToast] = useExitCopy<ToastSnapshot>(
+    showsResultToast && resultToast ? { toast: resultToast, className: resultToastClass, style: toastStyle } : null,
+    TOAST_EXIT_MS,
+  );
+  const [leavingBox, dropLeavingBox] = useExitCopy<BoxSnapshot>(
+    isWorking && view.handedOver ? { box: view.handedOver, view: viewKey(api) } : null,
+    DISSOLVE_MS,
+  );
+  // The copies don't follow the canvas: any scroll or zoom ends them. The result landing off
+  // screen scrolls to it before the copy is made, hence the view check where it is drawn.
+  useEffect(() => {
+    if (!leavingBox) {
+      return;
+    }
+    return api.onScrollChange(dropLeavingBox);
+  }, [api, leavingBox, dropLeavingBox]);
+  // A new request ends them at once; a new pill or toast takes the toast's place at once.
+  const showsLeavingBox = !!leavingBox && !isWorking && leavingBox.view === viewKey(api);
+  const showsLeavingToast = !!leavingToast && !isWorking && !(isInputOpen && voiceToast);
 
   return (
     <>
@@ -575,17 +629,12 @@ export function AiPanel({ api }: { api: Api }) {
         />
       )}
       {phase.name === "working" && view.handedOver && <LockedSelection box={view.handedOver} />}
-      {phase.name === "working" && view.handedOver && (
-        <div
-          className="ai-placeholder"
-          style={{ left: view.handedOver.left, top: view.handedOver.bottom + PLACEHOLDER_GAP }}
-        >
-          {LoadingStatusIcon}
-          <div className="ai-placeholder-row" />
-          <div className="ai-placeholder-row" />
-          <div className="ai-placeholder-row" />
-          <div className="ai-placeholder-row" />
-        </div>
+      {phase.name === "working" && view.handedOver && <LoadingPlaceholder box={view.handedOver} />}
+      {showsLeavingBox && leavingBox && (
+        <>
+          <LockedSelection box={leavingBox.box} leaving={leavingProps(dropLeavingBox)} />
+          <LoadingPlaceholder box={leavingBox.box} leaving={leavingProps(dropLeavingBox)} />
+        </>
       )}
       {/* Always mounted: screen readers announce what appears in a live region, not a region that
           appears already filled. */}
@@ -602,11 +651,7 @@ export function AiPanel({ api }: { api: Api }) {
         )}
         {/* A voice failure takes the result's place under the open input until it is dealt with. */}
         {showsResultToast && resultToast && (
-          <div
-            ref={toastBox}
-            className={`ai-toast${resultToast.action ? "" : " no-action"}`}
-            style={isInputOpen ? toastPositionUnderInput(view.selection, view.area, toastHeight) : undefined}
-          >
+          <div ref={toastBox} className={resultToastClass} style={toastStyle}>
             {resultToast.icon === "ai" ? SparklesIcon : ErrorIcon}
             <span id={TOAST_MESSAGE_ID} className="ai-toast-message">
               {resultToast.message}
@@ -621,13 +666,26 @@ export function AiPanel({ api }: { api: Api }) {
             )}
           </div>
         )}
+        {/* Not announced, not in the way: no id, no keyboard, no pointer. */}
+        {showsLeavingToast && leavingToast && (
+          <div
+            className={leavingToast.className}
+            style={leavingToast.style}
+            {...leavingProps(dropLeavingToast)}
+          >
+            {leavingToast.toast.icon === "ai" ? SparklesIcon : ErrorIcon}
+            <span className="ai-toast-message">{leavingToast.toast.message}</span>
+            {leavingToast.toast.action && (
+              <>
+                <div className="ai-divider" />
+                <button className="ai-toast-action">{TEXT.actions[leavingToast.toast.action]}</button>
+              </>
+            )}
+          </div>
+        )}
         {/* V2–V4: the input stays open above the toast. */}
         {isInputOpen && voiceToast && (
-          <div
-            ref={toastBox}
-            className="ai-toast"
-            style={toastPositionUnderInput(view.selection, view.area, toastHeight)}
-          >
+          <div ref={toastBox} className={`ai-toast${toastPlace}`} style={toastStyle}>
             {ErrorIcon}
             <span id={TOAST_MESSAGE_ID} className="ai-toast-message">
               {voiceToast.message}
@@ -777,7 +835,7 @@ function AiInput(props: {
             onKeyDown={onKeyDown}
           />
           <button
-            className="ai-icon-button"
+            className={`ai-icon-button${voice.name === "starting" ? " starting" : ""}`}
             aria-label={TEXT.microphone}
             disabled={voice.name !== "off"}
             onClick={props.onMicrophone}
@@ -908,8 +966,67 @@ function voiceToastFor(error: unknown): VoiceToast {
   return isKnown ? VOICE_FAILURES[error as keyof typeof VOICE_FAILURES] : VOICE_FAILURES.stt_failed;
 }
 
+/**
+ * Keeps what went away (`value` turned null) for a moment, so a frozen copy of it can play its
+ * exit. The copy goes on its animationend (`drop`), after `exitMs` (+50) at the latest, and at once
+ * when `value` comes back.
+ * ponytail: one copy at a time; a second exit before the first ends replaces it.
+ */
+function useExitCopy<T>(value: T | null, exitMs: number): [T | null, () => void] {
+  const last = useRef<T | null>(null);
+  const [copy, setCopy] = useState<T | null>(null);
+  const isShown = value !== null;
+
+  // Before paint, so the copy is on screen in the frame where the real one is gone. Runs before
+  // the effect below, which would forget the last value.
+  useLayoutEffect(() => {
+    setCopy(isShown ? null : last.current);
+    last.current = null;
+  }, [isShown]);
+  useLayoutEffect(() => {
+    if (value !== null) {
+      last.current = value;
+    }
+  });
+
+  useEffect(() => {
+    if (copy === null) {
+      return;
+    }
+    const timer = setTimeout(() => setCopy(null), exitMs + 50);
+    return () => clearTimeout(timer);
+  }, [copy, exitMs]);
+
+  const drop = useCallback(() => setCopy(null), []);
+  return [copy, drop];
+}
+
+/** A copy playing its exit (ai.css [data-leaving]): not read out, not in the way, gone when it ends. */
+function leavingProps(onEnd: () => void) {
+  return { "data-leaving": "", "aria-hidden": true, inert: true, onAnimationEnd: onEnd } as const;
+}
+
+/** The view (scroll and zoom) that screen positions on the canvas were measured in. */
+function viewKey(api: Api) {
+  const { scrollX, scrollY, zoom } = api.getAppState();
+  return `${scrollX},${scrollY},${zoom.value}`;
+}
+
+/** AI Loading Placeholder: where the result is expected, 33 px under the handed-over elements. */
+function LoadingPlaceholder({ box, leaving }: { box: Box; leaving?: ReturnType<typeof leavingProps> }) {
+  return (
+    <div className="ai-placeholder" style={{ left: box.left, top: box.bottom + PLACEHOLDER_GAP }} {...leaving}>
+      {LoadingStatusIcon}
+      <div className="ai-placeholder-row" />
+      <div className="ai-placeholder-row" />
+      <div className="ai-placeholder-row" />
+      <div className="ai-placeholder-row" />
+    </div>
+  );
+}
+
 /** Canvas / Locked selection, 4 px outside the handed-over elements like Excalidraw's selection outline. */
-function LockedSelection({ box }: { box: Box }) {
+function LockedSelection({ box, leaving }: { box: Box; leaving?: ReturnType<typeof leavingProps> }) {
   const width = box.right - box.left + SELECTION_PADDING * 2;
   const height = box.bottom - box.top + SELECTION_PADDING * 2;
 
@@ -918,6 +1035,7 @@ function LockedSelection({ box }: { box: Box }) {
     <div
       className="ai-locked"
       style={{ left: box.left - SELECTION_PADDING, top: box.top - SELECTION_PADDING, width, height }}
+      {...leaving}
     >
       <svg width={width} height={height} aria-hidden="true">
         <rect x="0.5" y="0.5" width={Math.max(width - 1, 0)} height={Math.max(height - 1, 0)} />

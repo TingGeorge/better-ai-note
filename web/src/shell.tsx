@@ -67,6 +67,8 @@ const NO_NOTE_CHECKING: ShellState = {
 /** Home 2 lists this many recent notes; "View all (N)" shows the rest. */
 const HOME_RECENT_ROWS = 5;
 const SIDEBAR_OPEN_KEY = "invic.sidebarOpen";
+/** How long a clicked note row keeps its look without an answer from the shell. */
+const PENDING_MS = 1500;
 /** The user's locale decides 12- or 24-hour. */
 const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -195,6 +197,9 @@ export function StatusBar(props: { location: string | null; claudeCode: ShellSta
 /** The recent notes, the open one marked. Only shown while a note is open. */
 export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) {
   const now = new Date();
+  const [pendingPath, setPendingPath] = usePendingPath(props.recentNotes);
+  // The mark moves to the clicked row at once; aria-current stays on the note really open.
+  const markedPath = pendingPath ?? props.openPath;
 
   // Ordered by last edit, the open note's row can be below the fold
   useEffect(() => {
@@ -210,12 +215,13 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
         return (
           <button
             key={note.path}
-            className={`shell-sidebar-row${isOpen ? " selected" : ""}`}
+            className={`shell-sidebar-row${note.path === markedPath ? " selected" : ""}`}
             aria-current={isOpen ? "page" : undefined}
             aria-label={`${note.name}, ${date}`}
             onClick={() => {
               // The open note is already shown.
               if (!isOpen) {
+                setPendingPath(note.path);
                 openRecentNote(note.path);
               }
             }}
@@ -241,6 +247,7 @@ export function Home(props: { recentNotes: RecentNote[] }) {
   const total = props.recentNotes.length;
   const rows = showAll ? props.recentNotes : props.recentNotes.slice(0, HOME_RECENT_ROWS);
   const hasMore = rows.length < total;
+  const [pendingPath, setPendingPath] = usePendingPath(props.recentNotes);
 
   return (
     <main className="home" tabIndex={-1}>
@@ -280,9 +287,12 @@ export function Home(props: { recentNotes: RecentNote[] }) {
           {rows.map((note) => (
             <button
               key={note.path}
-              className="home-recent-row"
+              className={`home-recent-row${note.path === pendingPath ? " pending" : ""}`}
               aria-label={`${note.name}, ${note.location}`}
-              onClick={() => openRecentNote(note.path)}
+              onClick={() => {
+                setPendingPath(note.path);
+                openRecentNote(note.path);
+              }}
             >
               <span className="home-recent-name" dir="auto">
                 {note.name}
@@ -294,6 +304,29 @@ export function Home(props: { recentNotes: RecentNote[] }) {
       </div>
     </main>
   );
+}
+
+/**
+ * The row just clicked to open its note, so it answers at once (owner's call, not in Figma). It
+ * lasts until the next shell state, which brings a new list, or PENDING_MS: the shell says nothing
+ * when it ignores the click (a note still opening, a sheet up, the folder gone).
+ * ponytail: a note that takes longer than PENDING_MS to open loses the mark before it shows.
+ */
+function usePendingPath(recentNotes: RecentNote[]): [string | null, (path: string) => void] {
+  const [pending, setPending] = useState<{ path: string; list: RecentNote[] } | null>(null);
+
+  useEffect(() => {
+    if (!pending) {
+      return;
+    }
+    const timer = setTimeout(() => setPending(null), PENDING_MS);
+    return () => clearTimeout(timer);
+  }, [pending]);
+
+  // Derived, not cleared in an effect: the new list must never show the old mark, even for a frame.
+  const isCurrent = pending !== null && pending.list === recentNotes;
+  const markPending = (path: string) => setPending({ path, list: recentNotes });
+  return [isCurrent ? pending.path : null, markPending];
 }
 
 function openRecentNote(path: string) {

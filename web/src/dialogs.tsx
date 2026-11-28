@@ -50,6 +50,9 @@ const KEY_MAX_LENGTH = 1024;
 /** Escape for the panel that is up (set by Dialog); none while it may not be closed. */
 let cancelOpenPanel: (() => void) | null = null;
 
+/** The next panel replaces one that is up (Settings' Open Setup): it only fades in (dialogs.css). */
+let panelSwaps = false;
+
 // Registered when this module loads, so ahead of Excalidraw's own listeners on window (added when
 // it mounts): its command palette (⌘/, ⌘⇧P) would open behind a panel and run commands on the
 // canvas, and its sidebars would take the first Escape.
@@ -114,6 +117,7 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
     if (api.current?.getAppState().openDialog) {
       api.current.updateScene({ appState: { openDialog: null } });
     }
+    panelSwaps = openRef.current !== null;
     openRef.current = name;
     setOpen(name);
   };
@@ -808,6 +812,8 @@ function Dialog(props: {
   const onCancel = useRef(props.onCancel);
   onCancel.current = props.onCancel;
   const titleId = `panel-title-${props.name}`;
+  // Fixed when it opens: changing it later would restart the enter.
+  const [enter] = useState(() => (panelSwaps ? "swap" : "open"));
 
   useLayoutEffect(() => {
     const dialog = overlay.current!;
@@ -864,6 +870,7 @@ function Dialog(props: {
       ref={overlay}
       className="panel-overlay"
       data-panel={props.name}
+      data-enter={enter}
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
       onKeyUp={(e) => e.stopPropagation()}

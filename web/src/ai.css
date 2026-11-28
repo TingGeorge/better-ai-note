@@ -34,6 +34,55 @@
   background: #ecf2ff;
 }
 
+/* Press feedback (not in Figma, see shell.css): the background at once on mouse-down, back over
+   --dur-fast. Accent and red buttons darken instead; the ones standing alone also give a little. */
+.excalidraw .ai-button,
+.ai-icon-button,
+.ai-pill-cancel,
+.ai-toast-action {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ai-floating-button,
+.ai-send,
+.ai-stop {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    filter var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+.excalidraw .ai-button:active,
+.ai-icon-button:not(.ai-send, .ai-stop):active,
+.ai-pill-cancel:active,
+.ai-toast-action:active,
+.ai-floating-button:active {
+  background: var(--color-bg-active);
+  transition: none;
+}
+.ai-send:active,
+.ai-stop:active {
+  filter: brightness(0.92);
+  transition: none;
+}
+.ai-floating-button:active,
+.ai-send:active {
+  transform: scale(0.97);
+}
+
+/* Enters, on mount only (exits: [data-leaving] copies, ai.tsx useExitCopy). One animation name per
+   element: the direction is a custom property, so a class that changes later (the input centred,
+   the toast moving) never restarts it. */
+@keyframes ai-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-y));
+  }
+}
+@keyframes ai-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /* Floating islands: white, rounded, Shadow/Float, no border. Above the canvas but under
    Excalidraw's own UI layer (z-index 4), so its menus and panels cover them. */
 .ai-floating-button,
@@ -60,9 +109,12 @@
   align-items: center;
   justify-content: center;
   color: var(--color-accent);
+  /* Opacity only: it follows the selection, and moves with it after each drag. */
+  animation: fade-in var(--dur-fast) var(--ease-out);
 }
 
-/* AI Input */
+/* AI Input. It opens out of the selection (from 4 px higher), or rises from the bottom edge when
+   centred; it closes at once (Escape, the AI button, Send: the key acted on it). */
 .ai-input {
   width: 460px;
   height: 44px;
@@ -70,12 +122,15 @@
   align-items: center;
   gap: 8px;
   padding: 6px 6px 6px 10px;
+  --enter-y: -4px;
+  animation: ai-rise var(--dur-base) var(--ease-out);
 }
 .ai-input.centred {
   left: var(--canvas-left, 0px);
   right: 0;
   bottom: calc(var(--canvas-bottom-inset) - 4px);
   margin: 0 auto;
+  --enter-y: 4px;
 }
 .ai-chip {
   height: 24px;
@@ -130,6 +185,12 @@
   opacity: 0.35;
   pointer-events: none;
 }
+/* The microphone while the recording starts (until voice_started): still pressed, not dimmed,
+   which would look broken. It stays disabled, so it cannot start a second one. */
+.ai-icon-button.starting:disabled {
+  opacity: 1;
+  background: var(--color-bg-active);
+}
 
 /* Voice input. Recording: Figma Canvas 5. */
 .ai-recording-dot {
@@ -138,6 +199,7 @@
   flex: none;
   border-radius: 50%;
   background: #ff3b30;
+  animation: fade-in var(--dur-fast) var(--ease-out);
 }
 .ai-waveform {
   flex: 1;
@@ -212,6 +274,54 @@
 }
 .ai-toast.no-action {
   padding-right: 12px;
+}
+/* The pill rises in after Send (the input goes at once). The toast takes the pill's place, which
+   goes at once (two shadows must not overlap): it settles in, the blur hiding the change of width.
+   Beside the open input it comes out of the input instead, just after it. */
+.ai-pill {
+  --enter-y: 4px;
+  animation: ai-rise var(--dur-base) var(--ease-out);
+}
+.ai-toast {
+  --enter-y: 0px;
+  --enter-scale: 0.96;
+  --enter-blur: 2px;
+  --exit-y: 4px;
+  transform-origin: bottom center;
+  animation: ai-toast-in var(--dur-base) var(--ease-out) both;
+}
+.ai-toast.above-input,
+.ai-toast.below-input {
+  --enter-y: 4px;
+  --enter-scale: 1;
+  --enter-blur: 0px;
+  animation-delay: 40ms;
+}
+.ai-toast.below-input {
+  --enter-y: -4px;
+  --exit-y: -4px;
+}
+/* The copy left behind when a toast goes (Undo, Try Again, Open Setup, the input opened): back
+   the way it came. */
+.ai-toast[data-leaving] {
+  animation: ai-toast-out var(--dur-fast) var(--ease-out) forwards;
+}
+@keyframes ai-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-y)) scale(var(--enter-scale));
+    filter: blur(var(--enter-blur));
+  }
+}
+@keyframes ai-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--exit-y));
+  }
+}
+/* Never in the way: the toast's copy, the placeholder's and the locked veil's. */
+[data-leaving] {
+  pointer-events: none;
 }
 .ai-pill svg,
 .ai-toast svg {
@@ -291,9 +401,39 @@
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='362' height='180'%3E%3Crect x='0.75' y='0.75' width='360.5' height='178.5' rx='9.25' fill='none' stroke='%233c69fd' stroke-opacity='0.7' stroke-width='1.5' stroke-dasharray='6 5'/%3E%3C/svg%3E"),
     rgba(60, 105, 253, 0.05);
   pointer-events: none;
+  overflow: hidden;
+  animation: fade-in var(--dur-fast) var(--ease-out);
 }
 .ai-placeholder > svg {
   flex: none;
+}
+/* The one sign of work besides the pill's spinner: a soft band runs down the placeholder
+   (docs/figma/README.md: the shimmer runs top to bottom; the values are ours). */
+.ai-placeholder::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50%;
+  background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateY(-100%);
+  animation: ai-shimmer 1.6s var(--ease-ambient) 300ms infinite;
+}
+@keyframes ai-shimmer {
+  to {
+    transform: translateY(300%);
+  }
+}
+/* The request is over: the dashed box dissolves off the result Excalidraw has already drawn. */
+.ai-placeholder[data-leaving] {
+  animation: ai-dissolve var(--dur-base) var(--ease-out) forwards;
+}
+@keyframes ai-dissolve {
+  to {
+    opacity: 0;
+    filter: blur(2px);
+  }
 }
 .ai-placeholder-row {
   height: 22px;
@@ -323,6 +463,11 @@
     linear-gradient(rgba(60, 105, 253, 0.04), rgba(60, 105, 253, 0.04)),
     rgba(255, 255, 255, 0.35);
   pointer-events: none;
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+/* The veil lifts off the elements, with the placeholder. */
+.ai-locked[data-leaving] {
+  animation: ai-fade-out var(--dur-base) var(--ease-out) forwards;
 }
 .ai-locked > svg {
   position: absolute;

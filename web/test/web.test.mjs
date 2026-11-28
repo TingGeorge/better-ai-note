@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { callAsApp } from "./fake-app.mjs";
-import { NOTE_OPEN, startHarness, waitFor } from "./harness.mjs";
+import { NOTE_OPEN, settled, startHarness, waitFor } from "./harness.mjs";
 
 const ok = (res) => {
   assert.equal(res.ok, true, `bridge error: ${res.error}`);
@@ -373,7 +373,10 @@ test("the screens around the canvas", async (t) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
   const texts = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel);
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   const sent = (type) => h.messages.filter((m) => m.type === type);
   /** A saved drawing with one solid rectangle, as load_scene_json takes it. */
   const sceneWith = (x, y, width, height) => JSON.stringify({
@@ -961,7 +964,10 @@ test("AI requests", async (t) => {
   const sends = () => h.messages.filter((m) => m.type === "aiSend");
   const text = (sel) => p.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   // The canvas itself (status), not the AI's draft.
   const count = async () => ok(await h.call("status")).elementCount;
   const pngSize = (base64) => {
@@ -1019,6 +1025,7 @@ test("AI requests", async (t) => {
     assert.equal(await exists('[role="status"]'), true, "the live region is there before anything happens");
     await p.click(".ai-button");
     await waitFor(() => exists(".ai-input"), 3000, "input");
+    await settled(p, ".ai-input");
     const input = await p.evaluate(() => ({
       placeholder: document.querySelector(".ai-input input").placeholder,
       label: document.querySelector(".ai-input input").getAttribute("aria-label"),
@@ -1127,6 +1134,7 @@ test("AI requests", async (t) => {
     assert.deepEqual([button.x, button.y, button.width], [400 + 4 + 8, 300 - 4 - 36, 28]);
     await p.click(".ai-floating-button");
     await waitFor(() => exists(".ai-input"), 3000, "input");
+    await settled(p, ".ai-input");
     const input = await p.evaluate(() => ({
       chip: document.querySelector(".ai-chip")?.textContent,
       placeholder: document.querySelector(".ai-input input").placeholder,
@@ -1175,7 +1183,8 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-pill"), true, "still working until the app answers");
     const cancelled = await answer({ error: "cancelled" });
     assert.deepEqual(cancelled, { message: "Cancelled. Nothing on the canvas was changed.", action: null });
-    assert.equal(await exists(".ai-placeholder"), false);
+    // it dissolves (ai.css, 180 ms)
+    await waitFor(async () => !(await exists(".ai-placeholder")), 1000, "the placeholder gone");
   });
 
   await t.test("memory_status: the pill reads Organizing memory… only while the request waits for it", async () => {
@@ -1221,7 +1230,85 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-floating-button"), false);
     await p.click(".ai-toast-action");
     await waitFor(async () => (await count()) === 1, 3000, "undone");
-    assert.equal(await exists(".ai-toast"), false);
+    // it leaves (ai.css, 120 ms)
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the toast gone");
+  });
+
+  await t.test("a toast that goes leaves a copy for its exit: never read, never in the way, then removed", async () => {
+    await ask("Add a dot");
+    const dot = { type: "ellipse", id: "undone-dot", x: 600, y: 200, width: 20, height: 20 };
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [dot] }));
+    assert.equal((await answer({ status: "done", message: "I added a dot." })).action, "Undo");
+    await settled(p, ".ai-toast");
+    const copy = await p.evaluate(async () => {
+      document.querySelector(".ai-toast-action").click();
+      await new Promise((r) => requestAnimationFrame(r));
+      const toast = document.querySelector(".ai-toast");
+      const r = toast.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return {
+        leaving: toast.hasAttribute("data-leaving"),
+        ariaHidden: toast.getAttribute("aria-hidden"),
+        inert: toast.inert,
+        pointerEvents: getComputedStyle(toast).pointerEvents,
+        animations: toast.getAnimations().map((a) => a.animationName),
+        withId: !!toast.querySelector("[id]"),
+        clickGoesThrough: !hit?.closest(".ai-toast"),
+      };
+    });
+    assert.deepEqual(copy, {
+      leaving: true,
+      ariaHidden: "true",
+      inert: true,
+      pointerEvents: "none",
+      animations: ["ai-toast-out"],
+      withId: false,
+      clickGoesThrough: true,
+    });
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the copy removed after its exit");
+    await waitFor(async () => (await count()) === 1, 3000, "undone");
+  });
+
+  await t.test("Reduce Motion: the toast and the input only fade in; nothing moves, scales or blurs", async () => {
+    // The toast at the bottom (the input closed), then the input opened again: each at its first frame.
+    const firstFrames = async () => {
+      await ask("Say hi");
+      await answer({ status: "done", message: "Hi." });
+      await p.keyboard.press("Escape");
+      await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast stays");
+      return p.evaluate(async () => {
+        const firstFrame = (el) => {
+          const animations = el.getAnimations();
+          for (const a of animations) {
+            a.pause();
+            a.currentTime = 0;
+          }
+          const { opacity, transform, filter } = getComputedStyle(el);
+          for (const a of animations) {
+            a.play();
+          }
+          return { opacity, transform, filter };
+        };
+        const toast = firstFrame(document.querySelector(".ai-toast"));
+        document.querySelector(".ai-button").click();
+        await new Promise((r) => requestAnimationFrame(r));
+        return { toast, input: firstFrame(document.querySelector(".ai-input")) };
+      });
+    };
+
+    assert.deepEqual(await firstFrames(), {
+      toast: { opacity: "0", transform: "matrix(0.96, 0, 0, 0.96, 0, 0)", filter: "blur(2px)" },
+      input: { opacity: "0", transform: "matrix(1, 0, 0, 1, 0, 4)", filter: "none" },
+    }, "the motion this test would catch");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    try {
+      assert.deepEqual(await firstFrames(), {
+        toast: { opacity: "0", transform: "none", filter: "none" },
+        input: { opacity: "0", transform: "none", filter: "none" },
+      });
+    } finally {
+      await p.emulateMedia({ reducedMotion: null });
+    }
   });
 
   await t.test("after a result the input stays open and focused under the toast: ask again without the AI button",
@@ -1407,7 +1494,8 @@ test("AI requests", async (t) => {
     await waitFor(async () => !(await exists(".ai-input")), 3000, "the AI button closes the input");
     assert.equal(await exists(".ai-toast"), true, "the toast stays");
     await p.click(".ai-button");
-    assert.equal(await exists(".ai-toast"), false, "opening the input again clears the toast");
+    // it leaves (ai.css, 120 ms)
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "opening the input again clears the toast");
     await p.keyboard.press("Escape");
   });
 
@@ -1505,7 +1593,10 @@ test("Voice input", async (t) => {
   const settle = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const shell = async (kind, params) => ok(await h.call(kind, params));
   const count = async () => ok(await h.call("status")).elementCount;
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   const outline = (sel) => p.evaluate((s) => getComputedStyle(document.querySelector(s)).outlineStyle, sel);
   const field = () => p.evaluate(() => {
     const f = document.querySelector(".ai-input input");
@@ -1898,6 +1989,8 @@ test("Voice input", async (t) => {
       const id = await clickMic();
       await shell("voice_result", { id, error: "stt_failed", message: "x" });
       await showsToast("Couldn’t turn your voice into text.");
+      await settled(p, ".ai-input");
+      await settled(p, ".ai-toast");
       const [input, shown] = await p.evaluate(() =>
         [".ai-input", ".ai-toast"].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()));
       await closeInput();
@@ -2203,7 +2296,8 @@ test("AI draft and lock", async (t) => {
     });
     assert.equal(cancelled, true);
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
-    assert.equal(await exists(".ai-locked"), false);
+    // the veil lifts (ai.css, 180 ms)
+    await waitFor(async () => !(await exists(".ai-locked")), 1000, "the veil gone");
     assert.equal(await showsSelection(), true, "the selection is back");
     assert.equal((await saved()).json, before.json);
     assert.equal((await h.call("get_scene")).ok, false, "no draft left open");
@@ -2274,7 +2368,8 @@ test("AI draft and lock", async (t) => {
       await ask(`release on ${JSON.stringify(result)}`);
       assert.equal(await exists(".ai-locked"), true);
       await answer(result);
-      assert.equal(await exists(".ai-locked"), false, JSON.stringify(result));
+      // the veil lifts (ai.css, 180 ms)
+      await waitFor(async () => !(await exists(".ai-locked")), 1000, `the veil gone ${JSON.stringify(result)}`);
       assert.equal((await saved()).byId.a.locked, false, JSON.stringify(result));
       await click(900, 650);
       await select(150, 140);
@@ -2729,6 +2824,7 @@ test("Settings and Setup check panels", async (t) => {
 
   await t.test("the gear opens Settings: a labelled modal dialog, focus inside, the gear pressed", async () => {
     await openSettings();
+    await settled(p, ".panel-overlay");
     const dialog = await p.evaluate(() => {
       const d = document.querySelector(".panel-overlay");
       return {
@@ -3226,6 +3322,7 @@ test("Settings and Setup check panels", async (t) => {
   await t.test("a window too small for the panel: equal margins, below the title bar row, the body scrolls", async () => {
     await p.setViewportSize({ width: 960, height: 600 });
     await openSettings();
+    await settled(p, ".panel-overlay");
     const box = await p.evaluate(() => {
       const r = document.querySelector(".panel").getBoundingClientRect();
       const body = document.querySelector(".panel-body");
