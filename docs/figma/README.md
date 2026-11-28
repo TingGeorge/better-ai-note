@@ -7,7 +7,7 @@ Folders:
 - `screens/` — the 22 screens, 1728x989 PNG.
 - `components/` — the 20 components plus `icon-sources.png` (5:7), PNG at 1x.
 - `icons/` — SVGs of every icon (`icon-<name>.svg`, 49 from 5:7) and the extra assets the components use (traffic lights, status dot, setup row icons, selection box, loading status, toast error icon). Icon strokes are baked in (mostly #1B1B1F); recolour in use. See the inset table under "_Icon sources".
-- `missing/` — 14 states the design did not cover, drawn by the agent on the Figma page `缺少的畫面`. **Not yet approved by the owner.**
+- `missing/` — 16 states the design did not cover, drawn by the agent on the Figma page `缺少的畫面`. **Not yet approved by the owner.**
 
 Fonts: SF Pro (variation `"wdth" 100`; Regular 400, Medium 510, Semibold 590) and JetBrains Mono Regular for commands. Canvas sample content uses Excalidraw fonts; it is not UI.
 
@@ -838,6 +838,8 @@ Shared pattern used for all toasts: AI Toast (41:627) at y 911, centred: x = (17
 | A2 · AI failed — busy | 100:4482 | 42:5583 | Toast Type=Error, no action: "The AI is still working on another request." | `missing/A2-ai-failed-busy.png` |
 | A3 · AI failed — usage limit | 100:4488 | 42:5583 | Toast Type=Error, no action: "You’ve reached your Claude usage limit. Try again later." (no reset time: the SDK's format is unverified) | `missing/A3-ai-failed-usage-limit.png` |
 | A4 · AI failed — unexpected tools | 100:4494 | 42:5583 | Toast Type=Error, no action: "The AI was given tools Invic doesn’t allow. Update Invic." | `missing/A4-ai-failed-unexpected-tools.png` |
+| A5 · AI — done, input stays open | 108:8217 | App "Canvas — 8 Done" (42:5130) | After a request the input stays open for the next question. Nothing selected (a done result clears the selection): the AI Input is centred at the bottom, empty, and the Success toast with "Undo" sits 12 above it, like a chat. | `missing/A5-ai-done-input-open.png` |
+| A6 · AI — failed, input stays open | 108:8445 | V2 (100:4505) | The selection, panel and AI Input ("1 selected") are back under the selection; the Error toast "The AI request failed" / "Try Again" stays at the bottom where the toasts go. | `missing/A6-ai-failed-input-open.png` |
 | V1 · Voice — transcribing | 100:4500 | 42:3775 | AI Input State=Typing: field text "Turning your voice into text…" in #8E8E93 (placeholder colour), caret hidden, microphone and Send at opacity 0.35 (same as the disabled Send). | `missing/V1-voice-transcribing.png` |
 | V2 · Voice — microphone permission denied | 100:4505 | 42:1425 | AI Input stays Empty. Toast Type=Error: "Invic can’t use the microphone." / action "Open System Settings". | `missing/V2-voice-mic-permission-denied.png` |
 | V3 · Voice — speech-to-text key not set | 100:4510 | 42:1425 | Toast Type=Error: "Voice input needs a speech-to-text key." / "Open Settings". | `missing/V3-voice-stt-key-not-set.png` |

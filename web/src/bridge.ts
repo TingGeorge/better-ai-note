@@ -939,12 +939,20 @@ function pressKey(key: string, code: string, mods: { cmd?: boolean; shift?: bool
   );
 }
 
-/** A text field (Excalidraw's text editor, a search box…) has the keyboard. */
+/**
+ * A text field (Excalidraw's text editor, a search box…) has the keyboard. Not the AI input's field
+ * with nothing typed in it: the Edit commands then act on the canvas (the owner's decision).
+ */
 function isEditingText() {
   const a = document.activeElement as HTMLElement | null;
   if (!a) return false;
+  if (isEmptyAiField(a)) return false;
   if (a.isContentEditable || a.tagName === "TEXTAREA") return true;
   return a.tagName === "INPUT" && !["checkbox", "radio", "range", "button", "submit"].includes((a as HTMLInputElement).type);
+}
+
+function isEmptyAiField(element: Element | null): element is HTMLInputElement {
+  return element instanceof HTMLInputElement && element.matches(".ai-input input") && element.value === "";
 }
 
 let lastPointer: [number, number] = [-1, -1];
@@ -960,14 +968,28 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
  */
 async function editCommand(_api: Api, p: Params) {
   if (isEditingText()) return { native: true };
+  // Paste stays in the AI input's empty field: the user often pastes a question there. The app
+  // then runs WebKit's own paste (`native`) even though editState.textEditing is false.
+  if (p.action === "paste" && isEmptyAiField(document.activeElement)) return { native: true };
   // A Settings or Setup check panel covers the canvas: the menu must not change the drawing behind it.
   if (isPanelOpen()) return { native: true };
+  // The AI input's empty field: the command goes to the canvas, and the keyboard back to the field
+  // after it, so the next question can be typed.
+  const emptyAiField = isEmptyAiField(document.activeElement) ? document.activeElement : null;
   // The AI input has the keyboard outside its text field (the Stop button while recording): the
   // menu does nothing, so it neither reaches the canvas nor pulls the focus out of the input.
-  if (document.activeElement?.closest(".ai-input")) return {};
+  if (!emptyAiField && document.activeElement?.closest(".ai-input")) return {};
   // Excalidraw only takes clipboard events while it has the focus…
   const container = document.querySelector<HTMLElement>(".excalidraw-container");
   if (container && !container.contains(document.activeElement)) container.focus({ preventScroll: true });
+  try {
+    return await runEditCommand(p);
+  } finally {
+    emptyAiField?.focus({ preventScroll: true });
+  }
+}
+
+async function runEditCommand(p: Params) {
   switch (p.action) {
     case "undo":
       pressKey("z", "KeyZ", { cmd: true });
@@ -1056,6 +1078,9 @@ export function watchEditState(api: Api) {
   };
   document.addEventListener("focusin", schedule);
   document.addEventListener("focusout", () => setTimeout(send));
+  // Typing the first letter in the AI input, or deleting the last, moves the Edit menu between the
+  // text and the canvas (isEditingText).
+  document.addEventListener("input", schedule);
   api.onChange(schedule);
   new MutationObserver(schedule).observe(document.body, {
     subtree: true,

@@ -28,11 +28,21 @@ export function callAsApp(h, method, params) {
  */
 export async function callInRequest(h, method, params) {
   await openRequest(h);
+  let answer;
   try {
-    return await h.call(method, params);
+    answer = await h.call(method, params);
   } finally {
     await h.call("ai_result", { status: "done", message: "Done." });
   }
+  // After the `finally`: a tool call that threw keeps its own error, not this wait's timeout.
+  // The input stays open after a result: a set-up step closes it, so the keyboard is the canvas's.
+  await waitFor(() => h.page.evaluate(() => !!document.querySelector(".ai-toast")), 3000, "toast");
+  if (await h.page.evaluate(() => !!document.querySelector(".ai-input"))) {
+    await h.page.press(".ai-input input", "Escape");
+    // Two frames for React to finish closing it, so the next call doesn't race that render.
+    await h.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  }
+  return answer;
 }
 
 /**
@@ -42,7 +52,9 @@ export async function callInRequest(h, method, params) {
 async function openRequest(h) {
   const sends = () => h.messages.filter((m) => m.type === "aiSend").length;
   const before = sends();
-  await h.page.click(".ai-button");
+  if (!(await h.page.evaluate(() => !!document.querySelector(".ai-input")))) {
+    await h.page.click(".ai-button");
+  }
   await h.page.fill(".ai-input input", "test request");
   await h.page.press(".ai-input input", "Enter");
   await waitFor(() => sends() > before, 20000, "aiSend");

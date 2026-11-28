@@ -985,8 +985,16 @@ test("AI requests", async (t) => {
     message: await text(".ai-toast-message"),
     action: await text(".ai-toast-action"),
   });
+  /** Opens the input, or puts the keyboard back in the one the last result left open. */
+  const openInput = async () => {
+    if (await exists(".ai-input")) {
+      await p.click(".ai-input input");
+    } else {
+      await p.click(".ai-button");
+    }
+  };
   const ask = async (request) => {
-    await p.click(".ai-button");
+    await openInput();
     await p.keyboard.type(request);
     await p.keyboard.press("Enter");
     await waitFor(() => sends().at(-1)?.request === request, 5000, `aiSend "${request}"`);
@@ -1076,14 +1084,16 @@ test("AI requests", async (t) => {
       backgroundColor: "#a5d8ff", fillStyle: "solid",
     },
   ] }));
+  /** A selection shows the floating AI button, or the chip in the input the last result left open. */
+  const showsSelection = async () => (await exists(".ai-floating-button")) || (await exists(".ai-chip"));
   const select = async () => {
     await p.mouse.click(300, 350);
-    await waitFor(() => exists(".ai-floating-button"), 3000, "floating AI button");
+    await waitFor(showsSelection, 3000, "selected");
   };
 
   await t.test("typing in the input doesn't reach the canvas", async () => {
     await p.mouse.click(700, 600);
-    await p.click(".ai-button");
+    await openInput();
     await p.keyboard.type("r2 x");
     await p.keyboard.press("Backspace");
     assert.equal(ok(await h.call("diagnostics")).activeTool, "selection");
@@ -1191,7 +1201,7 @@ test("AI requests", async (t) => {
   await t.test("failed, Try Again sends the same request; done shows the reply, clears the selection, Undo undoes",
     async () => {
     await select();
-    await p.click(".ai-floating-button");
+    await openInput();
     await p.keyboard.type("Add a title");
     await p.keyboard.press("Enter");
     await waitFor(() => sends().at(-1)?.request === "Add a title", 5000, "aiSend");
@@ -1214,6 +1224,54 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-toast"), false);
   });
 
+  await t.test("after a result the input stays open and focused under the toast: ask again without the AI button",
+    async () => {
+    await ask("Add a square");
+    const square = { type: "rectangle", id: "square", x: 500, y: 300, width: 60, height: 60 };
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [square] }));
+    assert.equal((await answer({ status: "done", message: "I added a square." })).action, "Undo");
+
+    const input = await p.evaluate(() => ({
+      focused: document.activeElement === document.querySelector(".ai-input input"),
+      value: document.querySelector(".ai-input input").value,
+      expanded: document.querySelector(".ai-button").getAttribute("aria-expanded"),
+    }));
+    assert.deepEqual(input, { focused: true, value: "", expanded: "true" }, "open, focused, empty for the next question");
+    // nothing is selected after a done result: the input is centred at the bottom, the toast 12 pt above it
+    assert.equal((await rect(".ai-input")).top - (await rect(".ai-toast")).bottom, 12);
+    await p.keyboard.type("Now make it red");
+    assert.equal((await toast()).action, "Undo", "typing in the input is not a canvas change: Undo stays");
+    const sentBefore = sends().length;
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().length === sentBefore + 1, 5000, "the second aiSend");
+    assert.equal(sends().at(-1).request, "Now make it red");
+    assert.equal(await exists(".ai-pill"), true);
+    assert.equal(await exists(".ai-toast"), false, "the working pill replaces the toast");
+    assert.equal(await exists(".ai-input"), false, "the input closes while the request runs");
+    await answer({ status: "done", message: "It is red." });
+  });
+
+  await t.test("the input open and empty: the Edit menu acts on the canvas; with text in it, on the text", async () => {
+    const lastEditState = () => h.messages.filter((m) => m.type === "editState").at(-1);
+    const fieldIsFocused = () => p.evaluate(() => document.activeElement === document.querySelector(".ai-input input"));
+    assert.equal(await fieldIsFocused(), true);
+    await waitFor(() => lastEditState()?.textEditing === false, 3000, "the app routes ⌘Z to the canvas");
+    for (let i = 0; i < 6 && (await count()) > 1; i++) {
+      ok(await h.call("edit", { action: "undo" }));
+      await wait(100);
+    }
+    await waitFor(async () => (await count()) === 1, 3000, "⌘Z took the AI's square out");
+    assert.equal(await fieldIsFocused(), true, "the keyboard is back in the field for the next question");
+    assert.deepEqual(ok(await h.call("edit", { action: "paste", text: "hello" })), { native: true },
+      "paste stays in the empty field");
+
+    await p.keyboard.type("x");
+    await waitFor(() => lastEditState()?.textEditing === true, 3000, "typed text: the app lets WebKit do ⌘Z");
+    assert.deepEqual(ok(await h.call("edit", { action: "undo" })), { native: true });
+    await p.keyboard.press("Backspace");
+    await waitFor(() => lastEditState()?.textEditing === false, 3000, "empty again: back to the canvas");
+  });
+
   await t.test("Undo only when the AI changed the canvas, and only until the next change", async () => {
     await ask("What is this?");
     const textOnly = await answer({ status: "done", message: "It is a blue box." });
@@ -1223,6 +1281,9 @@ test("AI requests", async (t) => {
     const circle = { type: "ellipse", x: 500, y: 300, width: 80, height: 80 };
     ok(await h.call("add_elements", { zoom_to_fit: false, elements: [circle] }));
     assert.equal((await answer({ status: "done", message: "I added a circle." })).action, "Undo");
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed");
+    assert.equal((await toast()).action, "Undo", "closing the input keeps the toast and its Undo");
     // the user draws something: Undo would now undo that, so it goes away
     await p.keyboard.press("r");
     await p.mouse.move(700, 450);
@@ -1237,6 +1298,94 @@ test("AI requests", async (t) => {
       await wait(100);
     }
     await waitFor(async () => (await count()) === 1, 3000, "cleaned up");
+  });
+
+  await t.test("a tool key on the canvas during the request: after it only the toast, the next key reaches the canvas",
+    async () => {
+    await ask("Think about it");
+    await p.keyboard.press("r");
+    assert.equal(ok(await h.call("diagnostics")).activeTool, "rectangle", "the canvas took the key");
+    await answer({ status: "done", message: "Thought about it." });
+    assert.equal(await exists(".ai-input"), false, "the input doesn't take the keyboard");
+    await p.keyboard.press("v");
+    assert.equal(ok(await h.call("diagnostics")).activeTool, "selection", "the next key reached the canvas");
+  });
+
+  const dot = { type: "ellipse", id: "dot", x: 900, y: 200, width: 20, height: 20 };
+
+  await t.test("a click on the canvas closes the empty input and keeps the toast; typed text keeps the input open",
+    async () => {
+    await ask("Add a dot");
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [dot] }));
+    await answer({ status: "done", message: "I added a dot." });
+    await p.keyboard.type("x");
+    await p.mouse.click(900, 600);
+    assert.equal(await exists(".ai-input"), true, "typed text keeps the input open");
+    await p.fill(".ai-input input", "");
+    await p.mouse.click(900, 600);
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "the empty input closed");
+    assert.deepEqual(await toast(), { message: "I added a dot.", action: "Undo" }, "the toast and its Undo stay");
+    await p.click(".ai-toast-action");
+    await waitFor(async () => (await count()) === 1, 3000, "undone");
+  });
+
+  await t.test("keyboard on the toast: Undo keeps the keyboard in the input, Escape closes the input", async () => {
+    const fieldIsFocused = () => p.evaluate(() => document.activeElement === document.querySelector(".ai-input input"));
+    await ask("Add a dot");
+    // a new id: the undone dot is still in the scene, deleted
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [{ ...dot, id: "dot2" }] }));
+    await answer({ status: "done", message: "I added a dot." });
+    await p.focus(".ai-toast-action");
+    await p.keyboard.press("Enter");
+    await waitFor(async () => (await count()) === 1, 3000, "undone");
+    assert.equal(await exists(".ai-input"), true);
+    assert.equal(await fieldIsFocused(), true, "the keyboard is back in the field, not on the page");
+
+    await ask("Fail");
+    await answer({ error: "agent_failed" });
+    await p.focus(".ai-toast-action");
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "Escape on the toast's button closed the input");
+    assert.equal((await toast()).action, "Try Again", "the toast stays");
+  });
+
+  await t.test("Cancel from the keyboard: the input opens again with the keyboard", async () => {
+    const cancels = () => h.messages.filter((m) => m.type === "aiCancel").length;
+    await ask("Stop this");
+    const cancelsBefore = cancels();
+    await p.focus(".ai-pill-cancel");
+    await p.keyboard.press("Enter");
+    await waitFor(() => cancels() === cancelsBefore + 1, 3000, "aiCancel");
+    await answer({ error: "cancelled" });
+    const focused = await p.evaluate(() => document.activeElement === document.querySelector(".ai-input input"));
+    assert.equal(focused, true);
+  });
+
+  await t.test("a long toast under the input never covers it", async () => {
+    await ask("Add a box low on the canvas");
+    // right of where the toasts go, low enough that the input under it reaches a long toast
+    const low = {
+      type: "rectangle", id: "low", x: 1050, y: 605, width: 100, height: 50,
+      backgroundColor: "#a5d8ff", fillStyle: "solid",
+    };
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [low] }));
+    const message = "I added a box near the bottom of the canvas, to the right of everything else. ".repeat(4);
+    await answer({ status: "done", message: message.trim() });
+    // typed text keeps the input open while the box is selected: the input moves under it
+    await p.keyboard.type("x");
+    await p.mouse.click(1100, 630);
+    const isUnderBox = async () => Math.abs((await rect(".ai-input")).top - (655 + 4 + 12)) < 1;
+    await waitFor(isUnderBox, 3000, "input under the box");
+    const toastBox = await rect(".ai-toast");
+    const inputBox = await rect(".ai-input");
+    assert.ok(toastBox.height > 36, `the message wraps: ${toastBox.height}`);
+    const overlaps = toastBox.bottom > inputBox.top && toastBox.top < inputBox.bottom;
+    assert.equal(overlaps, false, `toast ${JSON.stringify(toastBox)}, input ${JSON.stringify(inputBox)}`);
+    await p.fill(".ai-input input", "");
+    await p.click(".ai-button");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
+    await p.keyboard.press("Delete");
+    await waitFor(async () => (await count()) === 1, 3000, "the low box deleted");
   });
 
   await t.test("every failure kind has its toast; a malformed answer counts as agent_failed", async () => {
@@ -1255,7 +1404,10 @@ test("AI requests", async (t) => {
       assert.deepEqual(await answer(result), { message, action }, JSON.stringify(result));
     }
     await p.click(".ai-button");
-    assert.equal(await exists(".ai-toast"), false, "opening the input clears the toast");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "the AI button closes the input");
+    assert.equal(await exists(".ai-toast"), true, "the toast stays");
+    await p.click(".ai-button");
+    assert.equal(await exists(".ai-toast"), false, "opening the input again clears the toast");
     await p.keyboard.press("Escape");
   });
 
@@ -1306,8 +1458,8 @@ test("AI requests", async (t) => {
   });
 
   await t.test("Cancel while the screenshot is taken: nothing is sent", async () => {
-    await p.mouse.click(700, 700);
-    await p.click(".ai-button");
+    await p.mouse.click(900, 600);
+    await openInput();
     await p.keyboard.type("Never mind");
     const before = sends().length;
     // Enter starts the request; Cancel is pressed before the screenshot is ready
@@ -1323,6 +1475,8 @@ test("AI requests", async (t) => {
   });
 
   await t.test("a result nobody waits for is ignored", async () => {
+    // the last result's toast and input are cleared first: the AI button closes, opens, Escape closes
+    await p.click(".ai-button");
     await p.click(".ai-button");
     await p.keyboard.press("Escape");
     ok(await h.call("ai_result", { status: "done", message: "late" }));
@@ -1839,7 +1993,10 @@ test("AI draft and lock", async (t) => {
   const version = async () => ok(await h.call("diagnostics")).sceneVersion;
   const ask = async (request) => {
     const before = sends().length;
-    if (await exists(".ai-floating-button")) {
+    // the input the last result left open, else the floating button or the toolbar's
+    if (await exists(".ai-input")) {
+      await p.click(".ai-input input");
+    } else if (await exists(".ai-floating-button")) {
       await p.click(".ai-floating-button");
     } else {
       await p.click(".ai-button");
@@ -1848,15 +2005,22 @@ test("AI draft and lock", async (t) => {
     await p.keyboard.press("Enter");
     await waitFor(() => sends().length > before, 5000, `aiSend "${request}"`);
   };
+  // These tests work on the canvas after a result: the input it leaves open is closed (Escape), so
+  // the keys they press reach the canvas, not the input's text field.
   const answer = async (result) => {
     ok(await h.call("ai_result", result));
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
+    if (await exists(".ai-input")) {
+      await p.press(".ai-input input", "Escape");
+    }
   };
   const TOP = 40;
   const click = (x, y, options) => p.mouse.click(x, y + TOP, options);
+  /** A selection shows the floating AI button, or the chip in the input the last result left open. */
+  const showsSelection = async () => (await exists(".ai-floating-button")) || (await exists(".ai-chip"));
   const select = async (x, y) => {
     await click(x, y);
-    await waitFor(() => exists(".ai-floating-button"), 3000, `selected at ${x},${y}`);
+    await waitFor(showsSelection, 3000, `selected at ${x},${y}`);
   };
   const drag = async ([x1, y1], [x2, y2]) => {
     await p.mouse.move(x1, y1 + TOP);
@@ -1931,7 +2095,7 @@ test("AI draft and lock", async (t) => {
       await answer(result);
       assert.equal((await saved()).json, before.json, `${result.error}: canvas unchanged`);
       assert.equal(await version(), versionBefore, `${result.error}: not even a version bump`);
-      assert.equal(await exists(".ai-floating-button"), true, `${result.error}: the selection is back`);
+      assert.equal(await showsSelection(), true, `${result.error}: the selection is back`);
       const late = await h.call("add_elements", { elements: [box("late", 0, 0)] });
       assert.equal(late.ok, false, `${result.error}: a tool call after the result is refused`);
       await click(900, 600);
@@ -2040,7 +2204,7 @@ test("AI draft and lock", async (t) => {
     assert.equal(cancelled, true);
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
     assert.equal(await exists(".ai-locked"), false);
-    assert.equal(await exists(".ai-floating-button"), true, "the selection is back");
+    assert.equal(await showsSelection(), true, "the selection is back");
     assert.equal((await saved()).json, before.json);
     assert.equal((await h.call("get_scene")).ok, false, "no draft left open");
   });
@@ -2079,6 +2243,7 @@ test("AI draft and lock", async (t) => {
     await p.mouse.move(350, TOP + uY + 190, { steps: 3 });
     await p.mouse.up();
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
+    assert.equal(await exists(".ai-input"), false, "the user was dragging: the input doesn't take the keyboard");
     assert.equal((await saved()).byId.u.y, uY + 150, "the whole drag");
     assert.ok((await saved()).byId.m);
     ok(await h.call("edit", { action: "undo" }));

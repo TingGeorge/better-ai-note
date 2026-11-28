@@ -3,7 +3,7 @@
 // messages in native.ts); the page never talks to the server. While it runs, the AI's tools work on
 // a draft (draft.ts) and the elements handed to it are locked (lock.ts).
 // Voice input is dictation: the shell records, the text lands in the input, the user sends it.
-// Design: Figma Canvas 1–10, and the agent-drawn A1–A4 and V1–V4 (docs/figma/README.md).
+// Design: Figma Canvas 1–10, and the agent-drawn A1–A6 and V1–V4 (docs/figma/README.md).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -51,7 +51,8 @@ type Toast = {
 
 type Phase =
   | { name: "idle" }
-  | { name: "input" }
+  /** toast: the last request's result, shown under the input that stays open for the next one. */
+  | { name: "input"; toast?: Toast }
   | { name: "working"; ids: string[] }
   | { name: "toast"; toast: Toast };
 
@@ -95,9 +96,13 @@ const PLACEHOLDER_GAP = 33;
 const WINDOW_MARGIN = 16;
 /** Figma Canvas 4: the centred input sits 12 px above the status bar (ai.css). */
 const CENTRED_INPUT_GAP = 12;
-/** The toast: 36 px high, 16 px above the canvas's bottom edge (ai.css --canvas-bottom-inset). */
+/** The toast: 36 px high (one line), 16 px above the canvas's bottom edge (ai.css --canvas-bottom-inset). */
 const TOAST_HEIGHT = 36;
 const TOAST_GAP = 16;
+/** The toast's message, which describes the open input's field (aria-describedby). */
+const TOAST_MESSAGE_ID = "ai-toast-message";
+/** Keys that only move the keyboard or wait for another key: they don't act on the canvas. */
+const KEYS_NOT_ACTING = ["Tab", "Shift", "Meta", "Control", "Alt"];
 
 /** Claude scales larger images down to this long edge anyway. */
 const SCREENSHOT_MAX_SIZE = 1568;
@@ -163,6 +168,8 @@ export function AiPanel({ api }: { api: Api }) {
   const [lastRequest, setLastRequest] = useState<AiRequest | null>(null);
   /** Cancel was pressed during the current request (it can be before the aiSend went out). */
   const cancelPressed = useRef(false);
+  /** The user pressed a key or the pointer on the canvas during the current request. */
+  const actedOnCanvas = useRef(false);
   /** The server said the current request waits for the note's memory (memory_status). */
   const [organizingMemory, setOrganizingMemory] = useState(false);
   const [voice, setVoice] = useState<Voice>({ name: "off" });
@@ -174,7 +181,21 @@ export function AiPanel({ api }: { api: Api }) {
   const view = useCanvasView(api, phase.name === "working" ? phase.ids : []);
   const toolbarRow = useToolbarRow();
   const isWorking = phase.name === "working";
-  const offersUndo = phase.name === "toast" && phase.toast.action === "undo";
+  const isInputOpen = phase.name === "input";
+  const resultToast = phase.name === "toast" || phase.name === "input" ? phase.toast : undefined;
+  const offersUndo = resultToast?.action === "undo";
+
+  // The toast's real height: a long message wraps onto more lines, and the toast under the open
+  // input must not cover it (toastPositionUnderInput). Measured before paint, after every render
+  // (the width follows the window).
+  const toastBox = useRef<HTMLDivElement>(null);
+  const [toastHeight, setToastHeight] = useState(TOAST_HEIGHT);
+  useLayoutEffect(() => {
+    const height = toastBox.current?.getBoundingClientRect().height;
+    if (height !== undefined && height !== toastHeight) {
+      setToastHeight(height);
+    }
+  });
 
   // The shell's answer (see the AI messages in native.ts). Only a running request takes it.
   useEffect(() => {
@@ -190,18 +211,47 @@ export function AiPanel({ api }: { api: Api }) {
       const done = toast.action === "undo";
       // Closed now, so no tool call reaches the draft while the apply waits for a gesture.
       const draft = closeDraft();
+      const landedMidGesture = isGestureRunning(api);
       afterGesture(api, () => {
         const changed = endRequest(api, draft, handedOverIds, done);
         if (done && !changed) {
           delete toast.action;
         }
-        setPhase({ name: "toast", toast });
+        setPhase(phaseAfterRequest(toast, landedMidGesture || actedOnCanvas.current));
       });
     };
     window.addEventListener("ai-result", onResult);
     return () => window.removeEventListener("ai-result", onResult);
     // phase.ids does not change while the request runs.
   }, [api, isWorking]);
+
+  // Someone who pressed a tool key, Space to pan, or the pointer on the canvas while the request ran
+  // is busy there when the result lands: the input must not take their next keys. A pan is not in
+  // isGestureRunning (Excalidraw keeps it private, and cursorButton stays "up" during it); its
+  // pointerdown or Space press is caught here.
+  useEffect(() => {
+    if (!isWorking) {
+      return;
+    }
+
+    const onCanvasAction = (e: Event) => {
+      const target = e.target;
+      const isOnCanvas = target instanceof Element && !!target.closest(".excalidraw-container");
+      // The toolbar's AI button sits in Excalidraw's toolbar but is the AI's own.
+      const isAiButton = target instanceof Element && !!target.closest(".ai-button");
+      const isNotActingKey = e instanceof window.KeyboardEvent && KEYS_NOT_ACTING.includes(e.key);
+      // isTrusted: the Edit menu's keys (bridge.ts pressKey) are not the user on the canvas.
+      if (e.isTrusted && isOnCanvas && !isAiButton && !isNotActingKey) {
+        actedOnCanvas.current = true;
+      }
+    };
+    document.addEventListener("keydown", onCanvasAction, true);
+    document.addEventListener("pointerdown", onCanvasAction, true);
+    return () => {
+      document.removeEventListener("keydown", onCanvasAction, true);
+      document.removeEventListener("pointerdown", onCanvasAction, true);
+    };
+  }, [isWorking]);
 
   // The server's memory_status (CanvasController.swift): only a running request takes it.
   useEffect(() => {
@@ -281,7 +331,6 @@ export function AiPanel({ api }: { api: Api }) {
 
   // The input closing (Escape, the AI button, another note, the panel going away) ends the
   // recording, also before voice_started: an Allow in the permission dialog would record unseen.
-  const isInputOpen = phase.name === "input";
   useEffect(() => {
     if (!isInputOpen) {
       return;
@@ -316,10 +365,11 @@ export function AiPanel({ api }: { api: Api }) {
         return;
       }
       setPhase((current) => {
-        if (current.name !== "toast") {
+        const hasToast = current.name === "toast" || current.name === "input";
+        if (!hasToast || !current.toast) {
           return current;
         }
-        return { name: "toast", toast: { icon: current.toast.icon, message: current.toast.message } };
+        return { ...current, toast: { icon: current.toast.icon, message: current.toast.message } };
       });
     });
   }, [api, offersUndo]);
@@ -328,17 +378,18 @@ export function AiPanel({ api }: { api: Api }) {
   // closes (Escape, Send, the AI button).
   const inputWasOpen = useRef(false);
   useEffect(() => {
-    if (inputWasOpen.current && phase.name !== "input") {
+    if (inputWasOpen.current && !isInputOpen) {
       focusCanvas();
     }
-    inputWasOpen.current = phase.name === "input";
-  }, [phase.name]);
+    inputWasOpen.current = isInputOpen;
+  }, [isInputOpen]);
 
   const send = async (request: AiRequest) => {
     setLastRequest(request);
     setPhase({ name: "working", ids: request.ids });
     setOrganizingMemory(false);
     cancelPressed.current = false;
+    actedOnCanvas.current = false;
     // The draft is taken before the lock, so it holds the elements as they are, unlocked.
     openDraft(api);
     lockForRequest(api, request.ids);
@@ -348,14 +399,14 @@ export function AiPanel({ api }: { api: Api }) {
     } catch (e) {
       console.error("AI request: the screenshot failed", e);
       endRequest(api, closeDraft(), request.ids, false);
-      setPhase({ name: "toast", toast: FAILURES.agent_failed });
+      setPhase(phaseAfterRequest(FAILURES.agent_failed, isGestureRunning(api) || actedOnCanvas.current));
       return;
     }
 
     // The app has nothing to cancel yet, so the page answers the Cancel itself.
     if (cancelPressed.current) {
       endRequest(api, closeDraft(), request.ids, false);
-      setPhase({ name: "toast", toast: FAILURES.cancelled });
+      setPhase(phaseAfterRequest(FAILURES.cancelled, isGestureRunning(api) || actedOnCanvas.current));
       return;
     }
 
@@ -372,8 +423,45 @@ export function AiPanel({ api }: { api: Api }) {
     if (phase.name === "working") {
       return;
     }
-    setPhase(phase.name === "input" ? { name: "idle" } : { name: "input" });
+    if (isInputOpen) {
+      closeInput();
+      return;
+    }
+    // Opening it from a toast dismisses the toast: that is how a toast goes away.
+    setPhase({ name: "input" });
   };
+
+  /** The last result stays on screen without the input (Escape, the AI button). */
+  const closeInput = () => {
+    setPhase(resultToast ? { name: "toast", toast: resultToast } : { name: "idle" });
+  };
+
+  // Escape on a toast's button under the open input closes the input, like Escape in it.
+  const closeInputOnEscape = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (isInputOpen && e.key === "Escape") {
+      e.stopPropagation();
+      closeInput();
+    }
+  };
+
+  // Owner's decision: a pointer-down on the canvas closes the input while nothing is typed in it
+  // (the result's toast and its Undo stay). Typed text, or a recording, keeps it open.
+  const closesOnCanvasClick = isInputOpen && draft === "" && voice.name === "off";
+  useEffect(() => {
+    if (!closesOnCanvasClick) {
+      return;
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      const isCanvas = e.target instanceof HTMLCanvasElement && !!e.target.closest(".excalidraw-container");
+      if (isCanvas) {
+        closeInput();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+    // closeInput reads resultToast: re-registered when it changes.
+  }, [closesOnCanvasClick, resultToast]);
 
   const startVoice = () => {
     if (voiceId.current !== null) {
@@ -418,9 +506,16 @@ export function AiPanel({ api }: { api: Api }) {
   };
 
   const runToastAction = (action: Toast["action"]) => {
-    setPhase({ name: "idle" });
+    // Undo keeps the input open for the next question; Try Again sends, Setup covers the window.
+    const keepsInput = isInputOpen && action === "undo";
+    setPhase(keepsInput ? { name: "input" } : { name: "idle" });
     if (action === "undo") {
       document.querySelector<HTMLButtonElement>('[data-testid="button-undo"]')?.click();
+    }
+    // Undo pressed from the keyboard: its button goes away with the toast, so the keyboard goes back
+    // to the input (the Stop button while recording), not to the page.
+    if (keepsInput) {
+      document.querySelector<HTMLElement>(".ai-input input, .ai-input .ai-stop")?.focus({ preventScroll: true });
     }
     if (action === "retry" && lastRequest) {
       const existing = new Set(api.getSceneElements().map((e) => e.id));
@@ -433,6 +528,8 @@ export function AiPanel({ api }: { api: Api }) {
 
   const isResting = phase.name === "idle" || phase.name === "toast";
   const showFloatingButton = !!view.selection && !view.editingText && isResting;
+  const showsResultToast = !!resultToast && !(isInputOpen && voiceToast);
+  const showsToastUnderInput = isInputOpen && (showsResultToast || !!voiceToast);
 
   return (
     <>
@@ -443,7 +540,7 @@ export function AiPanel({ api }: { api: Api }) {
             <button
               className="ai-button"
               aria-label={TEXT.ai}
-              aria-expanded={phase.name === "input"}
+              aria-expanded={isInputOpen}
               onClick={toggleInput}
             >
               {SparklesIcon}
@@ -462,16 +559,17 @@ export function AiPanel({ api }: { api: Api }) {
           {SparklesIcon}
         </button>
       )}
-      {phase.name === "input" && (
+      {isInputOpen && (
         <AiInput
           draft={draft}
           selectedCount={view.selectedIds.length}
           selection={view.selection}
           area={view.area}
           voice={voice}
+          describedBy={showsToastUnderInput ? TOAST_MESSAGE_ID : undefined}
           onDraft={setDraft}
           onSend={sendDraft}
-          onClose={() => setPhase({ name: "idle" })}
+          onClose={closeInput}
           onMicrophone={startVoice}
           onStop={stopVoice}
         />
@@ -491,7 +589,7 @@ export function AiPanel({ api }: { api: Api }) {
       )}
       {/* Always mounted: screen readers announce what appears in a live region, not a region that
           appears already filled. */}
-      <div role="status" onMouseDown={keepFocus}>
+      <div role="status" onMouseDown={keepFocus} onKeyDown={closeInputOnEscape}>
         {phase.name === "working" && (
           <div className="ai-pill">
             {SpinnerIcon}
@@ -502,32 +600,45 @@ export function AiPanel({ api }: { api: Api }) {
             </button>
           </div>
         )}
-        {phase.name === "toast" && (
-          <div className={`ai-toast${phase.toast.action ? "" : " no-action"}`}>
-            {phase.toast.icon === "ai" ? SparklesIcon : ErrorIcon}
-            <span className="ai-toast-message">{phase.toast.message}</span>
-            {phase.toast.action && (
+        {/* A voice failure takes the result's place under the open input until it is dealt with. */}
+        {showsResultToast && resultToast && (
+          <div
+            ref={toastBox}
+            className={`ai-toast${resultToast.action ? "" : " no-action"}`}
+            style={isInputOpen ? toastPositionUnderInput(view.selection, view.area, toastHeight) : undefined}
+          >
+            {resultToast.icon === "ai" ? SparklesIcon : ErrorIcon}
+            <span id={TOAST_MESSAGE_ID} className="ai-toast-message">
+              {resultToast.message}
+            </span>
+            {resultToast.action && (
               <>
                 <div className="ai-divider" />
-                <button className="ai-toast-action" onClick={() => runToastAction(phase.toast.action)}>
-                  {TEXT.actions[phase.toast.action]}
+                <button className="ai-toast-action" onClick={() => runToastAction(resultToast.action)}>
+                  {TEXT.actions[resultToast.action]}
                 </button>
               </>
             )}
           </div>
         )}
         {/* V2–V4: the input stays open above the toast. */}
-        {phase.name === "input" && voiceToast && (
-          <div className="ai-toast" style={voiceToastPosition(view.selection, view.area)}>
+        {isInputOpen && voiceToast && (
+          <div
+            ref={toastBox}
+            className="ai-toast"
+            style={toastPositionUnderInput(view.selection, view.area, toastHeight)}
+          >
             {ErrorIcon}
-            <span className="ai-toast-message">{voiceToast.message}</span>
+            <span id={TOAST_MESSAGE_ID} className="ai-toast-message">
+              {voiceToast.message}
+            </span>
             <div className="ai-divider" />
             <button className="ai-toast-action" onClick={() => runVoiceAction(voiceToast.action)}>
               {TEXT.voiceActions[voiceToast.action]}
             </button>
           </div>
         )}
-        {phase.name === "input" && <span className="ai-visually-hidden">{voiceAnnouncement}</span>}
+        {isInputOpen && <span className="ai-visually-hidden">{voiceAnnouncement}</span>}
       </div>
     </>
   );
@@ -539,6 +650,8 @@ function AiInput(props: {
   selection: Box | null;
   area: Box;
   voice: Voice;
+  /** The toast under the input, read with the field: it lands as the field takes the keyboard. */
+  describedBy: string | undefined;
   onDraft: (text: string) => void;
   onSend: () => void;
   onClose: () => void;
@@ -656,6 +769,7 @@ function AiInput(props: {
           <input
             ref={field}
             aria-label={TEXT.input}
+            aria-describedby={props.describedBy}
             readOnly={isTranscribing}
             value={isTranscribing ? "" : draft}
             placeholder={placeholderFor(isTranscribing, selectedCount)}
@@ -774,12 +888,14 @@ function inputTop(selection: Box | null, area: Box) {
 }
 
 /**
- * A voice toast stays where the toasts go unless the input reaches down into that place (nothing
- * selected, or a selection low on screen): then it sits 12 px above the input. Not in the design.
+ * A toast under the open input (a voice failure, the last result) stays where the toasts go unless
+ * the input reaches down into that place (nothing selected, or a selection low on screen): then it
+ * sits 12 px above the input. The last result: A5 (nothing selected) and A6 (under the selection)
+ * on the Figma page 缺少的畫面; the voice failures follow the same rule.
  */
-function voiceToastPosition(selection: Box | null, area: Box) {
+function toastPositionUnderInput(selection: Box | null, area: Box, toastHeight: number) {
   const top = inputTop(selection, area);
-  const toastTop = area.bottom - TOAST_GAP - TOAST_HEIGHT;
+  const toastTop = area.bottom - TOAST_GAP - toastHeight;
   if (top + INPUT_HEIGHT <= toastTop) {
     return undefined;
   }
@@ -833,6 +949,27 @@ function floatingButtonPosition(selection: Box, area: Box) {
     left: clamp(selection.right + SELECTION_PADDING + FLOATING_BUTTON_GAP_X, area.left + WINDOW_MARGIN, maxLeft),
     top: clamp(selection.top - SELECTION_PADDING - FLOATING_BUTTON_RISE, area.top + WINDOW_MARGIN, maxTop),
   };
+}
+
+/** The canvas, and the AI's own buttons: focus there after a request leaves the keyboard free. */
+const AI_OR_CANVAS_FOCUS = ".excalidraw-container, .ai-button, .ai-pill-cancel, .ai-toast-action";
+
+/**
+ * A request has ended: the input opens again under its toast, with the keyboard, for the next
+ * question (A5, A6). Not while the user is busy elsewhere (userIsBusy: they dragged, drew, pressed a
+ * key or the pointer on the canvas during the request; or they are typing in a label or a panel):
+ * then only the toast, so nothing takes their keyboard.
+ */
+function phaseAfterRequest(toast: Toast, userIsBusy: boolean): Phase {
+  const focused = document.activeElement;
+  // The canvas has the focus after Send; the AI's own buttons after a click on them or Tab to them
+  // (the toolbar's AI button, Cancel, a toast's action).
+  const isOnCanvasOrAi = !!focused?.matches(AI_OR_CANVAS_FOCUS);
+  const keyboardIsFree = !focused || focused === document.body || isOnCanvasOrAi;
+  if (userIsBusy || !keyboardIsFree) {
+    return { name: "toast", toast };
+  }
+  return { name: "input", toast };
 }
 
 /** The Done toast's text when the model ended without a final message. */
