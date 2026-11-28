@@ -236,6 +236,93 @@ test("bridge operations", async (t) => {
   });
 });
 
+test("update: text for a shape without a label becomes its label and moves with it", async (t) => {
+  const h = await startHarness();
+  t.after(() => h.close());
+  const centre = (e) => [Math.round(e.x + e.width / 2), Math.round(e.y + e.height / 2)];
+  const elements = async () => JSON.parse(ok(await h.call("get_scene_json")).json).elements;
+  ok(await callAsApp(h, "add_elements", {
+    elements: [
+      { type: "ellipse", id: "o", x: 0, y: 0, width: 160, height: 100 },
+      { type: "arrow", id: "a", x: 0, y: 300, points: [[0, 0], [200, 0]] },
+      { type: "line", id: "l", x: 0, y: 400 },
+    ],
+  }));
+
+  ok(await callAsApp(h, "update_elements", { updates: [{ id: "o", text: "hi" }, { id: "a", text: "go" }] }));
+
+  const added = await elements();
+  const label = added.find((e) => e.containerId === "o");
+  assert.equal(label.type, "text");
+  assert.equal(label.originalText, "hi");
+  assert.deepEqual(added.find((e) => e.id === "o").boundElements, [{ type: "text", id: label.id }]);
+  assert.deepEqual(centre(label), centre(added.find((e) => e.id === "o")), "the new label is centred");
+  assert.equal(added.find((e) => e.containerId === "a")?.originalText, "go", "an arrow gets a label too");
+
+  ok(await callAsApp(h, "update_elements", { updates: [{ id: "o", x: 300, y: 200 }] }));
+
+  const moved = await elements();
+  const ellipse = moved.find((e) => e.id === "o");
+  assert.equal(ellipse.x, 300);
+  assert.deepEqual(centre(moved.find((e) => e.id === label.id)), centre(ellipse), "the label moved with the ellipse");
+
+  // a line can't hold a label in Excalidraw: the AI is told so instead
+  const refused = await callAsApp(h, "update_elements", { updates: [{ id: "l", text: "no" }] });
+  assert.match(refused.error, /can't hold a label/);
+  const refusedEmpty = await callAsApp(h, "update_elements", { updates: [{ id: "l", text: "" }] });
+  assert.match(refusedEmpty.error, /can't hold a label/);
+
+  // A long label wraps and grows its shape exactly as add_elements does for the same text and shape,
+  // also with a fontSize (and the add_elements label form) in the same update.
+  const long = "a long label that has to wrap";
+  ok(await callAsApp(h, "add_elements", {
+    elements: [
+      { type: "rectangle", id: "made", x: 600, y: 0, width: 100, height: 60, label: { text: long } },
+      { type: "rectangle", id: "narrow", x: 800, y: 0, width: 100, height: 60 },
+      { type: "rectangle", id: "madeBig", x: 600, y: 300, width: 100, height: 60, label: { text: long, fontSize: 36 } },
+      { type: "rectangle", id: "big", x: 800, y: 300, width: 100, height: 60 },
+    ],
+  }));
+
+  ok(await callAsApp(h, "update_elements", {
+    updates: [
+      { id: "narrow", text: long },
+      { id: "big", label: { text: long }, fontSize: 36, strokeColor: "#e03131", angle: 0.5 },
+    ],
+  }));
+
+  const wrapped = await elements();
+  const shape = (id) => wrapped.find((e) => e.id === id);
+  const labelOf = (id) => wrapped.find((e) => e.containerId === id);
+  const size = (e) => [Math.round(e.width), Math.round(e.height)];
+  for (const [mine, theirs] of [["narrow", "made"], ["big", "madeBig"]]) {
+    assert.equal(labelOf(mine).text, labelOf(theirs).text, `${mine} wraps like add_elements`);
+    assert.deepEqual(size(labelOf(mine)), size(labelOf(theirs)), `${mine}'s label has add_elements' size`);
+    assert.deepEqual(size(shape(mine)), size(shape(theirs)), `${mine} grew like add_elements`);
+  }
+  assert.ok(shape("narrow").height > 60, "the shape grew to fit its label");
+  assert.equal(labelOf("big").fontSize, 36);
+  assert.equal(labelOf("big").strokeColor, "#e03131", "the label takes the colour set in the same update");
+  assert.equal(labelOf("big").angle, 0.5, "and the angle");
+
+  // An arrow attached to a shape that grows to fit its new label stays on that shape's edge.
+  ok(await callAsApp(h, "add_elements", {
+    elements: [
+      { type: "rectangle", id: "top", x: 0, y: 600, width: 100, height: 60 },
+      { type: "rectangle", id: "bottom", x: 0, y: 900, width: 100, height: 60 },
+      { type: "arrow", id: "down", start: { id: "top" }, end: { id: "bottom" } },
+    ],
+  }));
+
+  ok(await callAsApp(h, "update_elements", { updates: [{ id: "top", text: long }] }));
+
+  const routed = await elements();
+  const top = routed.find((e) => e.id === "top");
+  const arrow = routed.find((e) => e.id === "down");
+  assert.ok(top.height > 60, "the shape grew");
+  assert.equal(Math.round(arrow.y), Math.round(top.y + top.height + 6), "the arrow starts ARROW_GAP (6) below the grown edge");
+});
+
 test("restores the saved session", async (t) => {
   const scene = {
     type: "excalidraw",

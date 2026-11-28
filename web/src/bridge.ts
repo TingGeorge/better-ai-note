@@ -141,6 +141,8 @@ function setLibrary(api: Api, p: Params) {
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const BINDABLE = new Set(["rectangle", "ellipse", "diamond", "text", "image", "frame", "magicframe", "embeddable", "iframe"]);
 const ARROW_GAP = 6;
+/** The elements Excalidraw lets hold a label (its isTextBindableContainer). */
+const LABEL_CONTAINERS = new Set(["rectangle", "ellipse", "diamond", "arrow"]);
 
 function randomId() {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -454,20 +456,91 @@ function updateElements(api: Api, p: Params) {
   const explicitlyPlaced = new Set<string>();
   const relayout = new Set<string>(); // containers whose label must be re-centred
   const refreshText = new Set<string>(); // text elements whose size must be recomputed
+  const addedLabels: string[] = []; // labels made for shapes that had none
 
   for (const u of updates) {
-    const el = u && typeof u.id === "string" ? cur.get(u.id) : undefined;
+    let el = u && typeof u.id === "string" ? cur.get(u.id) : undefined;
     if (!el || el.isDeleted) throw new Error(`no element with id "${u?.id}"`);
+
+    // `label` may be a string or add_elements' {text} object.
+    let newText = "text" in u ? u.text : u.label;
+    if (newText && typeof newText === "object") {
+      newText = newText.text;
+    }
+    if (newText !== undefined && typeof newText !== "string") {
+      throw new Error("`text` must be a string");
+    }
+    if (typeof newText === "string" && !newText.trim()) {
+      newText = "";
+    }
+
     const patch: Params = {};
     for (const k of UPDATABLE) if (k in u) patch[k] = u[k];
     if ("fontFamily" in patch) patch.fontFamily = handDrawnFont(patch.fontFamily);
-    const isContainer = el.type !== "text" && !!boundTextOf(el, cur);
-    if (isContainer && "fontSize" in patch) {
-      const t = boundTextOf(el, cur)!;
-      put(t.id, { fontSize: patch.fontSize });
-      refreshText.add(t.id);
+
+    const canHoldLabel = el.type === "text" || LABEL_CONTAINERS.has(el.type) || !!boundTextOf(el, cur);
+    if (newText !== undefined && !canHoldLabel) {
+      if (el.type === "frame" || el.type === "magicframe") {
+        throw new Error(`"${el.id}" is a frame: set its title with \`name\` instead of \`text\``);
+      }
+      const article = /^[aeiou]/.test(el.type) ? "an" : "a";
+      throw new Error(`${article} ${el.type} ("${el.id}") can't hold a label; add a separate text element instead`);
+    }
+
+    // Text for a shape or arrow without a label becomes its label (as add_elements makes one), so
+    // it moves with the shape. Built from the patched shape, so it gets the new colour, angle, font.
+    const needsLabel = !!newText && el.type !== "text" && !boundTextOf(el, cur);
+    if (needsLabel) {
+      const shape = { ...el, ...patch };
+      const skeleton: El = {
+        type: "text",
+        text: newText,
+        x: shape.x,
+        y: shape.y,
+        containerId: el.id,
+        textAlign: "center",
+        verticalAlign: "middle",
+        strokeColor: shape.strokeColor,
+        // Same fields Excalidraw copies when the user types a label into a shape.
+        angle: shape.angle,
+        groupIds: shape.groupIds,
+        frameId: shape.frameId,
+        // The draft holds no request lock, so this is the user's own lock on the shape.
+        locked: shape.locked,
+      };
+      // Set here too, so the label gets the line height of its font as in add_elements.
+      if ("fontSize" in patch) {
+        skeleton.fontSize = patch.fontSize;
+      }
+      if ("fontFamily" in patch) {
+        skeleton.fontFamily = patch.fontFamily;
+      }
+      const [newLabel] = convertToExcalidrawElements([skeleton]);
+      cur.set(newLabel.id, newLabel);
+      addedLabels.push(newLabel.id);
+
+      // A text ref left here points at a deleted label; boundTextOf reads only the first one.
+      const otherRefs = (el.boundElements ?? []).filter((b: El) => b.type !== "text");
+      put(el.id, { boundElements: [...otherRefs, { type: "text", id: newLabel.id }] });
+      el = cur.get(el.id);
+    }
+
+    // A label's font is its own; its angle and group follow the shape's.
+    const label = el.type !== "text" ? boundTextOf(el, cur) : undefined;
+    const labelPatch: Params = {};
+    for (const k of ["fontSize", "fontFamily", "angle", "groupIds"]) {
+      if (label && k in patch) {
+        labelPatch[k] = patch[k];
+      }
+    }
+    if (Object.keys(labelPatch).length) {
+      put(label.id, labelPatch);
+    }
+    if ("fontSize" in labelPatch || "fontFamily" in labelPatch) {
+      refreshText.add(label.id);
       relayout.add(el.id);
       delete patch.fontSize;
+      delete patch.fontFamily;
     }
     if ("points" in patch) Object.assign(patch, sizeFromPoints(patch.points));
     const dx = "x" in patch ? patch.x - el.x : 0;
@@ -477,50 +550,76 @@ function updateElements(api: Api, p: Params) {
     if (dx || dy) moved.set(el.id, [dx, dy]);
     if ("width" in patch || "height" in patch || "points" in patch) relayout.add(el.id);
 
-    const newText = "text" in u ? u.text : "label" in u ? u.label : undefined;
     if (newText !== undefined) {
-      if (typeof newText !== "string") throw new Error("`text` must be a string");
       const target = el.type === "text" ? el : boundTextOf(el, cur);
-      if (!target) throw new Error(`element "${el.id}" has no text or label to change`);
-      put(target.id, { text: newText, originalText: newText });
-      refreshText.add(target.id);
-      if (target.containerId) relayout.add(target.containerId);
+
+      // Only empty text for a shape without a label has no target: there is nothing to change.
+      if (target) {
+        put(target.id, { text: newText, originalText: newText });
+        refreshText.add(target.id);
+        if (target.containerId) relayout.add(target.containerId);
+      }
     }
     if (el.type === "text" && ("fontSize" in patch || "fontFamily" in patch)) refreshText.add(el.id);
   }
 
-  // Labels follow their shapes; arrows follow the shapes they are attached to.
-  const arrowShift = new Map<string, { start?: [number, number]; end?: [number, number] }>();
-  for (const [id, [dx, dy]] of moved) {
-    const el = cur.get(id);
-    const label = boundTextOf(el, cur);
-    if (label && !explicitlyPlaced.has(label.id)) relayout.add(id);
-    for (const ref of el.boundElements ?? []) {
-      if (ref.type !== "arrow" || explicitlyPlaced.has(ref.id)) continue;
-      const a = cur.get(ref.id);
-      if (!a || a.isDeleted) continue;
-      const s = arrowShift.get(a.id) ?? {};
-      if (a.startBinding?.elementId === id) s.start = [dx, dy];
-      if (a.endBinding?.elementId === id) s.end = [dx, dy];
-      arrowShift.set(a.id, s);
+  // Arrows follow the shapes they are attached to (shape id -> how far it moved). Returns the
+  // arrows that changed.
+  const followShapes = (shifts: Map<string, [number, number]>) => {
+    const arrowShift = new Map<string, { start?: [number, number]; end?: [number, number] }>();
+    for (const [id, [dx, dy]] of shifts) {
+      for (const ref of cur.get(id).boundElements ?? []) {
+        if (ref.type !== "arrow" || explicitlyPlaced.has(ref.id)) {
+          continue;
+        }
+        const a = cur.get(ref.id);
+        if (!a || a.isDeleted) {
+          continue;
+        }
+        const s = arrowShift.get(a.id) ?? {};
+        if (a.startBinding?.elementId === id) {
+          s.start = [dx, dy];
+        }
+        if (a.endBinding?.elementId === id) {
+          s.end = [dx, dy];
+        }
+        arrowShift.set(a.id, s);
+      }
     }
-  }
-  for (const [id, s] of arrowShift) {
-    const a = cur.get(id);
-    const startEl = a.startBinding && cur.get(a.startBinding.elementId);
-    const endEl = a.endBinding && cur.get(a.endBinding.elementId);
-    if (a.points.length === 2 && startEl && endEl && startEl.id !== endEl.id) {
-      put(id, route(startEl, endEl));
-    } else {
+    const changedArrows: string[] = [];
+    for (const [id, s] of arrowShift) {
+      const a = cur.get(id);
+      const startEl = a.startBinding && cur.get(a.startBinding.elementId);
+      const endEl = a.endBinding && cur.get(a.endBinding.elementId);
       const [sdx, sdy] = s.start ?? [0, 0];
       const [edx, edy] = s.end ?? [0, 0];
-      const last = a.points.length - 1;
-      const points = a.points.map((pt: number[], i: number) =>
-        i === 0 ? [0, 0] : i === last ? [pt[0] + edx - sdx, pt[1] + edy - sdy] : [pt[0] - sdx, pt[1] - sdy],
-      );
-      put(id, { x: a.x + sdx, y: a.y + sdy, points, ...sizeFromPoints(points) });
+      if (a.points.length === 2 && startEl && endEl && startEl.id !== endEl.id) {
+        put(id, route(startEl, endEl));
+      } else if (sdx || sdy || edx || edy) {
+        const last = a.points.length - 1;
+        const points = a.points.map((pt: number[], i: number) =>
+          i === 0 ? [0, 0] : i === last ? [pt[0] + edx - sdx, pt[1] + edy - sdy] : [pt[0] - sdx, pt[1] - sdy],
+        );
+        put(id, { x: a.x + sdx, y: a.y + sdy, points, ...sizeFromPoints(points) });
+      } else {
+        continue;
+      }
+      changedArrows.push(id);
     }
-    if (boundTextOf(a, cur)) relayout.add(id);
+    return changedArrows;
+  };
+
+  // Labels follow their shapes; arrows follow the shapes they are attached to.
+  for (const id of moved.keys()) {
+    const label = boundTextOf(cur.get(id), cur);
+    if (label && !explicitlyPlaced.has(label.id)) {
+      relayout.add(id);
+    }
+  }
+  for (const id of followShapes(moved)) {
+    if (boundTextOf(cur.get(id), cur)) {
+      relayout.add(id);
+    }
   }
 
   // Resize changed texts (wrapping labels to their container), then centre labels.
@@ -531,21 +630,42 @@ function updateElements(api: Api, p: Params) {
       subset.push(t);
       if (t.containerId && cur.get(t.containerId)) subset.push(cur.get(t.containerId));
     }
-    for (const e of restoreElements(subset, null, { refreshDimensions: true }) as El[]) {
-      if (refreshText.has(e.id)) put(e.id, { text: e.text, width: e.width, height: e.height, x: e.x, y: e.y });
+    // refreshDimensions is skipped unless repairBindings is set (Excalidraw 0.18.1). The repairs
+    // only touch the restored copies, and only text and size are copied back from them.
+    const restored = restoreElements(subset, null, { refreshDimensions: true, repairBindings: true }) as El[];
+    for (const e of restored) {
+      if (refreshText.has(e.id)) {
+        put(e.id, { text: e.text, width: e.width, height: e.height, x: e.x, y: e.y });
+      }
     }
   }
+  const grown = new Map<string, [number, number]>();
   for (const id of relayout) {
     const container = cur.get(id);
     const label = container && boundTextOf(container, cur);
     if (!label) continue;
     const res = layoutBoundText(label, container);
     put(label.id, res.text);
-    if (res.container !== container) put(id, { height: res.container.height });
+    if (res.container !== container) {
+      put(id, { height: res.container.height });
+      grown.set(id, [0, 0]);
+    }
+  }
+
+  // A shape that grew to fit its label has new edges: its arrows are routed again.
+  // ponytail: only straight arrows bound at both ends are re-routed; a bent arrow or one bound at
+  // one end keeps its end where it was. Upgrade: move that end to edgePoint of the grown shape.
+  for (const id of followShapes(grown)) {
+    const arrow = cur.get(id);
+    const label = boundTextOf(arrow, cur);
+    if (label) {
+      put(label.id, layoutBoundText(label, arrow).text);
+    }
   }
 
   const strip = ({ version, versionNonce, updated, ...rest }: El) => rest;
-  const next = all.map((e) => (touched.has(e.id) ? newElementWith(e, strip(cur.get(e.id))) : e));
+  const changed = all.map((e) => (touched.has(e.id) ? newElementWith(e, strip(cur.get(e.id))) : e));
+  const next = [...changed, ...addedLabels.map((id) => cur.get(id))];
   draft.elements = next;
   const byId = new Map(next.map((e) => [e.id, e]));
   return { updated: updates.map((u) => summarize(byId.get(u.id), byId)) };

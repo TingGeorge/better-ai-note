@@ -108,7 +108,8 @@ const UPDATE_ELEMENTS =
   "a text element, or the label of a shape/arrow), fontSize, fontFamily, strokeColor, " +
   "backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, roundness, angle " +
   "(radians), points (arrows/lines), startArrowhead, endArrowhead, link, locked, groupIds, name " +
-  "(frames). Labels move with their shape and attached arrows are re-routed. Example: " +
+  "(frames). text on a shape or arrow with no label adds a centred label that moves with it. " +
+  "Labels move with their shape and attached arrows are re-routed. Example: " +
   '[{"id":"api","x":0,"y":200,"backgroundColor":"#b2f2bb"},{"id":"db","text":"Postgres"}]';
 
 const DELETE_ELEMENTS =
