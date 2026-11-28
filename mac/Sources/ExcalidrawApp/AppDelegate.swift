@@ -211,8 +211,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             let place = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
             return showError(
                 "“\(url.lastPathComponent)” can’t be found",
-                "It is no longer in \(place); it may have been renamed, moved or deleted. Open it from its new place "
-                    + "with File > Open….")
+                "It is no longer in \(place); it may have been renamed, moved or deleted. Use File > Open… to open it "
+                    + "from its new place.")
         }
 
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
