@@ -7545,6 +7545,19 @@ test("the shell's Ask AI… (⌘J) and Stop AI Request menu items, and the AI bu
     ok(await h.call("toggle_ai_input"));
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(await inputFocused(), null, "not under Settings");
+
+    const home = await startHarness({
+        session: { shellState: { note: null, recentNotes: [], claudeCode: { state: "found" } } },
+    });
+    t.after(() => home.close());
+    assert.equal(await home.page.evaluate(() => !!document.querySelector(".home")), true);
+    ok(await home.call("toggle_ai_input"));
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(
+        await home.page.evaluate(() => !!document.querySelector(".ai-input")),
+        false,
+        "no note open: nothing to ask about",
+    );
 });
 
 test("⌘W and File > Close with a panel up close the panel, not the note", async (t) => {

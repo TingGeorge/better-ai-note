@@ -1537,9 +1537,13 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
         window.dispatchEvent(new CustomEvent("memory-status", { detail: p }));
         return {};
     },
-    /** Ask AI… (⌘J): opens the AI input, or closes it. Nothing while a request runs or a panel is up. */
+    /**
+     * Ask AI… (⌘J): opens the AI input, or closes it. Nothing while a request runs, a panel is up,
+     * or no note is open (Home covers the canvas, App.tsx).
+     */
     toggle_ai_input: () => {
-        if (!isPanelOpen()) {
+        const isAtHome = document.querySelector(".home") !== null;
+        if (!isPanelOpen() && !isAtHome) {
             window.dispatchEvent(new Event(TOGGLE_AI_INPUT_EVENT));
         }
         return {};
