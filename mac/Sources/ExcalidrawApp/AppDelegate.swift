@@ -52,8 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let pendingURL { openNote(pendingURL) }
         pendingURL = nil
 
-        // `kill` / `killall Invic`: keep unsaved changes as a recovery copy and exit without
-        // questions. They come back the next time the note is opened.
+        // `kill` / `killall Invic`: save the drawing (if that fails, to its recovery copy, which
+        // comes back the next time the note is opened) and exit without questions.
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         source.setEventHandler { [weak self] in self?.terminateForSignal() }
@@ -130,8 +130,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return showError(BridgeError("Could not create the folder \(folder.path): \(error.localizedDescription)"))
         }
 
-        // Opening asks about unsaved changes in the open note only now; after Cancel there, the
-        // new (empty) note is still in the recent list
+        // Opening saves the open note only now; if that fails and the user cancels, the new
+        // (empty) note is still in the recent list
         store.noteOpened(folder)
         canvas?.pushShellState()
         openNoteFolder(folder)
@@ -215,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case .existing(let file):
             openCanvas(file, writingFirst: nil)
         case .missing(let blank):
-            // Written by the window only after the unsaved-changes question
+            // Written by the window only after the open note is saved
             openCanvas(blank, writingFirst: CanvasController.emptyScene)
         case .notDownloaded(let drawing):
             showError(
@@ -307,7 +307,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    /// Quit: ask about unsaved changes in the open note; Cancel stops quitting.
+    /// Quit: save the open note first, without asking. Only a save that fails asks; Cancel there
+    /// stops quitting.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let canvas, let file = canvas.file else { return .terminateNow }
 
@@ -322,10 +323,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return .terminateNow
         }
 
-        canvas.confirmClosing { ok in
+        canvas.saveBeforeClosing { ok in
             guard ok else { return NSApp.reply(toApplicationShouldTerminate: false) }
 
-            // Saved or discarded on purpose: no recovery copy
+            // Saved; after Don't Save its recovery copy stays (Store.documentClosed)
             if let file = canvas.file { self.store.documentClosed(file) }
             self.store.flush()
             NSApp.reply(toApplicationShouldTerminate: true)

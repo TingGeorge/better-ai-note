@@ -93,6 +93,63 @@ struct StoreTests {
         #expect(store.recoveredScene(for: drawing) == scene)
     }
 
+    @Test func aDrawingThatCouldNotBeSavedComesBackAfterAKill() throws {
+        _ = try useNewAppFolder()
+        let drawing = URL(fileURLWithPath: "/Users/me/Notes/Trip/Trip.excalidraw")
+        let before = Store()
+        before.documentOpened(drawing, dirty: false)
+
+        before.saveAutosave(scene: scene, for: drawing)
+        before.flush()
+        let after = Store()
+
+        #expect(after.recoveredScene(for: drawing) == scene)
+    }
+
+    @Test func aSaveThatWorksAgainDropsTheRecoveryCopy() throws {
+        _ = try useNewAppFolder()
+        let drawing = URL(fileURLWithPath: "/Users/me/Notes/Trip/Trip.excalidraw")
+        let store = Store()
+        store.documentOpened(drawing, dirty: false)
+        store.saveAutosave(scene: scene, for: drawing)
+
+        store.drawingSaved(drawing)
+
+        // The older copy must not come back over the saved file when the page's process ends
+        #expect(!store.keepForRecovery(drawing))
+    }
+
+    @Test func dontSaveAfterAFailedSaveKeepsTheChangesForTheNextOpen() throws {
+        _ = try useNewAppFolder()
+        let drawing = URL(fileURLWithPath: "/Users/me/Notes/Trip/Trip.excalidraw")
+        let store = Store()
+        store.documentOpened(drawing, dirty: false)
+        store.saveAutosave(scene: scene, for: drawing)
+
+        store.documentClosed(drawing)
+        store.flush()
+        let relaunched = Store()
+
+        #expect(store.recoveredScene(for: drawing) == scene, "opened again in this session")
+        #expect(relaunched.recoveredScene(for: drawing) == scene, "opened after a relaunch")
+    }
+
+    @Test func closingASavedDrawingDropsItsRecoveryCopy() throws {
+        _ = try useNewAppFolder()
+        let drawing = URL(fileURLWithPath: "/Users/me/Notes/Trip/Trip.excalidraw")
+        let store = Store()
+        store.documentOpened(drawing, dirty: false)
+        store.saveAutosave(scene: scene, for: drawing)
+        store.drawingSaved(drawing)
+
+        store.documentClosed(drawing)
+        store.flush()
+        let relaunched = Store()
+
+        #expect(store.recoveredScene(for: drawing) == nil)
+        #expect(relaunched.recoveredScene(for: drawing) == nil)
+    }
+
     @Test func settingsHaveTheDesignsDefaultsAndSurviveARestart() throws {
         let app = try useNewAppFolder()
         defer { try? FileManager.default.removeItem(at: app) }

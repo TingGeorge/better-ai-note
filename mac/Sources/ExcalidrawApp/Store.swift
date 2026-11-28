@@ -6,10 +6,10 @@ import Foundation
 /// App state kept in ~/Library/Application Support/Invic/:
 /// - recent notes (folders), theme, the other settings (not the speech-to-text key: Keychain.swift)
 ///   and library;
-/// - the drawings open in this session, each with a recovery copy (autosave/<hash>.excalidraw).
-///   A recovery copy never touches the user's file: only ⌘S does. It is used only if the app
-///   was killed with unsaved changes in that drawing; a normal close or quit (after "Save" /
-///   "Don't Save") discards it.
+/// - the drawings open in this session, and a recovery copy (autosave/<hash>.excalidraw) of one
+///   whose own file could not be saved (its folder gone, a full disk). The drawing is saved to
+///   its file within seconds of each change, so the copy is written only when that fails, and
+///   used only if the app was then killed; the next good save, a close or a quit discards it.
 @MainActor
 final class Store {
     private struct OpenFile: Codable {
@@ -33,7 +33,8 @@ final class Store {
     }
 
     let directory = AppPaths.supportDirectory
-    /// The drawings open in this session and whether each has unsaved changes.
+    /// The drawings open in this session (and closed ones whose recovery copy is kept, see
+    /// documentClosed) and whether each has a recovery copy newer than its file.
     private var open: [(url: URL, dirty: Bool)] = []
     /// "light" / "dark", or nil to follow the system.
     private var theme: String?
@@ -41,7 +42,9 @@ final class Store {
     private(set) var settings = Settings()
     /// Note folders, most recently opened first. May include folders that are gone.
     private(set) var recentNotes: [RecentNote] = []
-    /// Files that were open with unsaved changes when the app was last killed.
+    /// Drawings with changes their file does not have, kept in their recovery copy (the app was
+    /// killed, the page's process ended, or Don't Save after a failed save); restored at their
+    /// next open.
     private(set) var recoverableFiles: [URL] = []
     private var library: String?
     private let io = DispatchQueue(label: "store-io")
@@ -85,7 +88,8 @@ final class Store {
 
     private func isRecoverable(_ url: URL) -> Bool { recoverableFiles.contains { key($0) == key(url) } }
 
-    /// The unsaved drawing to restore when `url` is opened, if the app was killed while editing it.
+    /// The drawing to restore when `url` is opened, if its recovery copy has changes its file does
+    /// not have (see recoverableFiles).
     func recoveredScene(for url: URL) -> String? {
         guard isRecoverable(url) else { return nil }
         return Self.validJSON(at: autosaveURL(for: url))
@@ -98,11 +102,26 @@ final class Store {
         persistState()
     }
 
-    /// The drawing was closed on purpose (saved or changes discarded): forget its recovery copy.
+    /// The drawing was closed: saved, or Don't Save after a failed save. A recovery copy that
+    /// failed save left is the only copy of those changes: it stays, and they come back the next
+    /// time the note is opened (also after a relaunch). Otherwise the copy goes.
     func documentClosed(_ url: URL) {
+        if keepsRecoveryCopy(url) {
+            keepForRecovery(url)
+            return
+        }
+
         open.removeAll { key($0.url) == key(url) }
         persistState()
         discardAutosave(for: url)
+    }
+
+    /// Whether closing `url` now keeps its recovery copy (documentClosed): a failed save wrote one
+    /// that is readable, so Don't Save can promise the changes come back.
+    func keepsRecoveryCopy(_ url: URL) -> Bool {
+        flush()
+        let hasUnsavedCopy = open.contains { key($0.url) == key(url) && $0.dirty }
+        return hasUnsavedCopy && Self.validJSON(at: autosaveURL(for: url)) != nil
     }
 
     private func discardAutosave(for url: URL) {
@@ -110,10 +129,14 @@ final class Store {
         io.async { try? FileManager.default.removeItem(at: file) }
     }
 
-    func setDirty(_ value: Bool, for url: URL) {
-        guard let i = open.firstIndex(where: { key($0.url) == key(url) }), open[i].dirty != value else { return }
-        open[i].dirty = value
+    /// The drawing was written to its file: its recovery copy, if a failed save left one, goes.
+    /// Nothing is written when there was none (the usual case, at every autosave).
+    func drawingSaved(_ url: URL) {
+        guard let i = open.firstIndex(where: { key($0.url) == key(url) }), open[i].dirty else { return }
+
+        open[i].dirty = false
         persistState()
+        discardAutosave(for: url)
     }
 
     func noteOpened(_ folder: URL) {
@@ -128,8 +151,9 @@ final class Store {
         persistState()
     }
 
-    /// The page lost the drawing (its web process ended) with unsaved changes: its recovery
-    /// copy is what gets them back, as after a kill. false when there is no usable copy.
+    /// The page lost the drawing (its web process ended) before it was saved, or it was closed
+    /// with Don't Save: its recovery copy is what gets the changes back, as after a kill. false
+    /// when there is no usable copy.
     @discardableResult
     func keepForRecovery(_ url: URL) -> Bool {
         flush()
@@ -181,12 +205,18 @@ final class Store {
         persistState()
     }
 
+    /// The drawing could not be saved to its file: keep it here until it is, so a crash cannot
+    /// lose it.
     func saveAutosave(scene: String, for url: URL) {
-        guard open.contains(where: { key($0.url) == key(url) }) else { return }
+        guard let i = open.firstIndex(where: { key($0.url) == key(url) }) else { return }
         let file = autosaveURL(for: url)
         io.async {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data(scene.utf8).write(to: file, options: .atomic)
+        }
+        if !open[i].dirty {
+            open[i].dirty = true
+            persistState()
         }
     }
 

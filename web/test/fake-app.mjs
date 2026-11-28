@@ -111,12 +111,12 @@ export async function startFakeApp(home) {
       doc.file = path;
       await openRequest(h);
     },
-    /** The AI's request ends ("done", its draft lands), the user presses ⌘S, and asks again. */
+    /** The AI's request ends ("done", its draft lands), the app saves (⌘S or autosave), and the user asks again. */
     async save() {
       await h.call("ai_result", { status: "done", message: "Done." });
       const res = await h.call("get_scene_json");
       await writeFile(doc.file, res.result.json);
-      await h.call("mark_saved");
+      await h.call("mark_saved", { key: res.result.key });
       await openRequest(h);
     },
     async close() {

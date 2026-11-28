@@ -149,6 +149,16 @@ func lastEditedFirst(
     }
 }
 
+/// Whether a save at `now` needs a new shell state (which reads the drawing dates of up to 50
+/// notes): the first save since the note opened puts it first in the sidebar and on Home; after
+/// that only its time changes there, and the page shows it to the minute. `last`: the previous
+/// save of the open note, nil when there was none since it opened.
+func editedMinuteChanged(from last: Date?, to now: Date) -> Bool {
+    guard let last else { return true }
+
+    return !Calendar.current.isDate(last, equalTo: now, toGranularity: .minute)
+}
+
 /// What the page shows for a note (see "set_shell_state" in CanvasController.swift).
 func noteJSON(_ folder: URL) -> [String: JSON] {
     let key = noteKey(folder)
