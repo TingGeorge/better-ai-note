@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { callAsApp } from "./fake-app.mjs";
-import { NOTE_OPEN, startHarness, waitFor } from "./harness.mjs";
+import { NOTE_OPEN, settled, startHarness, waitFor } from "./harness.mjs";
 
 const ok = (res) => {
   assert.equal(res.ok, true, `bridge error: ${res.error}`);
@@ -768,7 +768,10 @@ test("the screens around the canvas", async (t) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
   const texts = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel);
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   const sent = (type) => h.messages.filter((m) => m.type === type);
   /** A saved drawing with one solid rectangle, as load_scene_json takes it. */
   const sceneWith = (x, y, width, height) => JSON.stringify({
@@ -871,6 +874,11 @@ test("the screens around the canvas", async (t) => {
     assert.deepEqual(await texts(".home-recent-name"), recent.slice(0, 5).map((n) => n.name));
     assert.deepEqual(await texts(".home-recent-path"), recent.slice(0, 5).map((n) => n.location));
     assert.deepEqual(await texts(".home-view-all"), ["View all (6)"]);
+    // the row's pressed background reaches 8 px past the column; its text stays on the column's edges
+    const [row, name, path, header] = await Promise.all(
+      [".home-recent-row", ".home-recent-name", ".home-recent-path", ".home-recent-header"].map(rect));
+    assert.deepEqual([row.x, row.right], [header.x - 8, header.right + 8]);
+    assert.deepEqual([name.x, path.right], [header.x, header.right]);
     const label = await p.evaluate(() => document.querySelector(".home-recent-row").getAttribute("aria-label"));
     assert.equal(label, "ai-note-test, ~/Desktop", "read as name, then location");
     await p.click(".home-view-all");
@@ -997,6 +1005,29 @@ test("the screens around the canvas", async (t) => {
     assert.equal(sent("openRecentNote").length, opened, "the open note is already shown");
     await p.click(".shell-sidebar-row:nth-of-type(2)");
     assert.deepEqual(sent("openRecentNote").at(-1), { type: "openRecentNote", path: "/Users/me/Trip plan" });
+    // the clicked row is marked at once, before the shell answers; the open note stays the current page
+    assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), ["Trip plan"]);
+    assert.deepEqual(await texts('.shell-sidebar-row[aria-current="page"] .shell-sidebar-name'), ["ai-note-test"]);
+    // no answer (the shell ignored the click): the mark goes back after 1.5 s
+    await waitFor(async () => (await texts(".shell-sidebar-row.selected .shell-sidebar-name")).join() === "ai-note-test",
+      2500, "the mark back on the open note");
+    // a state push about something else (the same note open) keeps the mark on the clicked row
+    const marked = () => texts(".shell-sidebar-row.selected .shell-sidebar-name");
+    await p.click(".shell-sidebar-row:nth-of-type(2)");
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: { ...found, version: "2.1.333" } });
+    assert.deepEqual(await marked(), ["Trip plan"], "an unrelated push keeps the mark");
+    // the clicked note left the list: the mark goes back to the open note
+    await setState({ note: recent[0], recentNotes: recent.filter((n) => n !== recent[1]), claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "the clicked note left the list");
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "back in the list, not marked again");
+    // the clicked note opens: the mark and the current page are on it
+    await p.click(".shell-sidebar-row:nth-of-type(2)");
+    await setState({ note: recent[1], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["Trip plan"]);
+    assert.deepEqual(await texts('.shell-sidebar-row[aria-current="page"] .shell-sidebar-name'), ["Trip plan"]);
+    await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+    assert.deepEqual(await marked(), ["ai-note-test"], "the next note's own mark");
     const opens = sent("menu").filter((m) => m.action === "open").length;
     await p.click(".shell-sidebar-open-other");
     assert.equal(sent("menu").filter((m) => m.action === "open").length, opens + 1);
@@ -1356,7 +1387,10 @@ test("AI requests", async (t) => {
   const sends = () => h.messages.filter((m) => m.type === "aiSend");
   const text = (sel) => p.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
   const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   // The canvas itself (status), not the AI's draft.
   const count = async () => ok(await h.call("status")).elementCount;
   const pngSize = (base64) => {
@@ -1414,6 +1448,7 @@ test("AI requests", async (t) => {
     assert.equal(await exists('[role="status"]'), true, "the live region is there before anything happens");
     await p.click(".ai-button");
     await waitFor(() => exists(".ai-input"), 3000, "input");
+    await settled(p, ".ai-input");
     const input = await p.evaluate(() => ({
       placeholder: document.querySelector(".ai-input input").placeholder,
       label: document.querySelector(".ai-input input").getAttribute("aria-label"),
@@ -1522,6 +1557,7 @@ test("AI requests", async (t) => {
     assert.deepEqual([button.x, button.y, button.width], [400 + 4 + 8, 300 - 4 - 36, 28]);
     await p.click(".ai-floating-button");
     await waitFor(() => exists(".ai-input"), 3000, "input");
+    await settled(p, ".ai-input");
     const input = await p.evaluate(() => ({
       chip: document.querySelector(".ai-chip")?.textContent,
       placeholder: document.querySelector(".ai-input input").placeholder,
@@ -1570,7 +1606,9 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-pill"), true, "still working until the app answers");
     const cancelled = await answer({ error: "cancelled" });
     assert.deepEqual(cancelled, { message: "Cancelled. Nothing on the canvas was changed.", action: null });
-    assert.equal(await exists(".ai-placeholder"), false);
+    assert.equal(await exists(".ai-placeholder:not([data-leaving])"), false);
+    // its copy dissolves (ai.css, 180 ms)
+    await waitFor(async () => !(await exists(".ai-placeholder")), 1000, "the placeholder gone");
   });
 
   await t.test("memory_status: the pill reads Organizing memory… only while the request waits for it", async () => {
@@ -1616,7 +1654,122 @@ test("AI requests", async (t) => {
     assert.equal(await exists(".ai-floating-button"), false);
     await p.click(".ai-toast-action");
     await waitFor(async () => (await count()) === 1, 3000, "undone");
-    assert.equal(await exists(".ai-toast"), false);
+    assert.equal(await exists(".ai-toast:not([data-leaving])"), false);
+    // its copy leaves (ai.css, 120 ms)
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the toast gone");
+  });
+
+  await t.test("a toast that goes leaves a copy for its exit: never read, never in the way, then removed", async () => {
+    await ask("Add a dot");
+    const dot = { type: "ellipse", id: "undone-dot", x: 600, y: 200, width: 20, height: 20 };
+    ok(await h.call("add_elements", { zoom_to_fit: false, elements: [dot] }));
+    assert.equal((await answer({ status: "done", message: "I added a dot." })).action, "Undo");
+    await settled(p, ".ai-toast");
+    const copy = await p.evaluate(async () => {
+      document.querySelector(".ai-toast-action").click();
+      await new Promise((r) => requestAnimationFrame(r));
+      const toast = document.querySelector(".ai-toast");
+      const r = toast.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return {
+        leaving: toast.hasAttribute("data-leaving"),
+        ariaHidden: toast.getAttribute("aria-hidden"),
+        inert: toast.inert,
+        pointerEvents: getComputedStyle(toast).pointerEvents,
+        animations: toast.getAnimations().map((a) => a.animationName),
+        withId: !!toast.querySelector("[id]"),
+        clickGoesThrough: !hit?.closest(".ai-toast"),
+      };
+    });
+    assert.deepEqual(copy, {
+      leaving: true,
+      ariaHidden: "true",
+      inert: true,
+      pointerEvents: "none",
+      animations: ["ai-toast-out"],
+      withId: false,
+      clickGoesThrough: true,
+    });
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the copy removed after its exit");
+    await waitFor(async () => (await count()) === 1, 3000, "undone");
+  });
+
+  await t.test("Reduce Motion: the toast and the input only fade in; nothing moves, scales or blurs", async () => {
+    // The toast at the bottom (the input closed), then the input opened again: each at its first frame.
+    const firstFrames = async () => {
+      await ask("Say hi");
+      await answer({ status: "done", message: "Hi." });
+      await p.keyboard.press("Escape");
+      await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast stays");
+      return p.evaluate(async () => {
+        const firstFrame = (el) => {
+          const animations = el.getAnimations();
+          for (const a of animations) {
+            a.pause();
+            a.currentTime = 0;
+          }
+          const { opacity, transform, filter } = getComputedStyle(el);
+          for (const a of animations) {
+            a.play();
+          }
+          return { opacity, transform, filter };
+        };
+        const toast = firstFrame(document.querySelector(".ai-toast"));
+        document.querySelector(".ai-button").click();
+        await new Promise((r) => requestAnimationFrame(r));
+        return { toast, input: firstFrame(document.querySelector(".ai-input")) };
+      });
+    };
+
+    assert.deepEqual(await firstFrames(), {
+      toast: { opacity: "0", transform: "matrix(0.96, 0, 0, 0.96, 0, 0)", filter: "blur(2px)" },
+      input: { opacity: "0", transform: "matrix(1, 0, 0, 1, 0, 4)", filter: "none" },
+    }, "the motion this test would catch");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    try {
+      assert.deepEqual(await firstFrames(), {
+        toast: { opacity: "0", transform: "none", filter: "none" },
+        input: { opacity: "0", transform: "none", filter: "none" },
+      });
+    } finally {
+      await p.emulateMedia({ reducedMotion: null });
+    }
+  });
+
+  await t.test("the centred input opening where the toast is takes its place at once: no copy over it", async () => {
+    await ask("Say hi");
+    await answer({ status: "done", message: "Hi." });
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast at the bottom");
+    await settled(p, ".ai-toast");
+    const opened = await p.evaluate(async () => {
+      let copies = 0;
+      const observer = new MutationObserver(() => {
+        copies += document.querySelectorAll(".ai-toast[data-leaving]").length;
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      document.querySelector(".ai-button").click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      observer.disconnect();
+      return { centred: !!document.querySelector(".ai-input.centred"), copies };
+    });
+    assert.deepEqual(opened, { centred: true, copies: 0 });
+  });
+
+  await t.test("a toast that has come in keeps no transform or filter (blurry text in WebKit), and moving "
+    + "to the bottom does not play its enter again", async () => {
+    await ask("Say hi");
+    await answer({ status: "done", message: "Hi." });
+    await settled(p, ".ai-toast");
+    await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-input")), 3000, "input closed, the toast at the bottom");
+    const toast = await p.evaluate(() => {
+      const el = document.querySelector(".ai-toast");
+      const { transform, filter } = getComputedStyle(el);
+      return { animations: el.getAnimations().map((a) => a.animationName), transform, filter };
+    });
+    assert.deepEqual(toast, { animations: [], transform: "none", filter: "none" });
+    await p.click(".ai-button");
   });
 
   await t.test("after a result the input stays open and focused under the toast: ask again without the AI button",
@@ -1802,7 +1955,9 @@ test("AI requests", async (t) => {
     await waitFor(async () => !(await exists(".ai-input")), 3000, "the AI button closes the input");
     assert.equal(await exists(".ai-toast"), true, "the toast stays");
     await p.click(".ai-button");
-    assert.equal(await exists(".ai-toast"), false, "opening the input again clears the toast");
+    assert.equal(await exists(".ai-toast:not([data-leaving])"), false, "opening the input again clears the toast");
+    // its copy, if any, is gone (none when the centred input takes the toast's place)
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the toast's copy gone");
     await p.keyboard.press("Escape");
   });
 
@@ -1874,8 +2029,9 @@ test("AI requests", async (t) => {
     await p.click(".ai-button");
     await p.click(".ai-button");
     await p.keyboard.press("Escape");
+    await waitFor(async () => !(await exists(".ai-toast")), 1000, "the cleared toast's copy gone");
     ok(await h.call("ai_result", { status: "done", message: "late" }));
-    await wait(200);
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.equal(await exists(".ai-toast"), false);
   });
 
@@ -1900,7 +2056,10 @@ test("Voice input", async (t) => {
   const settle = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const shell = async (kind, params) => ok(await h.call(kind, params));
   const count = async () => ok(await h.call("status")).elementCount;
-  const rect = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  const rect = async (sel) => {
+    await settled(p, sel);
+    return p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+  };
   const outline = (sel) => p.evaluate((s) => getComputedStyle(document.querySelector(s)).outlineStyle, sel);
   const field = () => p.evaluate(() => {
     const f = document.querySelector(".ai-input input");
@@ -2293,6 +2452,8 @@ test("Voice input", async (t) => {
       const id = await clickMic();
       await shell("voice_result", { id, error: "stt_failed", message: "x" });
       await showsToast("Couldn’t turn your voice into text.");
+      await settled(p, ".ai-input");
+      await settled(p, ".ai-toast");
       const [input, shown] = await p.evaluate(() =>
         [".ai-input", ".ai-toast"].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()));
       await closeInput();
@@ -2598,7 +2759,9 @@ test("AI draft and lock", async (t) => {
     });
     assert.equal(cancelled, true);
     await waitFor(() => exists(".ai-toast"), 3000, "toast");
-    assert.equal(await exists(".ai-locked"), false);
+    assert.equal(await exists(".ai-locked:not([data-leaving])"), false);
+    // its copy lifts (ai.css, 180 ms)
+    await waitFor(async () => !(await exists(".ai-locked")), 1000, "the veil gone");
     assert.equal(await showsSelection(), true, "the selection is back");
     assert.equal((await saved()).json, before.json);
     assert.equal((await h.call("get_scene")).ok, false, "no draft left open");
@@ -2669,7 +2832,9 @@ test("AI draft and lock", async (t) => {
       await ask(`release on ${JSON.stringify(result)}`);
       assert.equal(await exists(".ai-locked"), true);
       await answer(result);
-      assert.equal(await exists(".ai-locked"), false, JSON.stringify(result));
+      assert.equal(await exists(".ai-locked:not([data-leaving])"), false, JSON.stringify(result));
+      // its copy lifts (ai.css, 180 ms)
+      await waitFor(async () => !(await exists(".ai-locked")), 1000, `the veil gone ${JSON.stringify(result)}`);
       assert.equal((await saved()).byId.a.locked, false, JSON.stringify(result));
       await click(900, 650);
       await select(150, 140);
@@ -2875,6 +3040,29 @@ test("AI draft and lock", async (t) => {
     assert.deepEqual(Object.keys((await saved()).byId), [], "the waiting apply was dropped");
     assert.equal(await p.evaluate(() => document.querySelector(".ai-toast-message").textContent), "Added.",
       "the first result ends the request; the second is ignored");
+  });
+
+  await t.test("a note switch during a request: the veil and placeholder don't dissolve over the new drawing",
+    async () => {
+    // The same drawing loaded again: same ids, same view, so only the switch itself can tell.
+    const one = JSON.stringify({ type: "excalidraw", version: 2, source: "test", appState: {}, files: {},
+      elements: [{ ...box("same", 0, 0), angle: 0, strokeColor: "#1e1e1e", strokeWidth: 2, strokeStyle: "solid",
+        roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1,
+        versionNonce: 1, isDeleted: false, boundElements: null, updated: 1, link: null, locked: false }] });
+    ok(await h.call("load_scene_json", { json: one }));
+    await select(640, 367);
+    await ask("switched during the request");
+    assert.equal(await exists(".ai-placeholder"), true);
+    ok(await h.call("load_scene_json", { json: one }));
+    await p.evaluate(() => {
+      window.leavingCopies = 0;
+      new MutationObserver(() => {
+        window.leavingCopies += document.querySelectorAll(".ai-placeholder[data-leaving], .ai-locked[data-leaving]").length;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await answer({ error: "cancelled" });
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal(await p.evaluate(() => window.leavingCopies), 0);
   });
 
   await t.test("offline and no page errors", () => {
@@ -3150,6 +3338,7 @@ test("Settings and Setup check panels", async (t) => {
 
   await t.test("the gear opens Settings: a labelled modal dialog, focus inside, the gear pressed", async () => {
     await openSettings();
+    await settled(p, ".panel-overlay");
     const dialog = await p.evaluate(() => {
       const d = document.querySelector(".panel-overlay");
       return {
@@ -3251,8 +3440,11 @@ test("Settings and Setup check panels", async (t) => {
     await openSettings();
     assert.deepEqual(await texts(".settings-label > :first-child"), ["Theme", "Status", "API base URL", "API key", "Model"]);
     assert.deepEqual(await texts(".settings-hint"), ["AI features are off until Claude Code is installed and signed in."]);
+    const entered = () => p.evaluate(() => document.querySelector(".panel-overlay").dataset.enter);
+    assert.equal(await entered(), "open", "Settings opened over the page: the scrim fades in, the panel settles");
     await p.click('.panel button:text-is("Open Setup")');
     await waitFor(async () => (await panel()) === "setup", 3000, "Setup");
+    assert.equal(await entered(), "swap", "swapped for Settings: the panel only fades in");
     await close();
     assert.equal(await p.evaluate(() => document.activeElement.classList.contains("titlebar-settings")), true,
       "focus goes back to what opened the first panel");
@@ -3647,6 +3839,7 @@ test("Settings and Setup check panels", async (t) => {
   await t.test("a window too small for the panel: equal margins, below the title bar row, the body scrolls", async () => {
     await p.setViewportSize({ width: 960, height: 600 });
     await openSettings();
+    await settled(p, ".panel-overlay");
     const box = await p.evaluate(() => {
       const r = document.querySelector(".panel").getBoundingClientRect();
       const body = document.querySelector(".panel-body");
