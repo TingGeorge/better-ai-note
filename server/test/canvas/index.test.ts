@@ -103,6 +103,28 @@ function textOf(result: CallToolResult): string {
   return result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
 }
 
+/** An element as get_scene lists it, with the fields the round trip test renames. */
+type Listed = {
+  id: string;
+  x: number;
+  angle?: number;
+  label?: { id: string };
+  start?: { id: string };
+  end?: { id: string };
+  frameId?: string;
+  arrowIds?: string[];
+  points?: number[][];
+  width?: number;
+  height?: number;
+};
+
+/** Numbers to one decimal, as get_scene rounds them: 0.1 + 1000 is not always 1000.1 in floats. */
+function roundedTo1(value: unknown): unknown {
+  return JSON.parse(JSON.stringify(value, (_key, field) => {
+    return typeof field === "number" ? Math.round(field * 10) / 10 : field;
+  }));
+}
+
 async function waitFor(condition: () => boolean) {
   while (!condition()) {
     await Bun.sleep(10);
@@ -140,6 +162,19 @@ describe("socket layer, against a stub app", () => {
       "mcp__canvas__render_image",
       "mcp__canvas__update_elements",
     ]);
+    await client.close();
+  });
+
+  test("add_elements_and_add_mermaid_have_no_zoom_to_fit", async () => {
+    const client = await connectClient();
+
+    const { tools } = await client.listTools();
+
+    for (const name of ["add_elements", "add_mermaid"]) {
+      const properties = tools.find((listed) => listed.name === name)?.inputSchema.properties;
+      expect(properties).toBeDefined();
+      expect(Object.keys(properties as object)).not.toContain("zoom_to_fit");
+    }
     await client.close();
   });
 
@@ -302,6 +337,11 @@ describe("tools, against the fake app", () => {
     await fake.close();
   });
 
+  async function sceneElements(): Promise<Listed[]> {
+    const scene = JSON.parse(textOf(await callTool(client, "get_scene"))) as { elements: Listed[] };
+    return scene.elements;
+  }
+
   test("passes_the_apps_own_error_when_no_drawing_is_open", async () => {
     const result = await callTool(client, "get_scene");
 
@@ -321,10 +361,7 @@ describe("tools, against the fake app", () => {
       const longText = "中文測試，一二三四五。\n".repeat(8000);
       const element = { type: "text", id: "long", x: 0, y: 0, text: longText };
 
-      const added = await callTool(client, "add_elements", {
-        elements: [element],
-        zoom_to_fit: false,
-      });
+      const added = await callTool(client, "add_elements", { elements: [element] });
       const scene = JSON.parse(textOf(await callTool(client, "get_scene"))) as {
         elements: { id: string; text?: string }[];
       };
@@ -350,6 +387,72 @@ describe("tools, against the fake app", () => {
     expect(scene).not.toContain('"id":"long"');
   });
 
+  test("get_scene_output_given_back_to_add_elements_draws_the_same_elements", async () => {
+    const originals = [
+      {
+        type: "rectangle", id: "rt-box", x: 0, y: 3000, width: 160, height: 80, backgroundColor: "#ffec99",
+        fillStyle: "cross-hatch", strokeStyle: "dotted", roughness: 2, roundness: { type: 3 },
+        label: { text: "Box", fontSize: 24, strokeColor: "#e03131", textAlign: "left" },
+      },
+      { type: "ellipse", id: "rt-ring", x: 300, y: 3000, width: 120, height: 80, angle: 0.5236, strokeWidth: 1, opacity: 60 },
+      { type: "text", id: "rt-note", x: 0, y: 3200, text: "centred", textAlign: "center", fontSize: 28, fontFamily: 3 },
+      {
+        type: "arrow", id: "rt-link", start: { id: "rt-box" }, end: { id: "rt-ring" }, label: { text: "to" },
+        startArrowhead: "bar", strokeColor: "#1971c2",
+      },
+      { type: "line", id: "rt-line", x: 0, y: 3300, points: [[0, 0], [100, 40], [200, 0]] },
+      { type: "frame", id: "rt-frame", children: ["rt-box", "rt-ring"], name: "Pair" },
+    ];
+    await callTool(client, "add_elements", { elements: originals });
+    const listed = (await sceneElements()).filter((drawn) => drawn.id.startsWith("rt-"));
+
+    // The copy: new ids (the labels' too) and 1000 px to the right; everything else as listed
+    const copyOf = (id: string) => `copy-${id}`;
+    const copies = listed.map((drawn) => {
+      const copy: Listed = { ...drawn, id: copyOf(drawn.id), x: drawn.x + 1000 };
+      if (drawn.label) {
+        copy.label = { ...drawn.label, id: copyOf(drawn.label.id) };
+      }
+      for (const end of ["start", "end"] as const) {
+        if (drawn[end]) {
+          copy[end] = { id: copyOf(drawn[end].id) };
+        }
+      }
+      if (drawn.frameId) {
+        copy.frameId = copyOf(drawn.frameId);
+      }
+      if (drawn.arrowIds) {
+        copy.arrowIds = drawn.arrowIds.map(copyOf);
+      }
+      return copy;
+    });
+    const added = await callTool(client, "add_elements", { elements: copies });
+    const relisted = (await sceneElements()).filter((drawn) => drawn.id.startsWith("copy-"));
+
+    expect(added.isError).toBeFalsy();
+    expect(listed.map((drawn) => drawn.id).sort()).toEqual(originals.map((original) => original.id).sort());
+    expect(listed.find((drawn) => drawn.id === "rt-ring")?.angle).toBeCloseTo(0.5236, 4);
+    // Excalidraw's conversion moves the ends of every arrow by 0.5 px (bindLinearElementToElement
+    // runs even without start/end), so arrow geometry is compared to within 1 px
+    const withoutLineGeometry = (drawn: Listed) => {
+      if (!drawn.points) {
+        return drawn;
+      }
+
+      const { points, width, height, ...rest } = drawn;
+      return rest;
+    };
+    expect(roundedTo1(relisted.map(withoutLineGeometry))).toEqual(roundedTo1(copies.map(withoutLineGeometry)));
+    for (const [index, copy] of copies.entries()) {
+      const drawnPoints = (relisted[index]?.points ?? []).flat();
+      const askedPoints = (copy.points ?? []).flat();
+      expect(drawnPoints.length).toBe(askedPoints.length);
+      for (const [i, value] of drawnPoints.entries()) {
+        expect(Math.abs(value - (askedPoints[i] ?? NaN))).toBeLessThan(1);
+      }
+    }
+  });
+
   test("render_image_gives_the_model_a_png", async () => {
     const result = await callTool(client, "render_image");
 
@@ -366,7 +469,7 @@ describe("tools, against the fake app", () => {
 
   test("render_image_keeps_a_wide_drawing_within_2000_px_and_refuses_a_large_scale", async () => {
     const wide = { type: "rectangle", id: "wide", x: 0, y: 0, width: 5000, height: 100 };
-    await callTool(client, "add_elements", { elements: [wide], zoom_to_fit: false });
+    await callTool(client, "add_elements", { elements: [wide] });
 
     const rendered = await callTool(client, "render_image", { element_ids: ["wide"] });
     const tooSharp = await callTool(client, "render_image", { scale: 3 });

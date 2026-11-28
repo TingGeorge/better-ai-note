@@ -213,6 +213,17 @@
 - **鎖**（`web/src/lock.ts`）：交給 AI 的東西用 Excalidraw 自己的 `locked` 鎖住，蓋 35% 白變淡；鎖不會變成 undo 步驟、不會讓筆記變成「Edited」、不會進存檔和剪貼簿。畫布其他地方照常可以改。
 - 畫布右下角的「AI agent connected」已拿掉。
 - `update_elements` 給沒有標籤的方框、橢圓、菱形或箭頭 `{id, text}`，會幫它加一個置中的標籤（顏色、角度、字型照改完的圖形），跟著圖形移動；圖形為了放下標籤變高時，連著的直箭頭會重新接到新的邊上。同時修好：改字之後文字沒有重新換行、量尺寸（Excalidraw 0.18.1 的 `restoreElements` 沒有 `repairBindings: true` 就不會重算）。只在測試頁驗證過，沒有在真的 App 裡讓 AI 實際做過；彎的或只有一端接著的箭頭在圖形變高時不會跟著調整。
+- **畫布工具補齊**：AI 能改到畫布的每個部分，工具還是那六個。
+  - `get_scene` 用 `add_elements` 吃的格式列出來，由後往前（z-order）：只列不是預設值的樣式；標籤是 `label: {id, text, 樣式}`；箭頭兩端是 `start`／`end: {id}`；也列 `frameId`；角度到小數第 4 位（以前第 1 位，最多差 3°）。把輸出換掉 id（標籤的也換）給回 `add_elements`，畫出來大致一樣（差在哪見下面的限制）；原樣給回 `update_elements` 不會改到東西：已經是那個值的欄位當成沒改（`x, y, width, height, points` 差不到 0.05，因為列出時四捨五入到 0.1；角度差不到 5e-5），留原來的值，連著的箭頭不重新走線，標籤不重新排、不重新量，舊圖的 Virgil（1）也不會變成 Excalifont。測過：`add_elements` 畫的、`load_scene_json` 讀進來的、`add_mermaid` 畫的。置中或靠右的文字，`x, y` 一律是左上角（以前 Excalidraw 把它當成對齊的那一點）。
+  - 標籤的 `id` 只給複製用：拿它當箭頭的一端、frame 的 `children` 或 `update_elements` 要改的東西，會被拒絕，錯誤訊息指出它的形狀（以前箭頭會接到標籤上，Excalidraw 自己不讓；標籤會被單獨放進 frame；改字級會偏離中間）。
+  - image、freedraw、embeddable、magicframe 會列出來，但 `add_elements` 做不出來，說明裡有寫。
+  - `update_elements`：`label` 可以是物件，改標籤的字和樣式（字級、字型、顏色、透明度、對齊）；標籤照對齊方式放（以前一律置中），算法和 Excalidraw 的 `computeBoundTextPosition` 一樣（橢圓、菱形的取整也一樣）。改形狀的 `opacity`、`locked`，標籤跟著（和 Excalidraw 自己一樣）。`start`／`end` 給 `{id}` 接到別的東西、給 `null` 斷開；兩端都接著的直箭頭重新走線，其他只移那一端，彎的點不動。把一端接到另一端那個東西上（兩端同一個）又沒給 `x, y, points`，會被拒絕（以前箭頭縮成一點）；兩端對調可以。`frameId` 可以改（frame 的 id 或 `null`），標籤跟著。移 frame 時裡面的東西一起移；frame 裡的箭頭，接著的東西沒有跟著一起移的（例如一端在 frame 外），不整條移，照兩端重新走線，所以還是接著。
+  - `add_elements`：frame 的 `children` 可以是畫布上已有的東西（`frameId` 由網頁自己設，不靠 Excalidraw 的轉換，它遇到不在同一次呼叫裡的 id 會丟錯）；新的東西也可以直接給 `frameId`。標籤的 `id` 會照用，所以也要不重複。新的東西照給的順序由後往前疊（以前接到 `{id}` 的箭頭一律放在最上面）。標籤拿形狀的 `opacity`（除非給了 `label.opacity`）、`groupIds`、`locked`：以前 Excalidraw 的轉換給預設值，opacity 0 藏起來的字給回去會看得到。
+  - 刪 frame：裡面的東西留著、移出 frame，和 Excalidraw 0.18.1 自己的刪除（`actionDeleteSelected`）一樣。
+  - 拿掉 `add_elements`／`add_mermaid` 從來沒被讀過的 `zoom_to_fit` 參數（網頁的 `zoom_to_fit` 方法還在，Mac App 自己用）。
+  - 草稿（`draft.ts`）：AI 把東西移出 frame（刪 frame 或改 `frameId`），使用者同時改了那個 frame，以前會只套一半（frame 留著、裡面的東西被移出）；現在兩個版本的指向都看，整組丟掉。
+  - 工具說明比 HEAD 多 582 字、參數少 230 字：每次請求多約 352 字。
+  - 沒驗證：沒有用真的模型試過 AI 會不會照這些格式用；只在測試頁的 Chromium 跑過。已知的限制（給回 `add_elements` 不是每個地方都一樣）：每條箭頭給回 `add_elements` 時，Excalidraw 的轉換都會把兩端移 0.5 px（`bindLinearElementToElement` 沒有 `start`／`end` 也會跑，不只有標籤的）；接著的箭頭的 `focus`／`gap` 不列，給回去變成 0／6；elbow 箭頭給回去變成普通箭頭；複製時 `groupIds` 照用，複本和原本會在同一組（要分開，換掉 `groupIds`）；標籤一律放在它的形狀上面一層，`add_elements` 給箭頭的端點畫的形狀放在最上面；舊圖的 Virgil 字型（1）給回 `add_elements` 會變成 Excalifont；elbow 箭頭不能改兩端；請求中使用者刪掉 AI 剛放東西進去的 frame，這個衝突抓不到（那個東西會指向已刪的 frame）；移 frame 時，frame 裡接著 frame 外東西的箭頭，彎點不跟著 frame 移，另一端沒接東西的話那一端也不動（`ponytail:`）；形狀上的 `textAlign`／`verticalAlign`（不在 `label` 裡）還是寫在形狀上，不會給標籤；`frameId` 指到一個不在它範圍裡的 frame 時，東西照樣看得到（不會被裁掉），只是算在那個 frame 裡；固定寬度會換行的文字給回 `add_elements` 會重新量寬度。以前就有、這次沒改：AI 的一步碰到某個形狀後按 ⌘Z，接在那個形狀上的彎箭頭會被 Excalidraw 自己重新調整（彎點會移），HEAD 上用 `add_elements` 也一樣。
 - **請求結束後輸入框留著**（`web/src/ai.tsx`，Figma `缺少的畫面` 的 A5、A6）：完成、失敗、取消之後，輸入框不關，結果的提示（有 Undo 就留著 Undo）在旁邊，鍵盤在輸入框裡，不用再按 AI 按鈕就能接著問。沒選東西時提示在置中的輸入框上面 12 pt（像聊天）；輸入框在選取框下面時，提示照常在底部，碰到輸入框才移到它上面（量提示真的高度，長訊息換行也不會蓋住輸入框）。
   - 使用者在請求進行中動過畫布（在畫布上按了鍵，例如 R 換工具、空白鍵平移，或按了滑鼠），或結果落地時正在拖、畫、打字在標籤或面板裡：只出提示，不搶鍵盤（跟以前一樣）。平移不在 Excalidraw 的 gesture 狀態裡（`cursorButton` 平移時不會變成 down），所以靠「請求中動過畫布」來抓。
   - 鍵盤：Tab 到 Undo 按 Enter，鍵盤回到輸入框；在提示的按鈕上按 Escape 跟在輸入框裡按一樣，關掉輸入框；用鍵盤按 Cancel 之後輸入框也會開回來。輸入框用 `aria-describedby` 指向提示的文字。

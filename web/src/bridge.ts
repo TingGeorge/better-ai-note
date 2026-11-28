@@ -143,6 +143,48 @@ const BINDABLE = new Set(["rectangle", "ellipse", "diamond", "text", "image", "f
 const ARROW_GAP = 6;
 /** The elements Excalidraw lets hold a label (its isTextBindableContainer). */
 const LABEL_CONTAINERS = new Set(["rectangle", "ellipse", "diamond", "arrow"]);
+const FRAMES = new Set(["frame", "magicframe"]);
+/** Excalidraw's own space between a label and its shape's outline (BOUND_TEXT_PADDING). */
+const BOUND_TEXT_PADDING = 5;
+/** Space between a frame and its children when its size is worked out from them, as Excalidraw does. */
+const FRAME_PADDING = 10;
+/** The style a label can have of its own; update_elements takes these in `label`. */
+const LABEL_STYLE = ["fontSize", "fontFamily", "strokeColor", "opacity", "textAlign", "verticalAlign"];
+/** get_scene lists positions and sizes to 0.1 px and angles to 1e-4 rad: less is no change. */
+const LISTING_PRECISION = 0.05;
+const ANGLE_PRECISION = 5e-5;
+
+// What add_elements makes when a field is left out (Excalidraw's newElement and
+// convertToExcalidrawElements, 0.18.1). get_scene lists only the fields that differ, so its output
+// stays small and still means the same when given back to add_elements.
+// ponytail: fontFamily 1 (Virgil, from old drawings) is listed as 1, which add_elements reads as
+// Excalifont; there is no way to ask add_elements for Virgil.
+const STYLE_DEFAULTS: Params = {
+  strokeColor: "#1e1e1e",
+  backgroundColor: "transparent",
+  fillStyle: "solid",
+  strokeWidth: 2,
+  strokeStyle: "solid",
+  roughness: 1,
+  opacity: 100,
+  roundness: null,
+};
+const TEXT_DEFAULTS: Params = {
+  fontSize: 20,
+  fontFamily: FONT_FAMILY.Excalifont,
+  textAlign: "left",
+  verticalAlign: "top",
+};
+/** A label's strokeColor and opacity default to its shape's, so those are added per shape. */
+const LABEL_DEFAULTS: Params = {
+  ...TEXT_DEFAULTS,
+  textAlign: "center",
+  verticalAlign: "middle",
+};
+const ARROW_DEFAULTS: Params = {
+  startArrowhead: null,
+  endArrowhead: "arrow",
+};
 
 function randomId() {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -167,6 +209,25 @@ function boundTextOf(el: El, byId: Map<string, El>): El | undefined {
   const ref = el.boundElements?.find((b: El) => b.type === "text");
   const t = ref && byId.get(ref.id);
   return t && !t.isDeleted ? t : undefined;
+}
+
+/** Refuses a shape's label as an element of its own: arrows and frames take its shape instead. */
+function refuseLabel(e: El | undefined, byId: Map<string, El>) {
+  const container = e?.type === "text" && e.containerId ? byId.get(e.containerId) : undefined;
+  if (container && !container.isDeleted) {
+    throw new Error(`"${e.id}" is the label of "${container.id}"; use "${container.id}"`);
+  }
+}
+
+/** Whether `given` is `current` as get_scene lists it (to 0.1 px): a number, or arrays of them. */
+function listsAs(given: unknown, current: unknown): boolean {
+  if (typeof given === "number" && typeof current === "number") {
+    return Math.abs(given - current) < LISTING_PRECISION;
+  }
+  if (Array.isArray(given) && Array.isArray(current) && given.length === current.length) {
+    return given.every((value, i) => listsAs(value, current[i]));
+  }
+  return false;
 }
 
 function center(e: El): [number, number] {
@@ -201,6 +262,19 @@ function route(a: El, b: El) {
   return { x: s[0], y: s[1], points: [[0, 0], [dx, dy]], width: Math.abs(dx), height: Math.abs(dy) };
 }
 
+/** `arrow`'s geometry with one end moved onto the outline of `target`, facing the point next to it. */
+function moveEndOnto(arrow: El, end: "start" | "end", target: El) {
+  const absolute = arrow.points.map((p: number[]) => [arrow.x + p[0], arrow.y + p[1]]);
+  const last = absolute.length - 1;
+  const index = end === "start" ? 0 : last;
+  const [nextX, nextY] = absolute[end === "start" ? 1 : last - 1];
+  absolute[index] = edgePoint(target, nextX, nextY, ARROW_GAP);
+
+  const [x, y] = absolute[0];
+  const points = absolute.map((p: number[]) => [p[0] - x, p[1] - y]);
+  return { x, y, points, ...sizeFromPoints(points) };
+}
+
 function sizeFromPoints(points: number[][]) {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
@@ -228,10 +302,56 @@ function layoutBoundText(text: El, container: El): { text: El; container: El } {
   const factor = container.type === "ellipse" ? Math.SQRT2 : container.type === "diamond" ? 2 : 1;
   const needed = text.height * factor + 10;
   if (container.height < needed) container = { ...container, height: needed };
-  const [cx, cy] = center(container);
-  return { text: { ...text, x: cx - text.width / 2, y: cy - text.height / 2 }, container };
+
+  // Placed as Excalidraw's computeBoundTextPosition places it: in the box its getContainerCoords,
+  // getBoundTextMaxWidth and getBoundTextMaxHeight give (smaller in round and pointed shapes).
+  const { width, height } = container;
+  let left = container.x + BOUND_TEXT_PADDING;
+  let top = container.y + BOUND_TEXT_PADDING;
+  let boxWidth = width - 2 * BOUND_TEXT_PADDING;
+  let boxHeight = height - 2 * BOUND_TEXT_PADDING;
+  if (container.type === "ellipse") {
+    left += (width / 2) * (1 - Math.SQRT1_2);
+    top += (height / 2) * (1 - Math.SQRT1_2);
+    boxWidth = Math.round((width / 2) * Math.SQRT2) - 2 * BOUND_TEXT_PADDING;
+    boxHeight = Math.round((height / 2) * Math.SQRT2) - 2 * BOUND_TEXT_PADDING;
+  }
+  if (container.type === "diamond") {
+    left += width / 4;
+    top += height / 4;
+    boxWidth = Math.round(width / 2) - 2 * BOUND_TEXT_PADDING;
+    boxHeight = Math.round(height / 2) - 2 * BOUND_TEXT_PADDING;
+  }
+  let x = left + (boxWidth - text.width) / 2;
+  let y = top + (boxHeight - text.height) / 2;
+  if (text.textAlign === "left") {
+    x = left;
+  }
+  if (text.textAlign === "right") {
+    x = left + boxWidth - text.width;
+  }
+  if (text.verticalAlign === "top") {
+    y = top;
+  }
+  if (text.verticalAlign === "bottom") {
+    y = top + boxHeight - text.height;
+  }
+  return { text: { ...text, x, y }, container };
 }
 
+/** `e`'s fields whose value is not the one in `defaults`. */
+function differing(e: El, defaults: Params): Params {
+  const fields: Params = {};
+  for (const [key, value] of Object.entries(defaults)) {
+    // JSON: roundness is an object
+    if (JSON.stringify(e[key]) !== JSON.stringify(value)) {
+      fields[key] = e[key];
+    }
+  }
+  return fields;
+}
+
+/** An element as get_scene and the tools' results list it: in the form add_elements takes. */
 function summarize(e: El, byId: Map<string, El>) {
   const s: Params = {
     id: e.id,
@@ -241,22 +361,30 @@ function summarize(e: El, byId: Map<string, El>) {
     width: r1(e.width),
     height: r1(e.height),
   };
-  if (e.angle) s.angle = r1(e.angle);
+  // Radians: to one decimal would be up to 3° off, and given back it would turn the element
+  if (e.angle) {
+    s.angle = Math.round(e.angle * 1e4) / 1e4;
+  }
+  Object.assign(s, differing(e, STYLE_DEFAULTS));
   if (e.type === "text") {
     s.text = e.originalText ?? e.text;
-    s.fontSize = e.fontSize;
+    Object.assign(s, differing(e, TEXT_DEFAULTS));
   }
   const label = boundTextOf(e, byId);
-  if (label) s.label = label.originalText ?? label.text;
-  s.strokeColor = e.strokeColor;
-  if (e.backgroundColor && e.backgroundColor !== "transparent") s.backgroundColor = e.backgroundColor;
+  if (label) {
+    const labelDefaults = { ...LABEL_DEFAULTS, strokeColor: e.strokeColor, opacity: e.opacity };
+    s.label = { id: label.id, text: label.originalText ?? label.text, ...differing(label, labelDefaults) };
+  }
   if (e.type === "arrow" || e.type === "line") {
     s.points = e.points.map((p: number[]) => [r1(p[0]), r1(p[1])]);
-    if (e.startBinding) s.start = e.startBinding.elementId;
-    if (e.endBinding) s.end = e.endBinding.elementId;
+    if (e.startBinding) {
+      s.start = { id: e.startBinding.elementId };
+    }
+    if (e.endBinding) {
+      s.end = { id: e.endBinding.elementId };
+    }
     if (e.type === "arrow") {
-      s.startArrowhead = e.startArrowhead;
-      s.endArrowhead = e.endArrowhead;
+      Object.assign(s, differing(e, ARROW_DEFAULTS));
     }
   }
   const arrows = e.boundElements?.filter((b: El) => b.type === "arrow").map((b: El) => b.id);
@@ -334,18 +462,40 @@ function addElements(api: Api, p: Params) {
   const sceneAll = draft.elements;
   const live = new Map(draftElements(draft).map((e) => [e.id, e]));
   const usedIds = new Set(sceneAll.map((e) => e.id));
+  const frames: { id: string; skeleton: El; children: unknown[] }[] = [];
   for (const s of skeletons) {
     if (!s || typeof s !== "object" || typeof s.type !== "string") {
       throw new Error("every element needs a string `type` (rectangle, ellipse, diamond, text, arrow, line, frame)");
     }
-    if (s.id !== undefined) {
-      if (typeof s.id !== "string" || !s.id) throw new Error("`id` must be a non-empty string");
-      if (usedIds.has(s.id)) throw new Error(`id "${s.id}" is already used on the canvas or in this batch`);
-      usedIds.add(s.id);
+    // A label's id is kept too (get_scene lists it), so it must be just as unique.
+    for (const id of [s.id, s.label?.id]) {
+      if (id === undefined) {
+        continue;
+      }
+      if (typeof id !== "string" || !id) {
+        throw new Error("`id` must be a non-empty string");
+      }
+      if (usedIds.has(id)) {
+        throw new Error(`id "${id}" is already used on the canvas or in this batch`);
+      }
+      usedIds.add(id);
     }
     if (s.type === "text" && typeof s.text !== "string") throw new Error("text elements need `text`");
     s.fontFamily = handDrawnFont(s.fontFamily);
     if (s.label && typeof s.label === "object") s.label.fontFamily = handDrawnFont(s.label.fontFamily);
+
+    // Every element gets an id here: they are found again after the conversion, and put back in
+    // the order given.
+    if (s.id === undefined) {
+      s.id = randomId();
+    }
+
+    // The children are put in the frame below, not by Excalidraw's conversion: it throws for a
+    // child that is already on the canvas.
+    if (s.type === "frame") {
+      frames.push({ id: s.id, skeleton: s, children: Array.isArray(s.children) ? s.children : [] });
+      s.children = [];
+    }
   }
 
   // Arrows that point at elements by id are laid out after the shapes exist,
@@ -354,7 +504,19 @@ function addElements(api: Api, p: Params) {
   const first = skeletons.filter((s) => !deferred.includes(s));
   const firstEls: El[] = first.length ? convertToExcalidrawElements(first, { regenerateIds: false }) : [];
   const firstById = new Map(firstEls.map((e) => [e.id, e]));
-  const resolve = (id: string) => firstById.get(id) ?? live.get(id);
+
+  // The conversion takes a text's x, y as the point its alignment hangs on (the middle for
+  // "center"); here they are its top-left corner, as get_scene lists them.
+  for (const s of first) {
+    const text = s.type === "text" ? firstById.get(s.id) : undefined;
+    if (text && typeof s.x === "number") {
+      text.x = s.x;
+    }
+    if (text && typeof s.y === "number") {
+      text.y = s.y;
+    }
+  }
+  const known = new Map<string, El>([...live, ...firstById]);
 
   const pending: { id: string; startId?: string; endId?: string }[] = [];
   const second: El[] = [];
@@ -366,18 +528,19 @@ function addElements(api: Api, p: Params) {
     }
     for (const id of [startId, endId]) {
       if (!id) continue;
-      const target = resolve(id);
+      const target = known.get(id);
       if (!target) throw new Error(`arrow ${s.id ? `"${s.id}" ` : ""}references unknown element "${id}"`);
       if (!BINDABLE.has(target.type)) throw new Error(`arrows can't attach to a ${target.type} ("${id}")`);
+      refuseLabel(target, known);
     }
     const { start, end, ...rest } = s;
-    const id = s.id ?? randomId();
+    const id = s.id;
     let geometry: Params = {};
     const explicit = typeof s.x === "number" && typeof s.y === "number" && Array.isArray(s.points);
     if (!explicit) {
       if (!startId || !endId) throw new Error("an arrow bound at only one end needs explicit x, y and points");
       if (startId === endId) throw new Error("an arrow from an element to itself needs explicit x, y and points");
-      geometry = route(resolve(startId), resolve(endId));
+      geometry = route(known.get(startId), known.get(endId));
     }
     second.push({ ...rest, ...geometry, id, type: "arrow" });
     pending.push({ id, startId, endId });
@@ -385,6 +548,19 @@ function addElements(api: Api, p: Params) {
   const secondEls: El[] = second.length ? convertToExcalidrawElements(second, { regenerateIds: false }) : [];
 
   const created = new Map<string, El>([...firstEls, ...secondEls].map((e) => [e.id, e]));
+
+  // A label looks like its shape: its opacity (unless it has its own), group and lock, which
+  // Excalidraw's conversion leaves at their defaults.
+  const skeletonById = new Map(skeletons.map((s) => [s.id, s]));
+  for (const e of created.values()) {
+    const shape = e.containerId ? created.get(e.containerId) : undefined;
+    if (!shape) {
+      continue;
+    }
+    const ownOpacity = skeletonById.get(shape.id)?.label?.opacity;
+    const lookLikeShape = { opacity: ownOpacity ?? shape.opacity, groupIds: shape.groupIds, locked: shape.locked };
+    created.set(e.id, { ...e, ...lookLikeShape });
+  }
   const extraBound = new Map<string, El[]>();
   for (const b of pending) {
     let arrow = created.get(b.id);
@@ -399,10 +575,77 @@ function addElements(api: Api, p: Params) {
     created.set(b.id, arrow);
   }
 
-  const existing = sceneAll.map((e) =>
-    extraBound.has(e.id) ? newElementWith(e, { boundElements: [...(e.boundElements ?? []), ...extraBound.get(e.id)!] }) : e,
-  );
-  const newEls = [...created.values()];
+  // Frames: a frame's `children` and an element's own `frameId` (as get_scene lists it) both put
+  // the element in the frame, and its label with it, as Excalidraw's addElementsToFrame does.
+  const memberships: [string, unknown][] = [];
+  for (const e of created.values()) {
+    if (e.frameId) {
+      memberships.push([e.id, e.frameId]);
+    }
+  }
+  for (const frame of frames) {
+    for (const child of frame.children) {
+      memberships.push([String(child), frame.id]);
+    }
+  }
+  const framed = new Map<string, string>(); // element already on the canvas -> its new frame
+  const lookup = new Map<string, El>([...live, ...created]);
+  for (const [id, frameId] of memberships) {
+    const frame = typeof frameId === "string" ? lookup.get(frameId) : undefined;
+    if (!frame || !FRAMES.has(frame.type)) {
+      throw new Error(`"${id}" can't be put in "${frameId}": that is not a frame`);
+    }
+    const child = lookup.get(id);
+    if (!child) {
+      throw new Error(`frame "${frameId}" lists unknown element "${id}"`);
+    }
+    refuseLabel(child, lookup);
+    if (FRAMES.has(child.type)) {
+      throw new Error(`a frame can't be inside another frame ("${id}")`);
+    }
+
+    for (const member of [child, boundTextOf(child, lookup)]) {
+      if (member && created.has(member.id)) {
+        created.set(member.id, { ...created.get(member.id), frameId });
+      } else if (member) {
+        framed.set(member.id, frameId as string);
+      }
+    }
+  }
+
+  // A frame given no x, y, width or height fits its children, as in Excalidraw's conversion.
+  for (const { id, skeleton } of frames) {
+    const inFrame = (e: El) => !e.isDeleted && (framed.get(e.id) ?? e.frameId) === id;
+    const [minX, minY, maxX, maxY] = getCommonBounds([...created.values(), ...sceneAll].filter(inFrame));
+    const given = (key: string, computed: number) => (typeof skeleton[key] === "number" ? skeleton[key] : computed);
+    const geometry = {
+      x: given("x", minX - FRAME_PADDING),
+      y: given("y", minY - FRAME_PADDING),
+      width: given("width", maxX - minX + 2 * FRAME_PADDING),
+      height: given("height", maxY - minY + 2 * FRAME_PADDING),
+    };
+    if (!Object.values(geometry).every(Number.isFinite)) {
+      throw new Error(`frame "${id}" needs children, or x, y, width and height`);
+    }
+    created.set(id, { ...created.get(id), ...geometry });
+  }
+
+  const existing = sceneAll.map((e) => {
+    const patch: Params = {};
+    if (extraBound.has(e.id)) {
+      patch.boundElements = [...(e.boundElements ?? []), ...extraBound.get(e.id)!];
+    }
+    if (framed.has(e.id)) {
+      patch.frameId = framed.get(e.id);
+    }
+    return Object.keys(patch).length ? newElementWith(e, patch) : e;
+  });
+
+  // Back to front in the order given: the arrows converted second go back to their place. A label
+  // stays just above its shape; a shape made for an arrow's inline end goes on top.
+  const rank = new Map(skeletons.map((s, i) => [s.id, i]));
+  const rankOf = (e: El) => rank.get(e.id) ?? rank.get(e.containerId) ?? skeletons.length;
+  const newEls = [...created.values()].sort((a, b) => rankOf(a) - rankOf(b));
   draft.elements = [...existing, ...newEls];
   return { created: createdSummary(newEls) };
 }
@@ -457,15 +700,27 @@ function updateElements(api: Api, p: Params) {
   const relayout = new Set<string>(); // containers whose label must be re-centred
   const refreshText = new Set<string>(); // text elements whose size must be recomputed
   const addedLabels: string[] = []; // labels made for shapes that had none
+  const attached = new Map<string, ("start" | "end")[]>(); // arrows given a new element to an end
 
   for (const u of updates) {
     let el = u && typeof u.id === "string" ? cur.get(u.id) : undefined;
     if (!el || el.isDeleted) throw new Error(`no element with id "${u?.id}"`);
+    refuseLabel(el, cur);
 
-    // `label` may be a string or add_elements' {text} object.
+    // `label` may be the text, or an object as get_scene lists it: the text and the label's style.
     let newText = "text" in u ? u.text : u.label;
     if (newText && typeof newText === "object") {
       newText = newText.text;
+    }
+    const labelObject = u.label && typeof u.label === "object" ? u.label : undefined;
+    const labelStyle: Params = {};
+    const currentLabel = el.type !== "text" ? boundTextOf(el, cur) : undefined;
+    for (const k of LABEL_STYLE) {
+      // A value the label already has is no change (a listed Virgil, 1, would become Excalifont).
+      const unchanged = !!currentLabel && labelObject?.[k] === currentLabel[k];
+      if (labelObject && k in labelObject && !unchanged) {
+        labelStyle[k] = k === "fontFamily" ? handDrawnFont(labelObject[k]) : labelObject[k];
+      }
     }
     if (newText !== undefined && typeof newText !== "string") {
       throw new Error("`text` must be a string");
@@ -476,6 +731,16 @@ function updateElements(api: Api, p: Params) {
 
     const patch: Params = {};
     for (const k of UPDATABLE) if (k in u) patch[k] = u[k];
+
+    // Fields given back as get_scene listed them are no change and keep their exact value: rounded,
+    // a shape would move a little and its arrows would be routed again; a listed Virgil font (1)
+    // would become Excalifont.
+    for (const k of Object.keys(patch)) {
+      const asListed = k === "angle" ? Math.abs(patch.angle - el.angle) < ANGLE_PRECISION : listsAs(patch[k], el[k]);
+      if (asListed || JSON.stringify(patch[k]) === JSON.stringify(el[k])) {
+        delete patch[k];
+      }
+    }
     if ("fontFamily" in patch) patch.fontFamily = handDrawnFont(patch.fontFamily);
 
     const canHoldLabel = el.type === "text" || LABEL_CONTAINERS.has(el.type) || !!boundTextOf(el, cur);
@@ -485,6 +750,79 @@ function updateElements(api: Api, p: Params) {
       }
       const article = /^[aeiou]/.test(el.type) ? "an" : "a";
       throw new Error(`${article} ${el.type} ("${el.id}") can't hold a label; add a separate text element instead`);
+    }
+    const styleWithoutLabel = el.type === "text" || (!newText && !boundTextOf(el, cur));
+    if (Object.keys(labelStyle).length && styleWithoutLabel) {
+      throw new Error(
+        `"${el.id}" has no label to style: give label.text to add one (a text element is styled directly)`,
+      );
+    }
+
+    if ("frameId" in u) {
+      const frame = u.frameId === null ? undefined : cur.get(u.frameId);
+      const isFrame = !!frame && !frame.isDeleted && FRAMES.has(frame.type);
+      if (u.frameId !== null && !isFrame) {
+        throw new Error(`frameId "${u.frameId}" is not a frame`);
+      }
+      if (FRAMES.has(el.type)) {
+        throw new Error(`a frame can't be inside another frame ("${el.id}")`);
+      }
+      patch.frameId = u.frameId;
+    }
+
+    // start / end: {id} attaches that end of an arrow to an element, null detaches it. Each side of
+    // the binding is updated (the arrow's binding, the elements' boundElements), as add_elements
+    // and delete_elements do.
+    const ends = (["start", "end"] as const).filter((end) => end in u);
+    if (ends.length && el.type !== "arrow") {
+      throw new Error(`only arrows have a start and an end ("${el.id}" is a ${el.type})`);
+    }
+    if (ends.length && el.elbowed) {
+      throw new Error(`"${el.id}" is an elbow arrow: its ends can't be attached here`);
+    }
+    for (const end of ends) {
+      const key = end === "start" ? "startBinding" : "endBinding";
+      const otherKey = end === "start" ? "endBinding" : "startBinding";
+      if (u[end] !== null && !isReference(u[end])) {
+        throw new Error(`\`${end}\` must be {"id": "..."} or null`);
+      }
+      const oldId = el[key]?.elementId ?? null;
+      const newId = u[end]?.id ?? null;
+      if (newId === oldId) {
+        continue;
+      }
+
+      const target = newId ? cur.get(newId) : undefined;
+      if (newId && (!target || target.isDeleted)) {
+        throw new Error(`arrow "${el.id}" references unknown element "${newId}"`);
+      }
+      if (target && !BINDABLE.has(target.type)) {
+        throw new Error(`arrows can't attach to a ${target.type} ("${newId}")`);
+      }
+      refuseLabel(target, cur);
+
+      put(el.id, { [key]: newId ? { elementId: newId, focus: 0, gap: ARROW_GAP } : null });
+      el = cur.get(el.id);
+      const old = oldId ? cur.get(oldId) : undefined;
+      const oldStillBound = el[otherKey]?.elementId === oldId;
+      if (old && !old.isDeleted && !oldStillBound) {
+        put(oldId, { boundElements: (old.boundElements ?? []).filter((b: El) => b.id !== el.id) });
+      }
+      const alreadyListed = (target?.boundElements ?? []).some((b: El) => b.id === el.id);
+      if (target && !alreadyListed) {
+        put(newId, { boundElements: [...(target.boundElements ?? []), { id: el.id, type: "arrow" }] });
+      }
+
+      // Drawn to its new element below, unless this update places the arrow itself.
+      const placesItself = "x" in patch || "y" in patch || "points" in patch;
+      if (newId && !placesItself) {
+        attached.set(el.id, [...(attached.get(el.id) ?? []), end]);
+      }
+    }
+    // Checked once both ends are set: swapping them is fine.
+    const onOneElement = !!el.startBinding && el.startBinding.elementId === el.endBinding?.elementId;
+    if (attached.has(el.id) && onOneElement) {
+      throw new Error(`arrow "${el.id}" from an element to itself needs explicit x, y and points`);
     }
 
     // Text for a shape or arrow without a label becomes its label (as add_elements makes one), so
@@ -505,6 +843,7 @@ function updateElements(api: Api, p: Params) {
         angle: shape.angle,
         groupIds: shape.groupIds,
         frameId: shape.frameId,
+        opacity: shape.opacity,
         // The draft holds no request lock, so this is the user's own lock on the shape.
         locked: shape.locked,
       };
@@ -515,6 +854,7 @@ function updateElements(api: Api, p: Params) {
       if ("fontFamily" in patch) {
         skeleton.fontFamily = patch.fontFamily;
       }
+      Object.assign(skeleton, labelStyle);
       const [newLabel] = convertToExcalidrawElements([skeleton]);
       cur.set(newLabel.id, newLabel);
       addedLabels.push(newLabel.id);
@@ -525,16 +865,24 @@ function updateElements(api: Api, p: Params) {
       el = cur.get(el.id);
     }
 
-    // A label's font is its own; its angle and group follow the shape's.
+    // A label's font is its own; its angle, group, frame, opacity and lock follow the shape's (as
+    // in Excalidraw's own actions). Its own style in `label` wins over the shape's.
     const label = el.type !== "text" ? boundTextOf(el, cur) : undefined;
     const labelPatch: Params = {};
-    for (const k of ["fontSize", "fontFamily", "angle", "groupIds"]) {
+    for (const k of ["fontSize", "fontFamily", "angle", "groupIds", "frameId", "opacity", "locked"]) {
       if (label && k in patch) {
         labelPatch[k] = patch[k];
       }
     }
+    if (label) {
+      Object.assign(labelPatch, labelStyle);
+    }
     if (Object.keys(labelPatch).length) {
       put(label.id, labelPatch);
+    }
+    // Alignment and colour need no new size, but the label may sit elsewhere in its shape.
+    if (Object.keys(labelStyle).length) {
+      relayout.add(el.id);
     }
     if ("fontSize" in labelPatch || "fontFamily" in labelPatch) {
       refreshText.add(label.id);
@@ -553,8 +901,10 @@ function updateElements(api: Api, p: Params) {
     if (newText !== undefined) {
       const target = el.type === "text" ? el : boundTextOf(el, cur);
 
-      // Only empty text for a shape without a label has no target: there is nothing to change.
-      if (target) {
+      // Only empty text for a shape without a label has no target: there is nothing to change. The
+      // same text is no change, except in a label just made, which is wrapped to its shape here.
+      const textChanged = !!target && (needsLabel || (target.originalText ?? target.text) !== newText);
+      if (textChanged) {
         put(target.id, { text: newText, originalText: newText });
         refreshText.add(target.id);
         if (target.containerId) relayout.add(target.containerId);
@@ -609,6 +959,35 @@ function updateElements(api: Api, p: Params) {
     return changedArrows;
   };
 
+  // What is in a moved frame moves with it, as when the user drags the frame. The children count as
+  // placed, so an arrow among them moves along whole instead of following its shapes twice.
+  // Arrows go last: one moves whole only when what it is attached to moved the same way; one
+  // attached to something that stays is left to follow its shapes below, so it stays attached.
+  // ponytail: such an arrow keeps its bends, and a free end, where they were. Upgrade: shift those
+  // by the frame's move first.
+  for (const [frameId, [dx, dy]] of [...moved]) {
+    if (!FRAMES.has(cur.get(frameId).type)) {
+      continue;
+    }
+    const children = [...cur.values()].filter((child) => {
+      return child.frameId === frameId && !child.isDeleted && !child.containerId && !explicitlyPlaced.has(child.id);
+    });
+    children.sort((a, b) => Number(a.type === "arrow") - Number(b.type === "arrow"));
+    for (const child of children) {
+      const ends = [child.startBinding, child.endBinding].filter(Boolean);
+      const movesWhole = ends.every((b: El) => {
+        const shift = moved.get(b.elementId);
+        return !!shift && shift[0] === dx && shift[1] === dy;
+      });
+      if (!movesWhole) {
+        continue;
+      }
+      put(child.id, { x: child.x + dx, y: child.y + dy });
+      moved.set(child.id, [dx, dy]);
+      explicitlyPlaced.add(child.id);
+    }
+  }
+
   // Labels follow their shapes; arrows follow the shapes they are attached to.
   for (const id of moved.keys()) {
     const label = boundTextOf(cur.get(id), cur);
@@ -620,6 +999,22 @@ function updateElements(api: Api, p: Params) {
     if (boundTextOf(cur.get(id), cur)) {
       relayout.add(id);
     }
+  }
+
+  // An arrow given a new element to an end is drawn to it: a straight one bound at both ends is
+  // routed edge to edge as add_elements does; otherwise only that end moves, and bends are kept.
+  for (const [id, ends] of attached) {
+    const a = cur.get(id);
+    const startEl = a.startBinding && cur.get(a.startBinding.elementId);
+    const endEl = a.endBinding && cur.get(a.endBinding.elementId);
+    if (a.points.length === 2 && startEl && endEl && startEl.id !== endEl.id) {
+      put(id, route(startEl, endEl));
+    } else {
+      for (const end of ends) {
+        put(id, moveEndOnto(cur.get(id), end, end === "start" ? startEl : endEl));
+      }
+    }
+    relayout.add(id);
   }
 
   // Resize changed texts (wrapping labels to their container), then centre labels.
@@ -690,6 +1085,10 @@ function deleteElements(api: Api, p: Params) {
     const patch: Params = {};
     if (e.startBinding && doomed.has(e.startBinding.elementId)) patch.startBinding = null;
     if (e.endBinding && doomed.has(e.endBinding.elementId)) patch.endBinding = null;
+    // What was in a deleted frame stays, out of the frame, as Excalidraw's own delete leaves it.
+    if (e.frameId && doomed.has(e.frameId)) {
+      patch.frameId = null;
+    }
     if (e.boundElements?.some((b: El) => doomed.has(b.id))) {
       patch.boundElements = e.boundElements.filter((b: El) => !doomed.has(b.id));
     }
