@@ -124,15 +124,16 @@ export async function compactAfterRound(
         const split = splitRounds(file.entries);
 
         // A Claude Code that marks requests differently (no promptId) would leave every message in
-        // the head: say so once per note instead of never compacting in silence
+        // the head: say so once per note instead of never compacting in silence (also after a
+        // credits refusal, which would otherwise log "cannot shrink" every time)
         const hasMessages = file.entries.some(
             (line) => line.type === "user" && line.uuid !== undefined,
         );
-        if (
-            split.rounds.length === 0 &&
-            hasMessages &&
-            !loggedWithoutRounds.has(memory.noteFolder)
-        ) {
+        if (split.rounds.length === 0 && hasMessages) {
+            if (loggedWithoutRounds.has(memory.noteFolder)) {
+                return;
+            }
+
             loggedWithoutRounds.add(memory.noteFolder);
             throw new Error(`The memory of ${folderName} has messages but no rounds (no promptId)`);
         }

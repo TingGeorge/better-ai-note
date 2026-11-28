@@ -349,6 +349,7 @@ test("logs_once_when_the_file_has_messages_but_no_rounds", async () => {
 
     await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
     await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
+    await compactAfterRound(await open(folder), "needs_credits", summarizer.summarize);
 
     expect(summarizer.calls).toHaveLength(0);
     expect(await readLog()).toEqual([
