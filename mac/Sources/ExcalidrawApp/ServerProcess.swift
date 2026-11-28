@@ -8,6 +8,10 @@ import Foundation
 /// meanwhile (several fields one after another) make one restart.
 let serverRestartDelay: Duration = .seconds(3)
 
+/// Invic becoming active again re-checks Claude Code at most this often: a look may ask the login
+/// shell (`zsh -i -l`, which runs the user's profile), and switching apps can come every second.
+let quietRecheckInterval: TimeInterval = 30
+
 /// The bundled Bun server (`Contents/MacOS/invic-server`), running while the app runs, started
 /// with the user's settings in its environment.
 /// The server ends itself when its stdin closes. Only this app holds the write end of that pipe,
@@ -117,17 +121,48 @@ final class ServerProcess {
         scheduleRestart()
     }
 
-    /// Returns once no restart is pending: at once when none is.
+    /// Returns once no restart is pending: at once when none is. A settings message still being
+    /// applied (its key going to the Keychain) may ask for one: it is waited for first.
     func restartFinished() async {
+        await settingsApplied()
         guard restartPending else { return }
 
         await withCheckedContinuation { waitingForRestart.append($0) }
     }
 
+    /// Returns once the settings messages sent so far are applied (their key written to the
+    /// Keychain): at once when none is pending.
+    func settingsApplied() async {
+        _ = await settingsBeingApplied?.value
+    }
+
+    /// A settings message is still being applied (isApplyingSettings): voice input waits for it.
+    var isApplyingSettings: Bool { settingsPending > 0 }
+
+    /// The last settings message, applied or being applied; the next one waits for it, so they
+    /// apply in the order the page sent them (each reads what the one before saved).
+    private var settingsBeingApplied: Task<BridgeError?, Never>?
+    /// Settings messages sent and not applied yet.
+    private var settingsPending = 0
+
     /// The page's "settings" message (see the contract in CanvasController.swift): saves what it
-    /// changes, and restarts the server for a changed speech-to-text setting. Returns what went
-    /// wrong with the key, if anything.
-    func applySettings(_ message: [String: Any]) -> BridgeError? {
+    /// changes, and restarts the server for a changed speech-to-text setting. The key is written
+    /// off the main thread (a Keychain dialog can keep it waiting). The task's value is what went
+    /// wrong with the key, if anything. Queued at once, so messages apply in the order of the calls.
+    func applySettings(_ message: [String: Any]) -> Task<BridgeError?, Never> {
+        let previous = settingsBeingApplied
+        settingsPending += 1
+        let this = Task {
+            _ = await previous?.value
+            let problem = await applySettingsInOrder(message)
+            settingsPending -= 1
+            return problem
+        }
+        settingsBeingApplied = this
+        return this
+    }
+
+    private func applySettingsInOrder(_ message: [String: Any]) async -> BridgeError? {
         let before = store.settings
         var change = parseSettingsMessage(message, current: before)
 
@@ -138,12 +173,12 @@ final class ServerProcess {
             break
         case .replace(let key):
             if sttKey != .set(key) {
-                problem = saveSTTKey(key)
+                problem = await saveSTTKey(key)
                 savedKey = problem == nil
             }
         case .delete:
             if sttKey != .notSet {
-                problem = saveSTTKey(nil)
+                problem = await saveSTTKey(nil)
                 savedKey = problem == nil
             }
         }
@@ -155,6 +190,8 @@ final class ServerProcess {
             change.settings.sttBaseURL = before.sttBaseURL
         }
 
+        // Choose Location… may have saved a claude while the key was being written
+        change.settings.claudeCodePath = store.settings.claudeCodePath
         store.setSettings(change.settings)
         let sttChanged = change.settings.sttBaseURL != before.sttBaseURL || change.settings.sttModel != before.sttModel
         if sttChanged || savedKey {
@@ -169,7 +206,31 @@ final class ServerProcess {
     func lookForClaude() {
         claudeCheck = nil
         onStateChange?()
+        findAndCheckClaude()
+    }
 
+    /// Invic became the active app again while the check shows a problem: the user may have
+    /// fixed it meanwhile (installed claude, signed in). Looks again without the "checking" state,
+    /// so the Setup check keeps its last result on screen until the new one is in.
+    func recheckClaudeQuietly() {
+        guard let claudeCheck, claudeCheck.state != .found, !isLookingForClaude else { return }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = lastQuietRecheck, now - last < quietRecheckInterval {
+            return
+        }
+
+        lastQuietRecheck = now
+        findAndCheckClaude()
+    }
+
+    /// A look started by lookForClaude or recheckClaudeQuietly has not ended yet.
+    private var isLookingForClaude = false
+    /// When the last quiet re-check started (ProcessInfo.systemUptime); nil before the first.
+    private var lastQuietRecheck: TimeInterval?
+
+    private func findAndCheckClaude() {
+        isLookingForClaude = true
         looksStarted += 1
         let thisLook = looksStarted
         let chosen = store.settings.claudeCodePath
@@ -190,13 +251,15 @@ final class ServerProcess {
             let check = await checkClaudeCode(at: path)
             guard thisLook == looksStarted else { return }
 
+            isLookingForClaude = false
             claudeCheck = check
             onStateChange?()
         }
     }
 
-    private func saveSTTKey(_ key: String?) -> BridgeError? {
-        if let problem = keyStore.save(key) {
+    private func saveSTTKey(_ key: String?) async -> BridgeError? {
+        let save = keyStore.save
+        if let problem = await runInBackground({ save(key) }) {
             return problem
         }
 

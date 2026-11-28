@@ -19,10 +19,11 @@ enum STTKeyRead: Equatable {
 struct STTKeyStore {
     /// Runs off the main thread: a Keychain dialog can keep it waiting.
     var read: @Sendable () -> STTKeyRead
-    /// Saves the key in place of the saved one; nil deletes it. Returns what went wrong.
-    var save: (String?) -> BridgeError?
+    /// Saves the key in place of the saved one; nil deletes it. Returns what went wrong. Runs off
+    /// the main thread too.
+    var save: @Sendable (String?) -> BridgeError?
 
-    static let keychain = STTKeyStore(read: { readSTTAPIKey() }, save: saveSTTAPIKey)
+    static let keychain = STTKeyStore(read: { readSTTAPIKey() }, save: { saveSTTAPIKey($0) })
 }
 
 /// A build without a bundle id (`swift build`) keeps its own item: a development run must never
@@ -49,7 +50,7 @@ private func readSTTAPIKey() -> STTKeyRead {
     }
 
     guard status == errSecSuccess, let data = item as? Data else {
-        NSLog("Invic: could not read the speech-to-text key from the Keychain (OSStatus %d)", status)
+        NSLog("Invic: could not read the speech-to-text key from the Keychain: %@", keychainMessage(status))
         return .unreadable
     }
     return .set(String(decoding: data, as: UTF8.self))
@@ -60,10 +61,18 @@ private func readSTTAPIKey() -> STTKeyRead {
 private func saveSTTAPIKey(_ key: String?) -> BridgeError? {
     guard let key else {
         let status = SecItemDelete(sttKeyItem as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            return BridgeError("Could not delete the speech-to-text key from the Keychain (OSStatus \(status))")
+        if status == errSecSuccess || status == errSecItemNotFound {
+            return nil
         }
-        return nil
+
+        if userRefused(status) {
+            return BridgeError(
+                "Invic was not allowed to delete the old key from the Keychain, so it stays, and so does the old "
+                    + "base URL.")
+        }
+        return BridgeError(
+            "The Keychain would not delete the old key (\(keychainMessage(status))), so it stays, and so does the "
+                + "old base URL.")
     }
 
     let value: [String: Any] = [kSecValueData as String: Data(key.utf8)]
@@ -73,7 +82,7 @@ private func saveSTTAPIKey(_ key: String?) -> BridgeError? {
     }
 
     guard updated == errSecItemNotFound else {
-        return BridgeError("Could not save the speech-to-text key in the Keychain (OSStatus \(updated))")
+        return keyNotSaved(updated)
     }
 
     var newItem = sttKeyItem
@@ -82,8 +91,35 @@ private func saveSTTAPIKey(_ key: String?) -> BridgeError? {
     newItem[kSecAttrLabel as String] = "Invic speech-to-text API key"
     let added = SecItemAdd(newItem as CFDictionary, nil)
     guard added == errSecSuccess else {
-        return BridgeError("Could not save the speech-to-text key in the Keychain (OSStatus \(added))")
+        return keyNotSaved(added)
     }
     return nil
+}
+
+private func keyNotSaved(_ status: OSStatus) -> BridgeError {
+    if userRefused(status) {
+        return BridgeError(
+            "Invic was not allowed to change the key in the Keychain, so the saved one stays as it was. To "
+                + "change it, type the key again and choose Allow.")
+    }
+    return BridgeError(
+        "The Keychain would not save the new key (\(keychainMessage(status))); the saved one stays as it was. Type "
+            + "the key again to try once more.")
+}
+
+/// Deny (or closing the dialog) when the Keychain asked whether Invic may use its item: the user's
+/// own choice, nothing broke. Deny on that question is reported as errSecAuthFailed.
+// ponytail: errSecAuthFailed also means a wrong Keychain password typed in that dialog; both read
+// as "not allowed", which is true either way
+private func userRefused(_ status: OSStatus) -> Bool {
+    status == errSecUserCanceled || status == errSecAuthFailed
+}
+
+/// The Keychain's own words for `status` ("The specified item could not be found in the
+/// keychain"), without the full stop: it goes in parentheses mid-sentence.
+private func keychainMessage(_ status: OSStatus) -> String {
+    guard let message = SecCopyErrorMessageString(status, nil) as String? else { return "error \(status)" }
+
+    return message.hasSuffix(".") ? String(message.dropLast()) : message
 }
 #endif

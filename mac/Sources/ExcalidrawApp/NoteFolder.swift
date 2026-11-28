@@ -93,6 +93,21 @@ func noteCanvas(in folder: URL, fileNames: [String]) -> NoteCanvas {
     return .notANote
 }
 
+/// New Note's suggested name: `base`, else "`base` 2", "`base` 3"…, the first that nothing in
+/// the folder (`names`) has. Letter case and NFC / NFD spellings count as the same name, as on
+/// the Mac's own disks, so the save panel never starts with a name it would ask to replace.
+func uniqueNoteName(_ base: String, notIn names: [String]) -> String {
+    // Swift's String hashes by canonical equivalence, so NFC and NFD spellings are one entry
+    let taken = Set(names.map { $0.lowercased() })
+    var candidate = base
+    var number = 1
+    while taken.contains(candidate.lowercased()) {
+        number += 1
+        candidate = "\(base) \(number)"
+    }
+    return candidate
+}
+
 private func isDrawingName(_ name: String) -> Bool {
     (name as NSString).pathExtension.lowercased() == "excalidraw"
 }
@@ -168,6 +183,22 @@ func noteJSON(_ folder: URL) -> [String: JSON] {
         "path": .string(key),
         "location": .string(location),
     ]
+}
+
+/// The drawing a launch opens in place of Home: that of the note shown when Invic last quit, as
+/// Apple Notes does, unless the launch is for something opened in Finder (that wins). Only a note
+/// whose drawing is there: nil for Home, also when the folder is gone, could not be listed in time
+/// (`names` gives nil), holds no drawing (a launch never writes a blank one) or is no longer a note.
+// ponytail: whatever the Mac's "Close windows when quitting an application" setting and Quit's ⌥
+// variants say, like Apple Notes. Upgrade: AppKit's window restoration, if that ever matters.
+func noteToReopenAtLaunch(lastOpenNote: String?, launchedToOpen: Bool, names: (URL) -> [String]?) -> URL? {
+    guard !launchedToOpen, let lastOpenNote else { return nil }
+
+    let folder = URL(fileURLWithPath: lastOpenNote, isDirectory: true)
+    guard let fileNames = names(folder) else { return nil }
+    guard case .existing(let drawing) = noteCanvas(in: folder, fileNames: fileNames) else { return nil }
+
+    return drawing
 }
 
 /// The note folder that opening `url` (Finder, `open`) opens as it is, by the rules above; nil

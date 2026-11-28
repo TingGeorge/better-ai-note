@@ -1496,6 +1496,8 @@ const ops: Record<string, (api: Api, p: Params) => unknown> = {
     },
     set_theme_preference: (api, p) => {
         setThemePreference(api, p.preference);
+        // Settings' Theme control follows, also when the canvas keeps its look (read by dialogs.tsx)
+        window.dispatchEvent(new Event("theme-preference"));
         return {};
     },
     set_library: setLibrary,
@@ -1809,6 +1811,12 @@ function viewCommand(api: Api, p: Params) {
         }
         case "toggleLibrary":
             if (!isPanelOpen()) api.toggleSidebar({ name: "default", tab: "library" });
+            break;
+        // View > Show / Hide Sidebar (⌃⌘S): the title bar's own toggle (shell.tsx)
+        case "toggleSidebar":
+            if (!isPanelOpen()) {
+                document.querySelector<HTMLButtonElement>(".titlebar-sidebar-toggle")?.click();
+            }
             break;
         default:
             throw new Error(`unknown view action "${p.action}"`);

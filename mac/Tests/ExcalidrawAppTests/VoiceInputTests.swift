@@ -150,3 +150,59 @@ extension StoreTests {
         #expect(sent().isEmpty)
     }
 }
+
+// Voice input started while Settings is still writing a typed key to the Keychain. The write is
+// refused here (Deny in the Keychain's dialog, say), so the key stays unset and no test ever
+// reaches the microphone or its permission.
+extension StoreTests {
+    private func voiceInputDuringARefusedKeyWrite() throws -> (VoiceInput, ServerProcess, () -> [(String, JSON)]) {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("invic-voice-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        setenv("INVIC_HOME", folder.path, 1)
+        let refusedSlowly = STTKeyStore(
+            read: { .notSet },
+            save: { _ in
+                Thread.sleep(forTimeInterval: 0.3)
+                return BridgeError("refused")
+            })
+        let server = ServerProcess(store: Store(), keyStore: refusedSlowly, serverExecutable: nil, findClaude: { nil })
+        let voice = VoiceInput(server: server)
+        final class Sent {
+            var messages: [(String, JSON)] = []
+        }
+        let sent = Sent()
+        voice.send = { method, params in sent.messages.append((method, params)) }
+        return (voice, server, { sent.messages })
+    }
+
+    @Test func voiceWaitsForAKeyStillBeingWrittenThenAnswersFromItsOutcome() async throws {
+        let (voice, server, sent) = try voiceInputDuringARefusedKeyWrite()
+        let keyChange = server.applySettings(["sttApiKey": "k2"])
+
+        voice.start(id: 1)
+        voice.start(id: 2)
+        let sentAtOnce = sent().count
+        _ = await keyChange.value
+        await server.settingsApplied()
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(sentAtOnce == 0)
+        #expect(sent().count == 1)
+        #expect(sent().first?.1["id"] == .int(1))
+        #expect(sent().first?.1["error"]?.string == "stt_not_configured")
+    }
+
+    @Test func voiceCancelledWhileWaitingForTheKeyAnswersOnce() async throws {
+        let (voice, server, sent) = try voiceInputDuringARefusedKeyWrite()
+        let keyChange = server.applySettings(["sttApiKey": "k2"])
+
+        voice.start(id: 1)
+        voice.cancel(id: 1)
+        _ = await keyChange.value
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(sent().count == 1)
+        #expect(sent().first?.1["error"]?.string == "cancelled")
+    }
+}

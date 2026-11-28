@@ -22,9 +22,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Launched by opening a note (Finder, `open`): the page starts on that note's canvas, so
-        // Home never shows first. A later launch into the last open note would pass it here too.
-        let canvas = CanvasController(store: store, server: server, opening: pendingURL.flatMap(noteFolderToOpen))
+        // Launched by opening a note (Finder, `open`), or into the note shown at the last quit: the
+        // page starts on that note's canvas, so Home never shows first. A share that stalls or an
+        // iCloud folder being fetched must not hold every launch up: listed for a second at most
+        let reopening = noteToReopenAtLaunch(
+            lastOpenNote: store.lastOpenNote, launchedToOpen: pendingURL != nil
+        ) { contentsOfFolder($0, within: launchListingTimeout) }
+        let opening = pendingURL.flatMap(noteFolderToOpen) ?? reopening?.deletingLastPathComponent()
+        let canvas = CanvasController(store: store, server: server, opening: opening)
         canvas.onNewNote = { [weak self] in self?.createNote() }
         canvas.onOpenNote = { [weak self] in self?.chooseNote() }
         canvas.onOpenRecentNote = { [weak self] folder in
@@ -50,7 +55,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         server.start()
 
         canvas.show()
-        if let pendingURL { openNote(pendingURL) }
+        if let pendingURL {
+            openNote(pendingURL)
+        } else if let reopening {
+            // Forgotten before it is tried (loading it remembers it again): a note that fails, hangs
+            // or ends the page's process is not tried at every launch
+            _ = store.takeLastOpenNote()
+            // Its drawing is there (checked above): straight to it, without listing the folder again
+            openCanvas(reopening, writingFirst: nil)
+        }
         pendingURL = nil
         // No note is being opened after all (not a note, gone, or a question to answer first): Home
         if !canvas.isSwitching { canvas.endOpening() }
@@ -72,6 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
         return noteFolderOpened(by: url, isFolder: isFolder, names: names)
     }
+
+    /// How long a launch waits for the last note's folder to be listed before it shows Home.
+    private let launchListingTimeout: TimeInterval = 1
 
     private func terminateForSignal() {
         let finish = {
@@ -110,7 +126,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         panel.message = "A note is a folder on your Mac. Choose its name and where to keep it."
         panel.prompt = "Create"
         panel.nameFieldLabel = "Note name:"
-        panel.nameFieldStringValue = "Untitled note"
+        // A name nothing there has yet, so the panel does not start by asking to replace it
+        let parent = newNoteParentFolder()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        panel.directoryURL = parent
+        panel.nameFieldStringValue = uniqueNoteName("Untitled note", notIn: names)
         panel.canCreateDirectories = true
         canvas.show()
         panel.beginSheetModal(for: canvas.window) { response in
@@ -118,6 +138,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
             self.makeNoteFolder(folder)
         }
+    }
+
+    /// Where New Note starts: the folder holding the note opened last (where the user keeps
+    /// notes), else Documents.
+    private func newNoteParentFolder() -> URL {
+        for note in store.recentNotes {
+            let parent = URL(fileURLWithPath: note.path, isDirectory: true).deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: parent.path) {
+                return parent
+            }
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
     }
 
     private func makeNoteFolder(_ folder: URL) {
@@ -128,9 +160,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             let names = isFolder.boolValue ? (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) : nil
             let isNote = names.map { noteCanvas(in: folder, fileNames: $0) != .notANote } ?? false
             guard isNote else {
-                let kind = isFolder.boolValue ? "A folder that is not a note" : "A file"
+                let kind = isFolder.boolValue ? "folder" : "file"
                 return showError(
-                    BridgeError("\(kind) named “\(folder.lastPathComponent)” is already there. Choose another name."))
+                    "A \(kind) named “\(folder.lastPathComponent)” is already there",
+                    "It is not a note, so Invic leaves it as it is. Choose New Note again and give the note another "
+                        + "name.")
             }
 
             return openNoteFolder(folder)
@@ -139,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         } catch {
-            return showError(BridgeError("Could not create the folder \(folder.path): \(error.localizedDescription)"))
+            return showError("The note “\(folder.lastPathComponent)” could not be created", error.localizedDescription)
         }
 
         // Opening saves the open note only now; if that fails and the user cancels, the new
@@ -173,8 +207,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         guard FileManager.default.fileExists(atPath: url.path) else {
             store.removeRecent(url)
             canvas?.pushShellState()
+            // Where it was is what helps find it again
             let place = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
-            return showError(BridgeError("“\(url.lastPathComponent)” is no longer in \(place)."))
+            return showError(
+                "“\(url.lastPathComponent)” can’t be found",
+                "It is no longer in \(place); it may have been renamed, moved or deleted. Use File > Open… to open it "
+                    + "from its new place.")
         }
 
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
@@ -183,8 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
 
         guard url.pathExtension.lowercased() == "excalidraw" else {
-            let problem = "Invic opens note folders and .excalidraw drawings, not “\(url.lastPathComponent)”."
-            return showError(BridgeError(problem))
+            return showError(
+                "“\(url.lastPathComponent)” can’t be opened", "Invic opens note folders and .excalidraw drawings.")
         }
 
         let parent = url.deletingLastPathComponent()
@@ -192,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         do {
             siblings = try FileManager.default.contentsOfDirectory(atPath: parent.path)
         } catch {
-            return showError(BridgeError("Could not read the folder \(parent.path): \(error.localizedDescription)"))
+            return showError("“\(url.lastPathComponent)” can’t be opened", error.localizedDescription)
         }
 
         switch noteFor(drawing: url, siblingNames: siblings) {
@@ -200,15 +238,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             openNoteFolder(folder)
         case .otherDrawing(let name):
             showError(
-                BridgeError(
-                    "“\(url.lastPathComponent)” is not a note of its own: “\(parent.lastPathComponent)” is a note "
-                        + "and its drawing is “\(name)”. Open the folder to open that note."))
+                "“\(url.lastPathComponent)” is not a note of its own",
+                "It is in the note “\(parent.lastPathComponent)”, whose drawing is “\(name)”. To open that note, "
+                    + "open the folder “\(parent.lastPathComponent)”.")
         case .unclearNote:
             showError(
-                BridgeError(
-                    "“\(parent.lastPathComponent)” holds the AI’s memory of a note but several drawings, none named "
-                        + "“\(parent.lastPathComponent).excalidraw”. "
-                        + "Rename the note’s drawing to that, then open the folder."))
+                "“\(parent.lastPathComponent)” can’t be opened as a note",
+                "It holds the AI’s memory of a note but several drawings, none named "
+                    + "“\(parent.lastPathComponent).excalidraw”. Rename the note’s drawing to that, then open the "
+                    + "folder.")
         case .loose:
             offerNoteFolder(for: url)
         }
@@ -219,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         } catch {
-            return showError(BridgeError("Could not read the folder \(folder.path): \(error.localizedDescription)"))
+            return showError("“\(folder.lastPathComponent)” can’t be opened", error.localizedDescription)
         }
 
         let name = folder.lastPathComponent
@@ -231,20 +269,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             openCanvas(blank, writingFirst: CanvasController.emptyScene)
         case .notDownloaded(let drawing):
             showError(
-                BridgeError(
-                    "“\(drawing)” is in iCloud and not downloaded to this Mac yet. Download it in Finder, then open "
-                        + "the note again."))
+                "“\(name)” is not downloaded yet",
+                "Its drawing “\(drawing)” is in iCloud and not on this Mac yet. Download it in Finder, then open the "
+                    + "note again.")
         case .notANote:
             showError(
-                BridgeError(
-                    "“\(name)” is not a note folder. A note folder holds one drawing, “\(name).excalidraw”, and the "
-                        + "AI’s memory of it; this one holds other files. For a new note, choose an empty folder."))
+                "“\(name)” is not a note folder",
+                "A note folder holds one drawing, “\(name).excalidraw”, and the AI’s memory of it; this one holds "
+                    + "other files. For a new note, choose an empty folder.")
         }
     }
 
     private func openCanvas(_ file: URL, writingFirst blankScene: String?) {
+        let name = file.deletingLastPathComponent().lastPathComponent
         canvas?.open(file, writingFirst: blankScene) { error in
-            if let error { self.showError(error) }
+            if let error { self.showError("“\(name)” can’t be opened", error.description) }
         }
     }
 
@@ -272,7 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 try FileManager.default.moveItem(at: file, to: moved)
             } catch {
                 return self.showError(
-                    BridgeError("Could not move \(file.path) into \(folder.path): \(error.localizedDescription)"))
+                    "“\(file.lastPathComponent)” could not be moved into a new folder", error.localizedDescription)
             }
 
             self.store.recoveryMoved(from: file, to: moved)
@@ -280,8 +319,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    private func showError(_ error: BridgeError) {
-        canvas?.showError(error)
+    private func showError(_ title: String, _ detail: String) {
+        canvas?.showError(title, detail)
     }
 
     /// File > Open Recent: the same notes as Home's list, but kept in opened order (the macOS
@@ -300,13 +339,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item.toolTip = note.path
             menu.addItem(item)
         }
+        let hasNotes = !menu.items.isEmpty
         menu.addItem(.separator())
-        menu.addItem(
-            ClosureMenuItem(title: "Clear Menu") { [weak self] in
-                self?.store.clearRecent(keeping: self?.canvas?.file?.deletingLastPathComponent())
-                NSDocumentController.shared.clearRecentDocuments(nil)
-                self?.canvas?.pushShellState()
-            })
+        let clear = ClosureMenuItem(title: "Clear Menu") { [weak self] in
+            self?.store.clearRecent(keeping: self?.canvas?.file?.deletingLastPathComponent())
+            NSDocumentController.shared.clearRecentDocuments(nil)
+            self?.canvas?.pushShellState()
+        }
+        // As in other Mac apps: nothing to clear, nothing to click (the menu sets each item itself)
+        clear.isEnabled = hasNotes
+        menu.addItem(clear)
+    }
+
+    /// Back from installing or signing in to Claude Code in Terminal: the Setup check sees it
+    /// without Check Again.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        server.recheckClaudeQuietly()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -324,10 +372,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let canvas, let file = canvas.file else { return .terminateNow }
 
-        // Mid-switch the note is about to change: quit again once it has
-        if canvas.isSwitching {
-            return .terminateCancel
-        }
+        // Past the read of the next drawing the note is about to change: quit again once it has. An
+        // open still reading it gives way
+        guard canvas.dropOpenBeingRead() else { return .terminateCancel }
 
         if !canvas.dirty {
             store.documentClosed(file)
@@ -363,19 +410,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func zoomOut(_ sender: Any?) { canvas?.view("zoomOut") }
     @objc func actualSize(_ sender: Any?) { canvas?.view("actualSize") }
     @objc func zoomToFit(_ sender: Any?) { canvas?.view("zoomToFit") }
-    @objc func toggleDarkMode(_ sender: Any?) { canvas?.view("toggleTheme") }
     @objc func toggleLibrary(_ sender: Any?) { canvas?.view("toggleLibrary") }
+    @objc func toggleNoteSidebar(_ sender: Any?) { canvas?.view("toggleSidebar") }
+    @objc func showInFinder(_ sender: Any?) { canvas?.showNoteInFinder() }
+
+    /// View > Theme > System / Light / Dark; the item's representedObject is the preference.
+    @objc func chooseTheme(_ sender: NSMenuItem) {
+        guard let preference = sender.representedObject as? String else { return }
+
+        store.setThemePreference(preference)
+        canvas?.setThemePreference(preference)
+    }
+
+    @objc func askAI(_ sender: Any?) { canvas?.toggleAIInput() }
+    @objc func stopAIRequest(_ sender: Any?) { canvas?.cancelAIRequest() }
 
     /// Settings are a panel in the page.
     @objc func showSettings(_ sender: Any?) { canvas?.openSettings() }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(toggleDarkMode(_:)):
-            menuItem.state = canvas?.window.appearance?.name == .darkAqua ? .on : .off
+        case #selector(chooseTheme(_:)):
+            let isChosen = menuItem.representedObject as? String == store.themePreference
+            menuItem.state = isChosen ? .on : .off
+            return true
+        case #selector(toggleNoteSidebar(_:)):
+            let isShown = canvas?.sidebarShown == true
+            menuItem.title = isShown ? "Hide Sidebar" : "Show Sidebar"
+            return canvas?.hasDocument == true
+        case #selector(showInFinder(_:)):
             return canvas?.hasDocument == true
         case #selector(newDocument(_:)), #selector(openDocument(_:)):
             return canvas?.isBusy == false
+        case #selector(askAI(_:)):
+            return canvas?.hasDocument == true && canvas?.isBusy == false
+        case #selector(stopAIRequest(_:)):
+            return canvas?.isAIRequestRunning == true
         case #selector(saveDocument(_:)):
             return canvas?.hasDocument == true && canvas?.isBusy == false
         case #selector(exportImage(_:)),
@@ -416,10 +486,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return i
         }
 
+        let services = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        services.submenu = NSMenu(title: "Services")
+        NSApp.servicesMenu = services.submenu
         submenu("Invic", [
             item("About Invic", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
             item("Settings…", #selector(showSettings(_:)), ",", target: self),
+            .separator(),
+            services,
             .separator(),
             item("Hide Invic", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -429,6 +504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         ])
         let openRecent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         openRecentMenu.delegate = self
+        openRecentMenu.autoenablesItems = false
         openRecent.submenu = openRecentMenu
         submenu("File", [
             item("New Note…", #selector(newDocument(_:)), "n", target: self),
@@ -438,6 +514,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // A note open: closes it (Home shows); at Home: quits (CanvasController.windowShouldClose)
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
             item("Save", #selector(saveDocument(_:)), "s", target: self),
+            .separator(),
+            item("Show in Finder", #selector(showInFinder(_:)), target: self),
             .separator(),
             // Excalidraw's export dialog: preview, PNG / SVG / clipboard, background, dark mode, scale.
             item("Export Image…", #selector(exportImage(_:)), "e", [.command, .shift], target: self),
@@ -452,14 +530,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            // The page's AI input, as its AI button opens it; ⌘J is none of Excalidraw's shortcuts
+            item("Ask AI…", #selector(askAI(_:)), "j", target: self),
+            // No ⌘.: a menu item takes its shortcut even while disabled, and ⌘. must still cancel
+            // alerts and reach the page (which stops a running request on it itself)
+            item("Stop AI Request", #selector(stopAIRequest(_:)), target: self),
         ])
+        // The same three choices as Settings > Appearance > Theme
+        let theme = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
+        theme.submenu = NSMenu(title: "Theme")
+        for (title, preference) in [("System", "system"), ("Light", "light"), ("Dark", "dark")] {
+            let choice = item(title, #selector(chooseTheme(_:)), target: self)
+            choice.representedObject = preference
+            theme.submenu?.addItem(choice)
+        }
         submenu("View", [
+            // Titled Show or Hide Sidebar as it is (validateMenuItem)
+            item("Show Sidebar", #selector(toggleNoteSidebar(_:)), "s", [.command, .control], target: self),
+            .separator(),
             item("Zoom In", #selector(zoomIn(_:)), "+", target: self),
             item("Zoom Out", #selector(zoomOut(_:)), "-", target: self),
             item("Actual Size", #selector(actualSize(_:)), "0", target: self),
             item("Zoom to Fit", #selector(zoomToFit(_:)), target: self),
             .separator(),
-            item("Dark Mode", #selector(toggleDarkMode(_:)), target: self),
+            theme,
             item("Library", #selector(toggleLibrary(_:)), target: self),
             .separator(),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
@@ -467,6 +562,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let window = submenu("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),
+            .separator(),
+            item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
         NSApp.windowsMenu = window
         let help = submenu("Help", [
@@ -475,5 +572,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         NSApp.helpMenu = help
         return main
     }
+}
+
+/// The names in `folder`, or nil when it cannot be listed (gone, no permission) within `seconds`.
+// ponytail: after a timeout the listing thread stays blocked until the volume answers
+func contentsOfFolder(_ folder: URL, within seconds: TimeInterval) -> [String]? {
+    nonisolated(unsafe) var names: [String]?
+    let listed = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+        names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+        listed.signal()
+    }
+    guard listed.wait(timeout: .now() + seconds) == .success else {
+        NSLog("Invic: the last note's folder was not listed within %.0f s; showing Home", seconds)
+        return nil
+    }
+
+    return names
 }
 #endif

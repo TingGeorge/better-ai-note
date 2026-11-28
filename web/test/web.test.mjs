@@ -6397,6 +6397,44 @@ test("Settings and Setup check panels", async (t) => {
     );
 
     await t.test(
+        "the shell hears whether a panel is up (for ⌘W); View menu commands leave the page behind alone",
+        async () => {
+            const panelUp = () => sent("panel").at(-1)?.open;
+            const pressed = (group) =>
+                p.evaluate(
+                    (g) =>
+                        document.querySelector(`[aria-label="${g}"] [aria-pressed="true"]`)
+                            .textContent,
+                    group,
+                );
+            assert.equal(panelUp(), false, "said at start");
+            await openSettings();
+            await waitFor(() => panelUp() === true, 3000, "Settings up");
+
+            // View > Show Sidebar while Settings is up: the sidebar behind stays as it was
+            const sidebarBefore = await exists(".shell-sidebar");
+            ok(await h.call("view", { action: "toggleSidebar" }));
+            await drawn();
+            assert.equal(await exists(".shell-sidebar"), sidebarBefore);
+
+            // View > Theme while Settings is up: its Theme control follows, also when the canvas
+            // keeps its look (System on a light Mac after Light)
+            await p.click('[aria-label="Theme"] >> text=Light');
+            ok(await h.call("set_theme_preference", { preference: "system" }));
+            await waitFor(
+                async () => (await pressed("Theme")) === "System",
+                3000,
+                "Theme control follows View > Theme",
+            );
+
+            await close();
+            await waitFor(() => panelUp() === false, 3000, "Settings gone");
+            // As the session has it, for the tests after this one
+            ok(await h.call("set_theme_preference", { preference: "light" }));
+        },
+    );
+
+    await t.test(
         "Settings 3's Open Setup swaps Settings for the Setup check; a later problem opens nothing",
         async () => {
             await setState(shellState(claudeCode("not_found", NOT_FOUND)));
@@ -7031,6 +7069,22 @@ test("Settings and Setup check panels", async (t) => {
 
 // The owner's design: when Claude Code has a problem at launch, the Setup check opens by itself,
 // has no close button and stays until Claude Code is found.
+test("the Setup check at launch is no panel ⌘W closes", async () => {
+    const h = await startHarness({
+        session: { shellState: panelShellState(panelClaudeCode("not_found", NOT_FOUND)) },
+    });
+    try {
+        const { panel, setState } = panelHelpers(h);
+        const panelUp = () => h.messages.filter((m) => m.type === "panel").at(-1)?.open;
+        await waitFor(async () => (await panel()) === "setup", 3000, "Setup at launch");
+        assert.equal(panelUp(), false, "it may not be closed: ⌘W closes the note or quits");
+        await setState(panelShellState(panelClaudeCode("found")));
+        await waitFor(() => panelUp() === true, 3000, "found: now it may be closed");
+    } finally {
+        await h.close();
+    }
+});
+
 test("the Setup check at launch", async (t) => {
     await t.test(
         "the session already says not found: it opens and only Continue closes it, once found",

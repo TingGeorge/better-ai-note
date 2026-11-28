@@ -19,8 +19,9 @@
 //     type ShellState = {
 //       note: Note | null;          // the open note, non-null only once its scene is loaded in
 //                                   // the page; null: no note open, show Home
-//       opening: Note | null;       // the note Invic was launched with (Finder, `open`), or the
-//                                   // one reopened after the page's process ended, while it is
+//       opening: Note | null;       // the note Invic was launched with (Finder, `open`, or the
+//                                   // note shown at the last quit, as Apple Notes does),
+//                                   // or the one reopened after the page's process ended, while it is
 //                                   // opened: the page shows its canvas (title, location), not
 //                                   // Home. null once it opened or failed (then Home, with the
 //                                   // error); it is a likely folder, before it is checked
@@ -96,7 +97,8 @@
 //
 //   set_document_info  { fullscreen: boolean; trafficLightsEnd: number; name?: string; folder?: string }
 //     (Kept from before.) name = note.name and folder = note.location, both absent at Home;
-//     Excalidraw names exported images after `name`. fullscreen: no traffic lights then.
+//     Excalidraw names exported images after `name`. fullscreen: no traffic lights then; it is
+//     the state the window is going to as soon as its full screen animation starts.
 //     trafficLightsEnd: page x where the traffic lights end (they start at x 14 and are centred
 //     20 from the top; the page leaves that room in its title bar). Sent on every ready, when a
 //     note opens or closes, on full screen changes and when the traffic lights move.
@@ -104,6 +106,25 @@
 //   open_settings  {}
 //     Invic > Settings… (⌘,): open the Settings panel. The title bar's gear opens it without
 //     the shell.
+//
+//   toggle_ai_input  {}
+//     Edit > Ask AI… (⌘J), only while a note is open: open the AI input as the AI button does, or
+//     close it when it is open.
+//   cancel_ai_request  {}
+//     Edit > Stop AI Request, only while an aiSend has no ai_result yet: the AI input's own Cancel
+//     (the page sends aiCancel). The shell cancels the request itself too, whatever the page
+//     answers, which still ends in ai_result cancelled. The menu item has no shortcut: ⌘. is the
+//     page's own (a menu item would take it even while disabled, from alerts too).
+//   close_panel  {}
+//     ⌘W or the close button reaching the window while the page's last "panel" message said a
+//     panel that may be closed is up: close it, as Escape does. The shell decides from that
+//     message alone, without waiting for an answer, so a page that hangs or answers late never
+//     closes the note or quits in its place.
+//
+//   view  { action: "toggleSidebar" }  (with the other view actions)
+//     View > Show / Hide Sidebar (⌃⌘S), only while a note is open: the title bar's toggle.
+//   set_theme_preference  { preference: "system" | "light" | "dark" }
+//     View > Theme. The page does not answer with themePreference; the shell saved it already.
 //
 //   stt_test_result  { ok: true } | { ok: false; message: string }
 //     The answer to "testSpeechToText", exactly one for each that was not ignored. message is the
@@ -170,7 +191,8 @@
 //       | "stt_not_configured"  // no usable speech-to-text key: none set, or one is saved but the
 //                               // Keychain would not give it (settings.sttApiKey "unreadable").
 //                               // Proposal V3, "Open Settings" opens the page's own Settings
-//                               // panel. Answered at once, before recording
+//                               // panel. Answered at once, before recording (once a key the
+//                               // last "settings" message sent is saved, or refused)
 //       | "stt_failed"          // the service or Invic's AI server failed: proposal V4. "Try Again"
 //                               // means record again: the audio is gone
 //       | "cancelled";          // after voiceCancel, or the note was closed or replaced: just
@@ -202,8 +224,14 @@
 //                                     of recentNotes[].path, anything else is ignored. A folder that
 //                                     is gone: the shell says so and drops it from the list.
 //   Opening a note replaces the one shown. There is no "close note" message: ⌘W and the close
-//   button close the note (Home shows), and at Home they quit. While a note is being opened or
-//   closed, or a sheet (panel, alert) is up, "menu" and "openRecentNote" are ignored.
+//   button close the note (Home shows), and at Home they quit; an open Settings or Setup check
+//   panel closes first (close_panel, decided from the "panel" message). While a note is being
+//   opened or closed, or a sheet (panel, alert) is up, "menu" and "openRecentNote" are ignored;
+//   except while the next note's drawing is still being read from disk: a new open, ⌘W or quitting
+//   then wins over that one (the note shown is saved, after the read, only once).
+//
+//   Menu shortcuts: the page sees key equivalents first, except ⌃⌘F, ⌃⌘S, ⌘N, ⌘O, ⌘, and ⌘J,
+//   which go to the menu bar first (menuFirstShortcuts), also while a text field has the keyboard.
 //
 //   { type: "titlebarHoles"; rects: [x, y, width, height][] }
 //                                     (Kept.) The page's buttons in the title bar row, page px from
@@ -218,6 +246,15 @@
 //                                     saved without asking: before another note opens, ⌘W, quitting,
 //                                     when Invic stops being the active app and before the Mac sleeps.
 //                                     Opening a note without changing it writes nothing.
+//   { type: "sidebar"; open: boolean }
+//                                     The sidebar was shown or hidden, and once at start: the View
+//                                     menu's item reads Show or Hide Sidebar from it.
+//   { type: "panel"; open: boolean }  A Settings or Setup check panel that may be closed came up
+//                                     (true) or is gone, or may no longer be closed (false); once
+//                                     at start. ⌘W and the close button close it (close_panel)
+//                                     while it is up, else the note, at Home Invic. The launch
+//                                     Setup check that stays until Claude Code is found counts as
+//                                     false. A page that loads anew counts as false until it says.
 //   ready, library, appearance, themePreference, editState, aiSend, aiCancel: as in
 //   web/src/native.ts. "menu" "saveAs" is gone (a note is a folder); it is ignored.
 //
@@ -284,7 +321,10 @@
 // ORDER the page can rely on
 //   - Opening a note: load_scene_json (the drawing) comes first, then set_document_info, then the
 //     set_shell_state that names the note. A note that fails to load leaves the open note as it
-//     was, except that an AI request running on it is cancelled.
+//     was, except that an AI request running on it is cancelled. A note Invic opens by itself (at
+//     launch, after the page's process ended) that load_scene_json has not answered within 30 s of
+//     the page being ready ends in Home with an error; if that load succeeds later, new_scene
+//     follows it.
 //   - On "ready", set_shell_state and set_document_info come before anything queued while the
 //     page loaded. After the page's process ends and it reloads, they say note: null, then the
 //     note that was open is opened again (load_scene_json, then set_shell_state naming it).
@@ -303,11 +343,14 @@
 //     get_scene_json ({ json, key }), mark_saved ({ key }: what was saved; later edits keep the
 //     note edited), edit, view, open_export_dialog, ai_result (and
 //     the canvas tools for the AI). Home must keep Excalidraw mounted (hidden is fine):
-//     load_scene_json and the rest need its bridge. set_theme_preference is no longer called
-//     (it was for the old AppKit Settings window).
+//     load_scene_json and the rest need its bridge. set_theme_preference is called again, for
+//     View > Theme.
 //
-// Not the shell's: the sidebar toggle (page state); opening and closing the Settings and Setup
-// check panels, and when the Setup check shows (the page decides from claudeCode.state).
+// Not the shell's: the sidebar's state (page state; the shell only asks for the toggle and is told
+// the result); opening the Settings and Setup check panels (the shell closes one only through
+// close_panel), and when the Setup check shows (the page decides from claudeCode.state). The
+// shell checks Claude Code again, without "checking", when Invic becomes active while the check
+// shows a problem, at most every 30 s.
 
 #if os(macOS)
 import AppKit
@@ -343,8 +386,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// The page's title bar (Figma "App / Title bar"), centred on the traffic lights.
     static let titlebarHeight: CGFloat = 40
 
-    /// `opening`: the note folder Invic was launched with (Finder, `open`), so the page's first
-    /// screen is that note's canvas, not Home (`opening` in ShellState); nil for Home.
+    /// `opening`: the note folder Invic was launched with (Finder, `open`, or the note shown at the
+    /// last quit), so the page's first screen is that note's canvas, not Home (`opening` in
+    /// ShellState); nil for Home.
     init(store: Store, server: ServerProcess, opening: URL? = nil) {
         openingNote = opening
         self.store = store
@@ -419,6 +463,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// Loads the page with its session already in it (window.__invicSession, set before any of
     /// the page runs), so the startup shell in index.html and the first render need no fetch.
     private func loadPage() {
+        // The new page shows no panel until it says so (a crash with Settings up must not leave ⌘W
+        // closing nothing)
+        panelOpen = false
         let scripts = webView.configuration.userContentController
         // Each load gets the session as it is now (user scripts stay for every later load)
         scripts.removeAllUserScripts()
@@ -558,11 +605,42 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     func windowDidResize(_ notification: Notification) { positionTrafficLights() }
     func windowDidBecomeKey(_ notification: Notification) { repositionTrafficLights() }
     func windowDidResignKey(_ notification: Notification) { repositionTrafficLights() }
-    func windowDidEnterFullScreen(_ notification: Notification) { sendDocumentInfo() }
+    // The page hears the full screen state it is going to as the animation starts, so its title
+    // bar gap changes with the animation instead of jumping after it
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        fullScreenTarget = true
+        sendDocumentInfo()
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        fullScreenTarget = false
+        sendDocumentInfo()
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        fullScreenTarget = nil
+        sendDocumentInfo()
+    }
+
     func windowDidExitFullScreen(_ notification: Notification) {
+        fullScreenTarget = nil
         repositionTrafficLights()
         sendDocumentInfo()
     }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        fullScreenTarget = nil
+        sendDocumentInfo()
+    }
+
+    func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        fullScreenTarget = nil
+        sendDocumentInfo()
+    }
+
+    /// Full screen being entered (true) or left (false) while the animation runs; the style mask
+    /// still has the old state then, and resizes during the animation send document info too.
+    private var fullScreenTarget: Bool?
 
     /// Light / dark: only touch the window when it actually changes (every change makes AppKit
     /// lay out the title bar again).
@@ -598,7 +676,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     func call(_ method: String, _ params: JSON = [:], completion: @escaping (Result<JSON, BridgeError>) -> Void) {
-        callRaw(method, params.text) { envelope in
+        call(method, text: params.text, completion: completion)
+    }
+
+    /// `text`: the params as JSON text already (a whole drawing, encoded off the main thread).
+    func call(_ method: String, text: String, completion: @escaping (Result<JSON, BridgeError>) -> Void) {
+        callRaw(method, text) { envelope in
             guard let reply = try? JSON.parse(envelope) else {
                 return completion(.failure(BridgeError("unreadable reply from the page")))
             }
@@ -657,6 +740,10 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 background: (body["background"] as? String).flatMap { NSColor(hex: $0) })
         case "themePreference":
             if let value = body["value"] as? String { onThemePreference?(value) }
+        case "sidebar":
+            sidebarShown = body["open"] as? Bool ?? false
+        case "panel":
+            panelOpen = body["open"] as? Bool ?? false
         case "editState":
             editState = EditState(
                 textEditing: body["textEditing"] as? Bool ?? false, canUndo: body["canUndo"] as? Bool ?? false,
@@ -760,6 +847,25 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     private func sendAIResult(_ answer: JSON) {
         callRaw("ai_result", answer.text) { _ in }
+    }
+
+    /// An AI request is running (Edit > Stop AI Request is enabled).
+    var isAIRequestRunning: Bool { aiRequest != nil }
+
+    /// Edit > Ask AI… (⌘J): the page opens its AI input, or closes it when it is open.
+    func toggleAIInput() {
+        guard hasDocument else { return }
+
+        show()
+        call("toggle_ai_input") { _ in }
+    }
+
+    /// Edit > Stop AI Request: the page's own Cancel, so it looks the same as its button, and the
+    /// request is cancelled here too, whatever the page answers (a page that hangs, or lacks the
+    /// method, still gets its cancelled ai_result from the request itself).
+    func cancelAIRequest() {
+        call("cancel_ai_request") { _ in }
+        aiRequest?.cancel()
     }
 
     /// The open note's folder, where the server keeps its memory.jsonl. nil at Home.
@@ -884,7 +990,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     private func sendDocumentInfo() {
         var info: [String: JSON] = [
-            "fullscreen": .bool(window.styleMask.contains(.fullScreen)),
+            "fullscreen": .bool(fullScreenTarget ?? window.styleMask.contains(.fullScreen)),
             "trafficLightsEnd": .double(Double(trafficLightsEnd)),
         ]
         if let noteFolder {
@@ -900,119 +1006,212 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         "appState":{"gridSize":20,"viewBackgroundColor":"#ffffff"},"files":{}}
         """
 
-    /// A note is being opened or closed (from saving the one shown to the loaded scene): nothing
-    /// else may open, close or save meanwhile.
-    private(set) var isSwitching = false
+    /// The note switch running (NoteSwitch): one at a time, except that an open still reading the
+    /// next drawing gives way to a newer open, to Close and to Quit.
+    private var switching = NoteSwitch()
 
-    /// Open, New, Close, Save and Quit wait while a note switches or a sheet is up.
+    /// A note is being opened or closed (from reading or saving to the loaded scene).
+    var isSwitching: Bool { switching.isSwitching }
+
+    /// Past the read the page may already hold the next note: nothing else may close or save. While
+    /// the next drawing is read, the note shown is still the page's and stays usable.
+    private var isSwitchingPastTheRead: Bool { switching.isSwitching && !switching.isReadingDrawing }
+
+    /// Open, New, Close, Save and Quit wait while a note switches (except while its drawing is
+    /// read) or a sheet is up.
     var isBusy: Bool {
-        isSwitching || window.attachedSheet != nil
+        isSwitchingPastTheRead || window.attachedSheet != nil
     }
 
-    /// Shows the note whose drawing is `url` (inside its note folder) in place of the one shown,
-    /// after saving that one (only if the save fails can the user cancel, keeping it).
-    /// `blankScene`: the drawing does not exist yet and is written with this, only once that save
-    /// is done. If the app lost changes in this drawing that it could not save (killed, or the
-    /// page's process ended), they come back and are saved after the pause. `completion` gets nil
-    /// when opened, cancelled or ignored (another switch is running), the error otherwise (the
-    /// open note then stays).
+    /// Quit: an open still reading the next drawing is dropped, as a newer open drops it (it would
+    /// otherwise hold Quit, logout and shutdown up). false: a switch is past its read; quit again
+    /// once it ends.
+    func dropOpenBeingRead() -> Bool {
+        switching.dropOpenBeingRead()
+    }
+
+    /// Shows the note whose drawing is `url` (inside its note folder) in place of the one shown:
+    /// reads the drawing, then saves the note shown (only if that save fails can the user cancel,
+    /// keeping it), then loads (openInPlace). `blankScene`: the drawing does not exist yet and is
+    /// written with this, only once that save is done. If the app lost changes in this drawing that
+    /// it could not save (killed, or the page's process ended), they come back and are saved after
+    /// the pause. `completion` gets nil when opened, cancelled, ignored (another switch is past its
+    /// read) or overtaken by a newer open, Close or Quit; the error otherwise (the open note then
+    /// stays).
     func open(_ url: URL, writingFirst blankScene: String? = nil, completion: @escaping (BridgeError?) -> Void) {
-        guard !isSwitching else { return completion(nil) }
+        // An earlier open still reading its drawing is overtaken
+        guard let thisOpen = switching.startOpen() else { return completion(nil) }
 
-        if let file, file.standardizedFileURL == url.standardizedFileURL {
-            show()
-            return completion(nil)
-        }
-
-        isSwitching = true
         let finish = { (error: BridgeError?) in
-            self.isSwitching = false
+            // Overtaken: the newer open, Close or Quit ends the switch
+            guard self.switching.isCurrent(thisOpen) else { return completion(nil) }
+
+            self.switching.end()
+            if error != nil {
+                self.reopen = .none
+            }
             // Opened (its scene is in) or not: the page stops showing `opening`
             self.endOpening()
             completion(error)
         }
-        saveBeforeClosing { ok in
-            guard ok else { return finish(nil) }
 
-            // Only now, so that Cancel above leaves nothing behind
-            if let blankScene {
+        if let file, file.standardizedFileURL == url.standardizedFileURL {
+            show()
+            return finish(nil)
+        }
+
+        // A note Invic opens by itself (at launch, after the page's process ended) is the one the
+        // page shows meanwhile: an end of the page's process while it loads or soon after is a loop
+        let folder = url.deletingLastPathComponent().standardizedFileURL
+        reopen = openingNote?.standardizedFileURL == folder ? .loading : .none
+
+        // Rare (only after a failed save), and small next to the drawing: read here
+        let recovered = store.recoveredScene(for: url)
+        let steps = NoteOpenSteps(
+            read: { done in self.readDrawing(url, recovered: recovered, for: thisOpen, completion: done) },
+            saveShown: { done in self.saveBeforeClosing(completion: done) },
+            writeBlank: { scene in
                 do {
-                    try Data(blankScene.utf8).write(to: url, options: .withoutOverwriting)
+                    try Data(scene.utf8).write(to: url, options: .withoutOverwriting)
+                    return nil
                 } catch {
-                    return finish(BridgeError("Could not create \(url.path): \(error.localizedDescription)"))
+                    return BridgeError("Invic could not write its new drawing. \(error.localizedDescription)")
+                }
+            },
+            load: { params, done in
+                self.loadNote(url, params: params, restored: recovered != nil, completion: done)
+            })
+        openInPlace(writingFirst: blankScene, steps, completion: finish)
+    }
+
+    /// Reads the drawing off the main thread (a slow disk, an iCloud file), as load_scene_json's
+    /// params: encoding them escapes the whole drawing, many MB with images, so that is done there
+    /// too. The note shown stays usable meanwhile. nil when a newer open, Close or Quit overtook
+    /// `thisOpen` during the read.
+    private func readDrawing(
+        _ url: URL, recovered: String?, for thisOpen: Int,
+        completion: @escaping (Result<String, BridgeError>?) -> Void
+    ) {
+        switching.isReadingDrawing = true
+        Task {
+            let read = await runInBackground {
+                Result {
+                    let scene = try recovered ?? String(contentsOf: url, encoding: .utf8)
+                    return loadSceneParams(scene, dirty: recovered != nil)
                 }
             }
+            guard switching.isCurrent(thisOpen) else { return completion(nil) }
 
-            self.replaceNote(with: url, completion: finish)
+            switching.isReadingDrawing = false
+            // Names the drawing and why ("… couldn’t be opened because you don’t have permission …")
+            completion(read.mapError { BridgeError($0.localizedDescription) })
         }
     }
 
-    private func replaceNote(with url: URL, completion: @escaping (BridgeError?) -> Void) {
-        let recovered = store.recoveredScene(for: url)
-        let text: String
-        if let recovered {
-            text = recovered
-        } else {
-            do {
-                text = try String(contentsOf: url, encoding: .utf8)
-            } catch {
-                return completion(
-                    BridgeError(
-                        "Could not read \(url.path): \(error.localizedDescription)"))
-            }
-        }
-
+    /// Puts the drawing in the page; `restored`: it is the recovery copy, with changes its file
+    /// does not have.
+    private func loadNote(
+        _ url: URL, params: String, restored: Bool, completion: @escaping (BridgeError?) -> Void
+    ) {
         // Its canvas tools must not act on the next note
         // ponytail: cancelling does not wait for tool calls the server already started; one of
         // them could still land on the new note
         aiRequest?.cancel()
 
-        call("load_scene_json", ["json": .string(text), "dirty": .bool(recovered != nil)]) { result in
-            switch result {
-            case .success:
-                // Again: an aiSend between the first cancel and now would run with the old folder
-                self.aiRequest?.cancel()
-                // The words were meant for the note that is gone
-                self.voiceInput.cancel()
-                // Saved just now (saveBeforeClosing); after Don't Save its recovery copy stays
-                if let old = self.file { self.store.documentClosed(old) }
-                self.file = url
-                self.dirty = recovered != nil
-                self.saveFailureShown = false
-                self.lastSavedAt = nil
-                self.store.documentOpened(url, dirty: recovered != nil)
-                self.store.noteOpened(url.deletingLastPathComponent())
-                self.updateTitle()
-                // A note is in: `opening` ends with this push (endOpening then has nothing to send)
-                self.openingNote = nil
-                self.pushShellState()
-                NSDocumentController.shared.noteNewRecentDocumentURL(url)
-                self.show()
-                if recovered != nil {
-                    let alert = NSAlert()
-                    alert.messageText = "Unsaved changes restored"
-                    alert.informativeText =
-                        "“\(self.displayName)” had changes that could not be saved. "
-                        + "They are back and will be saved in a moment."
-                    alert.beginSheetModal(for: self.window)
+        // nil: the page did not answer in time
+        let loaded = { (result: Result<JSON, BridgeError>?) in
+            guard case .success = result else {
+                let name = url.lastPathComponent
+                let detail: String
+                if let result, case .failure(let error) = result {
+                    NSLog("Invic: the canvas did not load %@: %@", url.path, error.description)
+                    detail = "Its drawing “\(name)” is damaged or not an Excalidraw drawing"
+                } else {
+                    detail = "The canvas did not finish loading its drawing “\(name)” within "
+                        + "\(Int(Self.openingLoadTimeout)) seconds"
                 }
-                completion(nil)
-            case .failure(let error):
-                completion(
-                    BridgeError(
-                        "\(url.lastPathComponent) is not an Excalidraw drawing (\(error))"))
+                // At Home, or after the page's process ended, there is no note shown to stay
+                let stays = self.file == nil ? "." : "; the note shown stays open."
+                return completion(BridgeError(detail + stays))
+            }
+
+            // Again: an aiSend between the first cancel and now would run with the old folder
+            self.aiRequest?.cancel()
+            // The words were meant for the note that is gone
+            self.voiceInput.cancel()
+            // Saved just now (saveBeforeClosing); after Don't Save its recovery copy stays
+            if let old = self.file { self.store.documentClosed(old) }
+            self.file = url
+            self.dirty = restored
+            self.saveFailureShown = false
+            self.lastSavedAt = nil
+            self.store.documentOpened(url, dirty: restored)
+            self.store.noteOpened(url.deletingLastPathComponent())
+            self.store.noteShown(url.deletingLastPathComponent())
+            if self.reopen == .loading {
+                self.reopen = .loaded(at: ProcessInfo.processInfo.systemUptime)
+            }
+            self.updateTitle()
+            // A note is in: `opening` ends with this push (endOpening then has nothing to send)
+            self.openingNote = nil
+            self.pushShellState()
+            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            self.show()
+            if restored {
+                let alert = NSAlert()
+                alert.messageText = "Unsaved changes restored"
+                alert.informativeText =
+                    "“\(self.displayName)” had changes that could not be saved. "
+                    + "They are back and will be saved in a moment."
+                alert.beginSheetModal(for: self.window)
+            }
+            completion(nil)
+        }
+
+        guard openingNote != nil else {
+            return call("load_scene_json", text: params) { loaded($0) }
+        }
+
+        // The note Invic opens by itself (at launch, after the page's process ended) shows in place
+        // of Home: a drawing the page hangs on must not hold the window there for good. The clock
+        // starts once the page is ready (calls wait for it), so a slow page load is no hang.
+        let loadWithinTimeout = {
+            let answered = Once()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.openingLoadTimeout) {
+                guard !answered.done else { return }
+
+                answered.done = true
+                loaded(nil)
+            }
+            self.call("load_scene_json", text: params) { result in
+                guard !answered.done else {
+                    // Loaded after all, with Home shown: no scene stays behind Home that a later
+                    // open could mix up with its own
+                    if case .success = result, self.file == nil, !self.isSwitching {
+                        self.call("new_scene") { _ in }
+                    }
+                    return
+                }
+
+                answered.done = true
+                loaded(result)
             }
         }
+        if ready { loadWithinTimeout() } else { whenReady.append(loadWithinTimeout) }
     }
+
+    /// How long the page gets to load a note Invic opens by itself (loadNote); generous, for
+    /// drawings with many MB of images.
+    private static let openingLoadTimeout: TimeInterval = 30
 
     /// Closes the note (after saving it); the window shows Home.
     func closeNote() {
-        guard !isSwitching, hasDocument else { return }
+        // An open still reading the next drawing gives way; past its read, nothing happens
+        guard hasDocument, switching.startClose() else { return }
 
-        isSwitching = true
         saveBeforeClosing { ok in
             defer {
-                self.isSwitching = false
+                self.switching.end()
                 // The page's process ended during the closing save: the note it would reopen
                 // waited for this switch (reopenAfterReload), so `opening` ends here, with Home
                 self.endOpening()
@@ -1023,6 +1222,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.aiRequest?.cancel()
             self.voiceInput.cancel()
             self.store.documentClosed(file)
+            self.store.noteShown(nil)
+            self.reopen = .none
             self.call("new_scene") { _ in }
             self.file = nil
             self.dirty = false
@@ -1074,8 +1275,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// Mac going to sleep: save the drawing if it changed. A failure is shown once, not at every
     /// pause.
     func autosave() {
-        // Mid-switch the page may already hold the next note
-        guard hasDocument, dirty, !isSwitching, !isSaving else { return }
+        guard hasDocument, dirty, !isSwitchingPastTheRead, !isSaving else { return }
 
         let url = file
         writeDrawing { failure in
@@ -1138,7 +1338,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             alert.addButton(withTitle: "Make Folder and Save")
         case .noDrawing(let error), .error(let error):
             guard offeringDontSave else {
-                showError(error)
+                showError("“\(displayName)” could not be saved", error.description)
                 return completion(false)
             }
 
@@ -1168,7 +1368,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 } catch {
                     self.showError(
-                        BridgeError("Could not make the folder \(folder.path): \(error.localizedDescription)"))
+                        "The folder “\(folder.lastPathComponent)” could not be made", error.localizedDescription)
                     return completion(false)
                 }
 
@@ -1196,7 +1396,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             waiting.forEach { $0(failure) }
         }
         let timeout = Self.pageAnswerTimeout
-        let hung = BridgeError("The page gave no drawing within \(Int(timeout)) s; \(url.path) was not changed.")
+        let hung = BridgeError(
+            "The canvas gave no drawing within \(Int(timeout)) seconds, so its file was not changed. Try again in "
+                + "a moment.")
         // A reply after the timeout (also one queued until the page is ready) writes nothing
         answerWithin(timeout, else: .failure(hung), { self.call("get_scene_json", completion: $0) }) { result in
             let reply: JSON
@@ -1209,12 +1411,13 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
             // The page reloaded meanwhile (its process ended): what it gave is not this note
             guard self.file == url else {
-                return finish(.noDrawing(BridgeError("The drawing was reloaded; \(url.path) was not changed.")))
+                return finish(.noDrawing(BridgeError("The canvas was reloaded, so its file was not changed.")))
             }
 
             // Never an empty file in place of the drawing
             guard let json = reply["json"]?.string, !json.isEmpty else {
-                return finish(.noDrawing(BridgeError("The page gave no drawing to save; \(url.path) was not changed.")))
+                let empty = BridgeError("The canvas gave no drawing to save, so its file was not changed.")
+                return finish(.noDrawing(empty))
             }
 
             let folder = url.deletingLastPathComponent()
@@ -1231,7 +1434,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 try Data(json.utf8).write(to: url, options: .atomic)
             } catch {
                 self.store.saveAutosave(scene: json, for: url)
-                return finish(.error(BridgeError("Could not save \(url.path): \(error.localizedDescription)")))
+                return finish(.error(BridgeError(error.localizedDescription)))
             }
 
             self.saveFailureShown = false
@@ -1265,8 +1468,23 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         call("view", ["action": .string(action)]) { _ in }
     }
 
-    /// Called when the user picks light / dark in the page (Excalidraw's menu, the View menu).
+    /// Called when the user picks light / dark in the page (Excalidraw's menu, Settings).
     var onThemePreference: ((String) -> Void)?
+
+    /// View > Theme: "system", "light" or "dark", as Settings > Appearance sets it.
+    func setThemePreference(_ preference: String) {
+        call("set_theme_preference", ["preference": .string(preference)]) { _ in }
+    }
+
+    /// The page's sidebar is open (its "sidebar" message); it shows only beside an open note.
+    private(set) var sidebarShown = false
+
+    /// File > Show in Finder: the open note's folder, selected in a Finder window.
+    func showNoteInFinder() {
+        guard let noteFolder else { return }
+
+        NSWorkspace.shared.activateFileViewerSelecting([noteFolder])
+    }
 
     // MARK: Edit menu
     //
@@ -1361,11 +1579,13 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         answerWithin(3, else: (), { done in self.writeDrawing { _ in done(()) } }, then: finish)
     }
 
-    func showError(_ error: BridgeError) {
+    /// `title`: what failed, naming the note or file ("“Trip” can’t be opened"); `detail`: why,
+    /// and what the user can do about it.
+    func showError(_ title: String, _ detail: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Something went wrong"
-        alert.informativeText = error.description
+        alert.messageText = title
+        alert.informativeText = detail
         if window.isVisible {
             alert.beginSheetModal(for: window)
         } else {
@@ -1376,19 +1596,26 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     // MARK: NSWindowDelegate
 
     /// The close button and ⌘W close the note (Home shows); at Home they quit, as the start
-    /// window did: there is nothing else to show.
+    /// window did: there is nothing else to show. A Settings or Setup check panel in the page
+    /// closes first, the way a sheet keeps its window open (windowCloseTarget).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if isBusy {
             return false
         }
 
-        if hasDocument {
+        switch windowCloseTarget(panelOpen: panelOpen, noteOpen: hasDocument) {
+        case .panel:
+            call("close_panel") { _ in }
+        case .note:
             closeNote()
-        } else {
+        case .app:
             NSApp.terminate(nil)
         }
         return false
     }
+
+    /// The page shows a Settings or Setup check panel that may be closed (its "panel" message).
+    private var panelOpen = false
 
     // MARK: Navigation: keep the page local, open links in the browser, handle downloads
 
@@ -1425,23 +1652,51 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         // The microphone goes off at once; nobody is left to answer
         voiceInput.discard()
         ready = false
+        let isLoop = isCrashLoop(reopen, now: ProcessInfo.processInfo.systemUptime)
+        reopen = .none
 
         // The new page starts empty: detach the note first, so that no save can write it over the
         // note. Changes that could not be saved come back from the recovery copy when the note is
         // opened again (once the page is ready).
         // ponytail: changes made since the last save (at most the 2 s autosave pause) are lost
+        let shownNote = file
         if let file {
             if dirty { store.keepForRecovery(file) }
-            noteToReopen = file
-            // The reloaded page shows this note's canvas until it is back, not Home
-            openingNote = file.deletingLastPathComponent()
+            // Again, on the note Invic reopened by itself: the page likely stops on this very
+            // drawing, so it opens to Home
+            if !isLoop {
+                noteToReopen = file
+                // The reloaded page shows this note's canvas until it is back, not Home
+                openingNote = file.deletingLastPathComponent()
+                // Already: an end before the reloaded page has it back counts too
+                reopen = .loading
+            }
             self.file = nil
             dirty = false
             updateTitle()
         }
 
+        // Also when it stopped while that note was still loading (no note shown yet): neither the
+        // reloaded page nor a relaunch brings the note back
+        if isLoop {
+            store.noteShown(nil)
+            noteToReopen = nil
+            openingNote = nil
+        }
+
+        // ponytail: a page that stops at Home itself reloads each time; nothing else can show it
         loadPage()
+        if isLoop, let shownNote {
+            showError(
+                "“\(shownNote.deletingLastPathComponent().lastPathComponent)” keeps stopping the canvas",
+                "The canvas stopped again just after Invic reopened this note, so Invic did not open it once "
+                    + "more. Its drawing file has everything saved until then. To try again, open the note from the "
+                    + "list.")
+        }
     }
+
+    /// The note Invic opened by itself, as the next end of the page's process sees it (isCrashLoop).
+    private var reopen = NoteReopen.none
 
     /// The note that was open when the page's process ended.
     private var noteToReopen: URL?
@@ -1454,11 +1709,10 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         noteToReopen = nil
         guard !isSwitching else { return }
 
-        isSwitching = true
-        replaceNote(with: note) { error in
-            self.isSwitching = false
-            self.endOpening()
-            if let error { self.showError(error) }
+        // No note is shown (the process ended with it), so nothing is saved first
+        let name = note.deletingLastPathComponent().lastPathComponent
+        open(note) { error in
+            if let error { self.showError("“\(name)” could not be opened again", error.description) }
         }
     }
 
@@ -1523,6 +1777,17 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 final class CanvasWebView: WKWebView {
     override var mouseDownCanMoveWindow: Bool { false }
 
+    /// The page sees key equivalents before the menu bar; a few menu shortcuts go to the menu
+    /// first (menuFirstShortcuts).
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let key = event.charactersIgnoringModifiers ?? ""
+        let isMenuFirst = goesToMenuFirst(key: key, modifiers: event.modifierFlags)
+        if isMenuFirst, NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     var textEditing = false
     private var standardAction: Selector?
 
@@ -1548,6 +1813,188 @@ final class CanvasWebView: WKWebView {
             undoManager?.redo()
         }
     }
+}
+
+/// The note Invic opened by itself (at launch, or after the page's process ended), for isCrashLoop.
+enum NoteReopen: Equatable {
+    /// None, or the user opened another note since.
+    case none
+    case loading
+    /// Loaded at this ProcessInfo.systemUptime (a clock the Mac's time setting does not move).
+    case loaded(at: TimeInterval)
+}
+
+/// How long after the note Invic opened by itself loaded an end of the page's process still counts
+/// as caused by it.
+let crashLoopWindow: TimeInterval = 10
+
+/// The page's process ending while the note Invic opened by itself loads, or within
+/// crashLoopWindow after it loaded: it likely ends on that drawing, so opening it again would
+/// loop. Ends at Home or on a note the user opened are not.
+func isCrashLoop(_ reopen: NoteReopen, now: TimeInterval) -> Bool {
+    switch reopen {
+    case .none:
+        return false
+    case .loading:
+        return true
+    case .loaded(let loadedAt):
+        return now - loadedAt < crashLoopWindow
+    }
+}
+
+/// load_scene_json's params as JSON text.
+func loadSceneParams(_ scene: String, dirty: Bool) -> String {
+    (["json": .string(scene), "dirty": .bool(dirty)] as JSON).text
+}
+
+/// What opening a note in place of the one shown does (CanvasController.open), for openInPlace.
+struct NoteOpenSteps {
+    /// Reads the next drawing, as load_scene_json's params; nil: a newer open, Close or Quit
+    /// overtook the read.
+    var read: (@escaping (Result<String, BridgeError>?) -> Void) -> Void
+    /// Saves the note shown; false: its save failed and the user chose Cancel, keeping it.
+    var saveShown: (@escaping (Bool) -> Void) -> Void
+    /// Writes a new note's blank drawing; what went wrong, if anything.
+    var writeBlank: (String) -> BridgeError?
+    /// Puts the read drawing (its params) in the page in place of the note shown.
+    var load: (String, @escaping (BridgeError?) -> Void) -> Void
+}
+
+/// Reads the next drawing first, then saves the note shown, once, then loads. Saved after the read,
+/// so edits made during the read are in it, and a failed save asks its question once (Don't Save
+/// leaves the note edited: a second save would ask again). A new note (`blankScene`) saves first,
+/// so that Cancel leaves nothing behind, then writes its blank drawing and reads that. `completion`:
+/// nil when opened, cancelled or overtaken, the error otherwise.
+func openInPlace(
+    writingFirst blankScene: String?, _ steps: NoteOpenSteps, completion: @escaping (BridgeError?) -> Void
+) {
+    guard let blankScene else {
+        return steps.read { read in
+            switch read {
+            case nil:
+                completion(nil)
+            case .failure(let error)?:
+                completion(error)
+            case .success(let params)?:
+                steps.saveShown { ok in
+                    guard ok else { return completion(nil) }
+
+                    steps.load(params, completion)
+                }
+            }
+        }
+    }
+
+    steps.saveShown { ok in
+        guard ok else { return completion(nil) }
+
+        if let error = steps.writeBlank(blankScene) {
+            return completion(error)
+        }
+
+        steps.read { read in
+            switch read {
+            case nil:
+                completion(nil)
+            case .failure(let error)?:
+                completion(error)
+            case .success(let params)?:
+                steps.load(params, completion)
+            }
+        }
+    }
+}
+
+/// The note switch running in the window (CanvasController.open and closeNote): one at a time,
+/// except that an open still reading the next drawing (off the main thread) gives way to a newer
+/// open, to Close and to Quit.
+struct NoteSwitch {
+    /// A note is being opened or closed.
+    private(set) var isSwitching = false
+    /// The open running is reading the next drawing; the note shown is still the page's.
+    var isReadingDrawing = false
+    /// Counts the opens started; one whose number is no longer the last was overtaken.
+    private var opensStarted = 0
+
+    /// Starts an open and gives its number, overtaking one still reading its drawing. nil while
+    /// another switch is past its read.
+    mutating func startOpen() -> Int? {
+        guard dropOpenBeingRead() else { return nil }
+
+        opensStarted += 1
+        isSwitching = true
+        return opensStarted
+    }
+
+    /// Starts closing the note, overtaking an open still reading its drawing. false while another
+    /// switch is past its read.
+    mutating func startClose() -> Bool {
+        guard dropOpenBeingRead() else { return false }
+
+        isSwitching = true
+        return true
+    }
+
+    /// An open still reading its drawing is dropped: its number is no longer the last. false while a
+    /// switch is past its read (nothing else may start then).
+    mutating func dropOpenBeingRead() -> Bool {
+        guard isSwitching else { return true }
+        guard isReadingDrawing else { return false }
+
+        opensStarted += 1
+        isSwitching = false
+        isReadingDrawing = false
+        return true
+    }
+
+    /// `open` is still the last one started: not overtaken.
+    func isCurrent(_ open: Int) -> Bool {
+        open == opensStarted
+    }
+
+    mutating func end() {
+        isSwitching = false
+        isReadingDrawing = false
+    }
+}
+
+/// What ⌘W and the window's close button close.
+enum WindowCloseTarget {
+    case panel
+    case note
+    case app
+}
+
+/// The page's Settings or Setup check panel first, then the note (Home shows), at Home the app.
+/// `panelOpen`: the page's last "panel" message, so the decision never waits for a page that
+/// hangs.
+func windowCloseTarget(panelOpen: Bool, noteOpen: Bool) -> WindowCloseTarget {
+    if panelOpen {
+        return .panel
+    }
+
+    return noteOpen ? .note : .app
+}
+
+/// Menu shortcuts the page would otherwise take for its own: Excalidraw opens its search on ⌃⌘F
+/// (it reads ⌘F with any extra key) and saves a file on ⌃⌘S; ⌘N, ⌘O, ⌘, and ⌘J stay the app's
+/// while a text field in the page has the keyboard. Text editing shortcuts (⌘Z, ⌘C, ⌘A…) are not
+/// here: the page does those.
+let menuFirstShortcuts: [(key: String, modifiers: NSEvent.ModifierFlags)] = [
+    ("f", [.control, .command]),
+    ("s", [.control, .command]),
+    ("n", .command),
+    ("o", .command),
+    (",", .command),
+    ("j", .command),
+]
+
+/// Whether a key equivalent goes to the menu bar before the page. `key`: the event's
+/// charactersIgnoringModifiers, upper case with Caps Lock on; Shift counts in the modifiers, and
+/// none of these shortcuts has it.
+func goesToMenuFirst(key: String, modifiers: NSEvent.ModifierFlags) -> Bool {
+    let pressed = modifiers.intersection([.command, .control, .option, .shift])
+    return menuFirstShortcuts.contains { $0.key == key.lowercased() && $0.modifiers == pressed }
 }
 
 /// Holds the web view and the title bar drag area, and does the Edit menu's actions for the

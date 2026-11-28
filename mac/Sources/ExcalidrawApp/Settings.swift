@@ -40,10 +40,13 @@ extension CanvasController {
     }
 
     func applySettings(_ message: [String: Any]) {
-        if let problem = server.applySettings(message) {
-            showError(problem)
+        let applying = server.applySettings(message)
+        Task {
+            if let problem = await applying.value {
+                showError("The speech-to-text key could not be changed", problem.description)
+            }
+            pushShellState()
         }
-        pushShellState()
     }
 
     /// Choose Location… (Settings, Setup check): the system open panel picks the claude program.

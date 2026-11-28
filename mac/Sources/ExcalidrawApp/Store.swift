@@ -27,6 +27,8 @@ final class Store {
         var sttModel: String?
         // Before note folders, `recent` held drawing files; it is no longer read (they are dropped)
         var notes: [RecentNote]? = []
+        /// The note folder shown when Invic last quit; nil: Home
+        var lastOpenNote: String?
         // Before several windows: the one drawing that was open.
         var currentFile: String?
         var dirty: Bool?
@@ -65,6 +67,7 @@ final class Store {
             model: model ?? settings.model, claudeCodePath: state.claudeCodePath,
             sttBaseURL: state.sttBaseURL ?? settings.sttBaseURL, sttModel: state.sttModel ?? settings.sttModel)
         recentNotes = state.notes ?? []
+        lastOpenNote = state.lastOpenNote
         var killed = (state.open ?? []).filter(\.dirty).map { URL(fileURLWithPath: $0.file) }
         if state.open == nil, state.dirty == true, let path = state.currentFile {
             let url = URL(fileURLWithPath: path)
@@ -137,6 +140,28 @@ final class Store {
         open[i].dirty = false
         persistState()
         discardAutosave(for: url)
+    }
+
+    /// The note folder the window shows (nil: Home), so a relaunch can show it again
+    /// (noteToReopenAtLaunch).
+    private(set) var lastOpenNote: String?
+
+    func noteShown(_ folder: URL?) {
+        let path = folder.map(noteKey)
+        guard path != lastOpenNote else { return }
+
+        lastOpenNote = path
+        persistState()
+    }
+
+    /// The note shown at the last quit, forgotten on disk too before this returns: a launch that
+    /// fails on it, hangs there or ends the page's process on it does not try it again. Loading it
+    /// remembers it again (noteShown).
+    func takeLastOpenNote() -> String? {
+        let taken = lastOpenNote
+        noteShown(nil)
+        flush()
+        return taken
     }
 
     func noteOpened(_ folder: URL) {
@@ -253,7 +278,7 @@ final class Store {
         let state = State(
             open: open.map { OpenFile(file: $0.url.path, dirty: $0.dirty) }, theme: theme,
             model: settings.model, claudeCodePath: settings.claudeCodePath, sttBaseURL: settings.sttBaseURL,
-            sttModel: settings.sttModel, notes: recentNotes)
+            sttModel: settings.sttModel, notes: recentNotes, lastOpenNote: lastOpenNote)
         guard let data = try? JSONEncoder().encode(state) else { return }
         let url = stateURL
         io.async { try? data.write(to: url, options: .atomic) }
