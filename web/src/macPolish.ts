@@ -140,7 +140,9 @@ function adoptTitles(root: ParentNode) {
             const isUnnamedButton =
                 el.matches("button:not([aria-label], [aria-labelledby])") &&
                 !el.textContent?.trim();
-            if (isUnnamedButton) el.setAttribute("aria-label", title);
+            if (isUnnamedButton) {
+                el.setAttribute("aria-label", title);
+            }
         } else if (
             !el.dataset.macTip &&
             el.matches("button[aria-label]") &&

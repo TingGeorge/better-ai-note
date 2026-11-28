@@ -320,7 +320,7 @@ export function AiPanel({ api }: { api: Api }) {
         };
         window.addEventListener("ai-result", onResult);
         return () => window.removeEventListener("ai-result", onResult);
-        // phase.ids does not change while the request runs.
+        // phase.ids and lastRequest do not change while the request runs.
     }, [api, isWorking]);
 
     // Someone who pressed a tool key, Space to pan, or the pointer on the canvas while the request ran
