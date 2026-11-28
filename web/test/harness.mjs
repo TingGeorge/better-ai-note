@@ -41,8 +41,10 @@ export async function startHarness({ session = null, init, locale, inject = fals
       return res.end(JSON.stringify(served));
     }
     if (path === "/__native__/library") {
+      // What the page saved last, as Store.saveLibrary keeps it; the session's before that
+      const saved = messages.filter((m) => m.type === "library").at(-1);
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify(library));
+      return res.end(saved ? saved.items : JSON.stringify(library));
     }
     const file = normalize(join(DIST, path === "/" ? "index.html" : path));
     if (!file.startsWith(DIST)) return res.writeHead(403).end();

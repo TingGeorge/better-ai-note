@@ -147,7 +147,9 @@ export async function loadSession(): Promise<Session> {
  */
 export async function loadLibrary(): Promise<{ libraryItems: any[] } | null> {
   const res = await fetch(new URL("__native__/library", location.href), { cache: "no-store" });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    return null;
+  }
 
   // null: no library saved yet
   const items = await res.json();

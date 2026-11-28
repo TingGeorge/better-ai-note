@@ -934,6 +934,30 @@ test("startup shell and session", async (t) => {
     assert.deepEqual(h.messages.filter((m) => m.type === "library"), []);
   });
 
+  await t.test("two library adds in a row: the saved library keeps both", async () => {
+    const h = await startHarness({ session: { shellState: NOTE_OPEN, library: [] }, inject: true });
+    t.after(() => h.close());
+    const saved = () => h.messages.filter((m) => m.type === "library");
+    const addShapeToLibrary = async (id) => {
+      ok(await callAsApp(h, "clear_canvas"));
+      ok(await callAsApp(h, "add_elements", { elements: [{ id, type: "rectangle", x: 0, y: 0, width: 120, height: 80 }] }));
+      ok(await callAsApp(h, "zoom_to_fit"));
+      ok(await h.call("edit", { action: "selectAll" }));
+      const before = saved().length;
+      // The middle of the canvas, where zoom_to_fit put the shape
+      await h.page.mouse.click(640, 420, { button: "right" });
+      await waitFor(() => h.page.evaluate(() => !!document.querySelector(".context-menu")), 3000, "context menu");
+      await h.page.click('.context-menu [data-testid="addToLibrary"]');
+      await waitFor(() => saved().length > before, 3000, `library saved with ${id}`);
+    };
+
+    await addShapeToLibrary("first");
+    await addShapeToLibrary("second");
+
+    const items = JSON.parse(saved().at(-1).items);
+    assert.deepEqual(items.map((item) => item.elements[0].id).sort(), ["first", "second"]);
+  });
+
   await t.test("without an injected session (outside the app) the page fetches it", async () => {
     const h = await startHarness({ session: { shellState: home } });
     t.after(() => h.close());
