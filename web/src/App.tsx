@@ -26,7 +26,7 @@ import {
 import { installMacPolish } from "./macPolish";
 import { installPinchZoom } from "./pinchZoom";
 import { uiStrings } from "./i18n";
-import { postNative, type Session } from "./native";
+import { loadLibrary, postNative, type Session } from "./native";
 import { AiPanel } from "./ai";
 import { Home, Sidebar, StatusBar, TitleBar, useShellState, useSidebarOpen } from "./shell";
 import { Panels } from "./dialogs";
@@ -165,7 +165,7 @@ export function App({ session }: { session: Session }) {
   useHandleLibrary({
     excalidrawAPI: api,
     adapter: {
-      load: () => ({ libraryItems: session.library ?? [] }),
+      load: loadLibrary,
       save: ({ libraryItems }) => saveLibrary(libraryItems),
     },
   });

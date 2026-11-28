@@ -29,7 +29,9 @@ export const NOTE_OPEN = {
  * index.html's startup shell shows (no "ready" to wait for). `requests`: the paths the page asked for.
  */
 export async function startHarness({ session = null, init, locale, inject = false, shellOnly = false } = {}) {
-  const served = { shellState: NOTE_OPEN, ...session };
+  // The library is served apart, as the app does (never in the session)
+  const { library = null, ...rest } = session ?? {};
+  const served = { shellState: NOTE_OPEN, ...rest };
   const requests = [];
   const server = createServer(async (req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
@@ -37,6 +39,10 @@ export async function startHarness({ session = null, init, locale, inject = fals
     if (path === "/__native__/session") {
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify(served));
+    }
+    if (path === "/__native__/library") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(library));
     }
     const file = normalize(join(DIST, path === "/" ? "index.html" : path));
     if (!file.startsWith(DIST)) return res.writeHead(403).end();

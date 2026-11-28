@@ -355,6 +355,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         schemeHandler.session = { [weak self] in
             store.sessionJSON(shellState: self?.shellState() ?? .null)
         }
+        schemeHandler.library = { store.libraryJSON() }
         config.userContentController.add(self, name: "native")
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -398,14 +399,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         let scripts = webView.configuration.userContentController
         // Each load gets the session as it is now (user scripts stay for every later load)
         scripts.removeAllUserScripts()
-        // ponytail: the library goes in too and is parsed before the first paint; a library of many
-        // MB would delay it. Upgrade: inject the session without it and let the page load it apart
+        // Without the library, which the page fetches once Excalidraw is there (native.ts)
         let session = store.sessionJSON(shellState: shellState())
+        let source = SchemeHandler.startupScript(session: session, trafficLightsEnd: Double(trafficLightsEnd))
         // Main frame only: the session holds the user's folder paths, and websites embedded in a
         // drawing run in frames of the page
-        let script = WKUserScript(
-            source: SchemeHandler.startupScript(session: session), injectionTime: .atDocumentStart,
-            forMainFrameOnly: true)
+        let script = WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         scripts.addUserScript(script)
         webView.load(URLRequest(url: SchemeHandler.startURL))
     }
@@ -604,7 +603,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             // A page that loads anew knows of no recording
             voiceInput.discard()
             // The session handed to this load is used up: a reload the shell did not start (the
-            // page's own reload) fetches a fresh one instead of reading this one again
+            // page's own reload) fetches a fresh one instead of reading this one again. All of
+            // them: the session's is the only user script (loadPage); the "native" message
+            // handler is not one and stays
             webView.configuration.userContentController.removeAllUserScripts()
             ready = true
             // The state as it is first, then the queued calls (a drawing being opened): the page
@@ -951,6 +952,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 self.store.documentOpened(url, dirty: recovered != nil)
                 self.store.noteOpened(url.deletingLastPathComponent())
                 self.updateTitle()
+                // A note is in: `opening` ends with this push (endOpening then has nothing to send)
+                self.openingNote = nil
                 self.pushShellState()
                 NSDocumentController.shared.noteNewRecentDocumentURL(url)
                 self.show()

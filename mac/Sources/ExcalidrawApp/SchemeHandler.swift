@@ -1,4 +1,5 @@
 #if os(macOS)
+import BridgeCore
 import Foundation
 import WebKit
 
@@ -10,8 +11,9 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
     static let startURL = URL(string: "excalidraw://app/index.html")!
 
     private let root: URL
-    /// The body of __native__/session; set by the window once it exists.
+    /// The bodies of __native__/session and __native__/library; set by the window once it exists.
     var session: () -> Data = { Data("{}".utf8) }
+    var library: () -> Data = { Data("null".utf8) }
 
     init(root: URL) {
         self.root = root.standardizedFileURL
@@ -30,6 +32,8 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
         var data: Data
         if path == "/__native__/session" {
             data = session()
+        } else if path == "/__native__/library" {
+            data = library()
         } else {
             let file = root.appendingPathComponent(String(path.dropFirst())).standardizedFileURL
             if file.path.hasPrefix(root.path + "/"), let contents = try? Data(contentsOf: file) {
@@ -46,10 +50,11 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
             "Content-Length": String(data.count),
             "Cache-Control": "no-store",
         ]
-        // The session holds the user's folder paths: only the app's own page may read it.
+        // The session holds the user's folder paths, the library their drawings: only the app's
+        // own page may read them.
         // ponytail: the bundled files keep the header from upstream; whether anything (fonts,
         // module scripts under this scheme) needs it was not checked in the app
-        if path != "/__native__/session" {
+        if !path.hasPrefix("/__native__/") {
             headers["Access-Control-Allow-Origin"] = "*"
         }
         task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!)
@@ -59,10 +64,14 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 
-    /// The user script that hands the page its session before it runs (CanvasController.loadPage):
-    /// JSON is a JavaScript expression, so the session body goes in as it is.
-    static func startupScript(session: Data) -> String {
-        "window.__invicSession = \(String(decoding: session, as: UTF8.self));"
+    /// The user script that hands the page its session before it runs (CanvasController.loadPage),
+    /// and where the traffic lights end, so the title bar's sidebar toggle is in place from the
+    /// first paint (later: set_document_info). The session goes in as a string for JSON.parse, so
+    /// it stays data: no text in it (a note's name, a folder) can run as code.
+    static func startupScript(session: Data, trafficLightsEnd: Double) -> String {
+        let session = JSON.string(String(decoding: session, as: UTF8.self)).text
+        return "window.__invicSession = JSON.parse(\(session));\n"
+            + "document.documentElement.style.setProperty(\"--mac-traffic-lights-end\", \"\(trafficLightsEnd)px\");"
     }
 
     static func mimeType(for ext: String) -> String {

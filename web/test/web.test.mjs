@@ -908,6 +908,26 @@ test("startup shell and session", async (t) => {
       ["Trip plan", "Q4 budget"]);
   });
 
+  await t.test("the library is fetched apart from the session, which is read once", async () => {
+    const item = {
+      id: "lib-1", status: "unpublished", created: 1,
+      elements: [{ id: "r", type: "rectangle", x: 0, y: 0, width: 40, height: 30, angle: 0, strokeColor: "#1e1e1e",
+        backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid", roughness: 1,
+        opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1,
+        isDeleted: false, boundElements: null, updated: 1, link: null, locked: false }],
+    };
+    const h = await startHarness({ session: { shellState: home, library: [item] }, inject: true });
+    t.after(() => h.close());
+
+    ok(await h.call("toggle_library"));
+    await waitFor(() => h.page.evaluate(() => document.querySelectorAll(".library-unit").length > 0), 5000, "library item shown");
+
+    assert.equal(h.requests.includes("/__native__/library"), true);
+    assert.equal(await h.page.evaluate(() => "__invicSession" in window), false, "the injected session is used up");
+    // Startup never writes the library back (an empty one would replace the saved one)
+    assert.deepEqual(h.messages.filter((m) => m.type === "library"), []);
+  });
+
   await t.test("without an injected session (outside the app) the page fetches it", async () => {
     const h = await startHarness({ session: { shellState: home } });
     t.after(() => h.close());
