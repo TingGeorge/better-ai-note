@@ -558,11 +558,42 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     func windowDidResize(_ notification: Notification) { positionTrafficLights() }
     func windowDidBecomeKey(_ notification: Notification) { repositionTrafficLights() }
     func windowDidResignKey(_ notification: Notification) { repositionTrafficLights() }
-    func windowDidEnterFullScreen(_ notification: Notification) { sendDocumentInfo() }
+    // The page hears the full screen state it is going to as the animation starts, so its title
+    // bar gap changes with the animation instead of jumping after it
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        fullScreenTarget = true
+        sendDocumentInfo()
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        fullScreenTarget = false
+        sendDocumentInfo()
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        fullScreenTarget = nil
+        sendDocumentInfo()
+    }
+
     func windowDidExitFullScreen(_ notification: Notification) {
+        fullScreenTarget = nil
         repositionTrafficLights()
         sendDocumentInfo()
     }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        fullScreenTarget = nil
+        sendDocumentInfo()
+    }
+
+    func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        fullScreenTarget = nil
+        sendDocumentInfo()
+    }
+
+    /// Full screen being entered (true) or left (false) while the animation runs; the style mask
+    /// still has the old state then, and resizes during the animation send document info too.
+    private var fullScreenTarget: Bool?
 
     /// Light / dark: only touch the window when it actually changes (every change makes AppKit
     /// lay out the title bar again).
@@ -905,7 +936,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     private func sendDocumentInfo() {
         var info: [String: JSON] = [
-            "fullscreen": .bool(window.styleMask.contains(.fullScreen)),
+            "fullscreen": .bool(fullScreenTarget ?? window.styleMask.contains(.fullScreen)),
             "trafficLightsEnd": .double(Double(trafficLightsEnd)),
         ]
         if let noteFolder {
