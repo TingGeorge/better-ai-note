@@ -119,11 +119,14 @@ extension StoreTests {
         let modelChange = server.applySettings(["sttModel": "m3"])
         // What voice input and Settings' Test wait for before they send audio
         await server.restartFinished()
+        // Read before anything else is awaited: restartFinished alone must have waited for both
+        let modelAfterTheWait = store.settings.sttModel
+        let keyAfterTheWait = server.sttKey
 
+        #expect(modelAfterTheWait == "m3")
+        #expect(keyAfterTheWait == .set("k2"))
         #expect(await keyChange.value == nil)
         #expect(await modelChange.value == nil)
-        #expect(store.settings.sttModel == "m3")
-        #expect(server.sttKey == .set("k2"))
         #expect(await eventually { fake.starts.count == 2 })
         #expect(fake.starts.last?.hasPrefix("m3 k2 ") == true)
     }
