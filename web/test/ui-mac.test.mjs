@@ -1,7 +1,15 @@
-// Clicks the real Mac app with real mouse events (macOS CI, after mcp.test.mjs left a
-// drawing open): the title bar (40 pt, Figma "App / Title bar") sits on the design's grid, the
+// Clicks the real Mac app with real mouse events (macOS CI only: it sends keys and clicks to the
+// frontmost app): the title bar (40 pt, Figma "App / Title bar") sits on the design's grid, the
 // tools under it work, the Library button opens the library, and the empty parts of the
 // title bar row drag the window.
+// Needs a note open in the app, with a few shapes on its canvas: write a note folder whose
+// drawing (`<folder>/<folder name>.excalidraw`) has some elements, then `open -a …/Invic.app
+// <folder>`. The bridge's canvas tools (add_elements, …) only work during an AI request now, so
+// the shapes must be in the file. The Swift excalidraw-mcp test that used to leave a drawing open
+// is gone.
+// TODO: rewrite: the add_elements bridge calls below and in energy-mac.mjs and emoji-mac.mjs fail
+// outside an AI request ("No AI request is running", web/src/draft.ts; so do get_scene,
+// update_elements, delete_elements, export_image). zoom_to_fit, status and diagnostics still work.
 //   INVIC_HOME=… EXCALIDRAW_APP_PATH=…/Invic.app node --test test/ui-mac.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -59,7 +67,8 @@ const centre = (win, r) => [win.x + r.x + r.width / 2, win.y + r.y + r.height / 
 test("title bar row of the drawing window", { skip: !(HOME && APP) && "needs the Mac app" }, async (t) => {
   execFileSync("open", ["-a", APP]); // bring it to the front
   await sleep(1500);
-  // Dismiss the "unsaved changes restored" notice the previous test leaves open.
+  // TODO: rewrite: this dismissed the "unsaved changes restored" notice the removed mcp.test.mjs
+  // left open; with a note opened as above there is none, and Return may hit the canvas.
   execFileSync("osascript", ["-e", 'tell application "System Events" to key code 36']);
   await sleep(800);
   const win = await bridge("window_info");
@@ -118,7 +127,7 @@ test("title bar row of the drawing window", { skip: !(HOME && APP) && "needs the
 
   await t.test("Edit menu works on the canvas (H3)", async () => {
     const n = await count();
-    assert.ok(n > 0, "the drawing from the MCP test is open");
+    assert.ok(n > 0, "the open note has shapes (see the header)");
     clickMenu("Edit", "Select All");
     await sleep(500);
     const enabled = readMenu("Edit", `get {name of menu item 1, enabled of menu item "Copy", enabled of menu item "Undo"} of menu "Edit" of menu bar item "Edit" of menu bar 1`);
@@ -144,6 +153,8 @@ test("title bar row of the drawing window", { skip: !(HOME && APP) && "needs the
     clickMenu("File", "Export Image…");
     await waitUntil(async () => (await bridge("diagnostics")).openDialog === "imageExport", 4000, "export dialog");
     const d = await bridge("diagnostics");
+    // TODO: rewrite: "diagram" was the drawing mcp.test.mjs made; exports are now named after
+    // the note folder (set_document_info name), so compare with the folder opened in the header.
     assert.equal(d.exportName, "diagram", "exports are named after the file");
     assert.match(d.dialogText, /Dark mode/, "WebKit gets the Dark mode switch too (L4)");
     shot("export-dialog");
@@ -207,6 +218,9 @@ test("title bar row of the drawing window", { skip: !(HOME && APP) && "needs the
     await sleep(500);
   });
 
+  // TODO: rewrite: Settings is no longer a window but a React panel inside the one window
+  // (open_settings, CanvasController.swift), so there is no window "Settings" to find and ⌘W
+  // closes the note, not the panel. Check the panel through diagnostics or the page instead.
   await t.test("Settings… (⌘,) opens the settings window (L2)", async () => {
     clickMenu("Invic", "Settings…");
     await sleep(800);

@@ -1,4 +1,5 @@
-// What the real app costs (macOS CI, after ui-mac.test.mjs left a drawing open): CPU time of
+// What the real app costs (macOS CI only; it moves the mouse over the frontmost app, with a note
+// open in Invic: see the header of ui-mac.test.mjs for how to open one; run after it): CPU time of
 // the app and its WebKit processes while nobody touches it, while the mouse just moves over
 // the canvas, while panning, on a small and on a big drawing; and whether the app keeps
 // putting the traffic lights back. Prints a report; it doesn't fail the build.
@@ -123,6 +124,7 @@ for (let i = 0; i < 50; i++) {
   elements.push({ type: "line", x: (i % 10) * 150, y: 2000 + Math.floor(i / 10) * 80, points });
 }
 elements.forEach((e, i) => (e.id = `energy-${i}`));
+// TODO: rewrite: add_elements fails outside an AI request now (see the header of ui-mac.test.mjs).
 await bridge("add_elements", { elements });
 await bridge("zoom_to_fit");
 await sleep(2000);

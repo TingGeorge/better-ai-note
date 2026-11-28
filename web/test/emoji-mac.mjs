@@ -1,4 +1,5 @@
-// Emoji on the canvas stay sharp when zoomed in (macOS CI, real app with a drawing open).
+// Emoji on the canvas stay sharp when zoomed in (macOS CI only: it clicks the real app's menus;
+// needs a note open in Invic, see the header of ui-mac.test.mjs for how to open one).
 // WebKit draws a colour emoji from the bitmap that fits the font size before the canvas is
 // scaled, so a zoomed-in emoji came out blurry while the letters next to it were sharp.
 // Zooms onto a text with an emoji and takes a screenshot (emoji-zoom.png) for the log.
@@ -27,6 +28,7 @@ function bridge(method, params = {}) {
 
 execFileSync("osascript", ["-e", 'tell application "Invic" to activate']);
 await sleep(1000);
+// TODO: rewrite: add_elements fails outside an AI request now (see the header of ui-mac.test.mjs).
 await bridge("add_elements", {
   elements: [{ type: "text", id: "emoji-check", x: -3000, y: -3000, text: "🔒 private repo 🙂", fontSize: 20 }],
 });

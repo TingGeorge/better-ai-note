@@ -1,5 +1,5 @@
-// The six canvas tools. Descriptions and input formats are ported from the Swift excalidraw-mcp
-// (mac/Sources/ExcalidrawMCP/ToolDefinitions.swift), where they were tested with the model.
+// The six canvas tools. Descriptions and input formats are ported from the earlier Swift
+// excalidraw-mcp (now removed), where they were tested with the model.
 // Schemas stay loose on purpose: the app validates and returns readable errors.
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
