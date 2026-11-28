@@ -130,6 +130,25 @@ func recentNotes(_ list: [RecentNote], adding folder: URL, at date: Date) -> [Re
     return Array(updated.prefix(recentNotesLimit))
 }
 
+/// The recent notes as the sidebar and Home list them: last edited first, as Apple Notes does,
+/// so opening a note never moves its row. `edited` gives when the note's drawing was last
+/// written, nil when there is no drawing to read. Equal times go by path, so they stay put too.
+func lastEditedFirst(
+    _ notes: [RecentNote], edited: (RecentNote) -> Date?
+) -> [(note: RecentNote, editedAt: Date)] {
+    let rows = notes.map { note in
+        // No drawing (an iCloud placeholder, a folder holding only memory.jsonl, a drawing deleted
+        // outside the app): when it was opened is the latest time known for it
+        (note: note, editedAt: edited(note) ?? note.opened)
+    }
+    return rows.sorted { a, b in
+        if a.editedAt != b.editedAt {
+            return a.editedAt > b.editedAt
+        }
+        return a.note.path < b.note.path
+    }
+}
+
 /// What the page shows for a note (see "set_shell_state" in CanvasController.swift).
 func noteJSON(_ folder: URL) -> [String: JSON] {
     let key = noteKey(folder)

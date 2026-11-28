@@ -114,6 +114,36 @@ private let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     #expect(list.first?.path == noteKey(home.appendingPathComponent("Notes/\(recentNotesLimit + 4)")))
 }
 
+@Test func recentNotesAreListedLastEditedFirstSoOpeningOneMovesNothing() {
+    let start = Date(timeIntervalSince1970: 1_000)
+    let trip = RecentNote(path: "/Notes/Trip", opened: start)
+    let budget = RecentNote(path: "/Notes/Budget", opened: start + 1)
+    let unsaved = RecentNote(path: "/Notes/Unsaved", opened: start + 2)
+    let tie = RecentNote(path: "/Notes/Another budget", opened: start)
+    var drawingSaved = [
+        "/Notes/Trip": start + 10,
+        "/Notes/Budget": start + 3,
+        "/Notes/Another budget": start + 3,
+    ]
+    // Opening Budget puts it first in the recent list, with a new opened time
+    let budgetOpened = RecentNote(path: budget.path, opened: start + 20)
+
+    let before = lastEditedFirst([unsaved, budget, tie, trip]) { drawingSaved[$0.path] }
+    let after = lastEditedFirst([budgetOpened, unsaved, tie, trip]) { drawingSaved[$0.path] }
+
+    // Equal times by path; no drawing to read: its opened time
+    let expected = ["/Notes/Trip", "/Notes/Another budget", "/Notes/Budget", "/Notes/Unsaved"]
+    #expect(before.map { $0.note.path } == expected)
+    #expect(before.map { $0.editedAt } == [start + 10, start + 3, start + 3, start + 2])
+    #expect(after.map { $0.note.path } == before.map { $0.note.path })
+    #expect(after.map { $0.editedAt } == before.map { $0.editedAt })
+
+    // A note whose drawing is saved later goes first
+    drawingSaved["/Notes/Budget"] = start + 30
+    let saved = lastEditedFirst([unsaved, budget, tie, trip]) { drawingSaved[$0.path] }
+    #expect(saved.first?.note.path == "/Notes/Budget")
+}
+
 @Test func thePageGetsTheNoteNameAndWhereItIs() {
     let folder = home.appendingPathComponent("Documents/School/演算法 Lecture 7", isDirectory: true)
 

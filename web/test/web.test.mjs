@@ -268,7 +268,7 @@ test("restores the saved session", async (t) => {
 // The screens around the canvas (shell.tsx): Home, title bar, status bar, sidebar, driven by the
 // shell's set_shell_state (contract: mac/Sources/ExcalidrawApp/CanvasController.swift).
 test("the screens around the canvas", async (t) => {
-  const note = (name, location, openedAt) => ({ name, path: `/Users/me/${name}`, location, openedAt });
+  const note = (name, location, editedAt) => ({ name, path: `/Users/me/${name}`, location, editedAt });
   const recent = [
     note("ai-note-test", "~/Desktop", Date.now()),
     note("Trip plan", "~/Documents/Notes", Date.now() - 86_400_000),
@@ -583,15 +583,15 @@ test("the screens around the canvas", async (t) => {
   });
 
   await t.test("with a 12-hour clock (en-US) today's time is written the 12-hour way", async () => {
-    const opened = { ...NOTE_OPEN.note, openedAt: new Date(2026, 10, 28, 14, 5).getTime() };
+    const edited = { ...NOTE_OPEN.note, editedAt: new Date(2026, 10, 28, 14, 5).getTime() };
     const us = await startHarness({
-      session: { shellState: { ...NOTE_OPEN, recentNotes: [opened] } },
+      session: { shellState: { ...NOTE_OPEN, recentNotes: [edited] } },
       locale: "en-US",
     });
     try {
       await us.page.clock.setFixedTime(new Date(2026, 10, 28, 16, 30));
       await us.page.click(".titlebar-sidebar-toggle");
-      ok(await us.call("set_shell_state", { ...NOTE_OPEN, recentNotes: [opened] }));
+      ok(await us.call("set_shell_state", { ...NOTE_OPEN, recentNotes: [edited] }));
       await waitFor(() => us.page.evaluate(() => !!document.querySelector(".shell-sidebar-date")), 3000, "sidebar");
       const time = await us.page.evaluate(() => document.querySelector(".shell-sidebar-date").textContent);
       assert.match(time, /^2:05\sPM$/);

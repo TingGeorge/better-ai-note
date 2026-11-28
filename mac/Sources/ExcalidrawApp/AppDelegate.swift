@@ -272,7 +272,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         canvas?.showError(error)
     }
 
-    /// File > Open Recent: the same notes as Home's list.
+    /// File > Open Recent: the same notes as Home's list, but kept in opened order (the macOS
+    /// convention), not the last-edited order Home and the sidebar use.
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === openRecentMenu else { return }
 
@@ -343,7 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc func newDocument(_ sender: Any?) { createNote() }
     @objc func openDocument(_ sender: Any?) { chooseNote() }
-    @objc func saveDocument(_ sender: Any?) { canvas?.save() }
+    @objc func saveDocument(_ sender: Any?) { canvas?.saveIfEdited() }
     @objc func exportImage(_ sender: Any?) { canvas?.openExportDialog() }
     @objc func zoomIn(_ sender: Any?) { canvas?.view("zoomIn") }
     @objc func zoomOut(_ sender: Any?) { canvas?.view("zoomOut") }

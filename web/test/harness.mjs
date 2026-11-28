@@ -18,7 +18,7 @@ const TYPES = {
 /** The shell's state (web/src/shell.tsx) when a test doesn't give one: a note is open, so the canvas shows. */
 export const NOTE_OPEN = {
   note: { name: "test-note", path: "/Users/me/Desktop/test-note", location: "~/Desktop" },
-  recentNotes: [{ name: "test-note", path: "/Users/me/Desktop/test-note", location: "~/Desktop", openedAt: Date.now() }],
+  recentNotes: [{ name: "test-note", path: "/Users/me/Desktop/test-note", location: "~/Desktop", editedAt: Date.now() }],
   claudeCode: { state: "found", path: "/Users/me/.local/bin/claude" },
 };
 

@@ -16,7 +16,7 @@ export type Note = {
 };
 
 export type RecentNote = Note & {
-  openedAt: number;
+  editedAt: number;
 };
 
 export type ShellState = {
@@ -196,12 +196,17 @@ export function StatusBar(props: { location: string | null; claudeCode: ShellSta
 export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) {
   const now = new Date();
 
+  // Ordered by last edit, the open note's row can be below the fold
+  useEffect(() => {
+    document.querySelector(".shell-sidebar-row.selected")?.scrollIntoView({ block: "nearest" });
+  }, [props.openPath]);
+
   return (
     <nav className="shell-sidebar" aria-label="Notes">
       <div className="shell-sidebar-label">Notes</div>
       {props.recentNotes.map((note) => {
         const isOpen = note.path === props.openPath;
-        const date = formatOpenedAt(note.openedAt, now);
+        const date = formatEditedAt(note.editedAt, now);
         return (
           <button
             key={note.path}
@@ -304,33 +309,33 @@ function openNote() {
 }
 
 /**
- * When a note was last opened, as the design writes it: today the time ("14:05", or "2:05 PM" with
+ * When a note was last edited, as the design writes it: today the time ("14:05", or "2:05 PM" with
  * a 12-hour clock: the user's own setting), "Yesterday", this year "Nov 20", older "Nov 20, 2025".
  * The words and month names stay English, as the design has them. Nothing for a broken time.
  * ponytail: worked out when the sidebar renders, so a row from before midnight says "14:05" until
  * the next render (any shell state or toggle).
  */
-function formatOpenedAt(openedAt: number, now: Date): string {
-  if (!Number.isFinite(openedAt)) {
+function formatEditedAt(editedAt: number, now: Date): string {
+  if (!Number.isFinite(editedAt)) {
     return "";
   }
 
-  const opened = new Date(openedAt);
-  if (isSameDay(opened, now)) {
-    return TIME_FORMAT.format(opened);
+  const edited = new Date(editedAt);
+  if (isSameDay(edited, now)) {
+    return TIME_FORMAT.format(edited);
   }
 
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (isSameDay(opened, yesterday)) {
+  if (isSameDay(edited, yesterday)) {
     return "Yesterday";
   }
 
-  const day = `${MONTHS[opened.getMonth()]} ${opened.getDate()}`;
-  if (opened.getFullYear() === now.getFullYear()) {
+  const day = `${MONTHS[edited.getMonth()]} ${edited.getDate()}`;
+  if (edited.getFullYear() === now.getFullYear()) {
     return day;
   }
 
-  return `${day}, ${opened.getFullYear()}`;
+  return `${day}, ${edited.getFullYear()}`;
 }
 
 function isSameDay(a: Date, b: Date) {

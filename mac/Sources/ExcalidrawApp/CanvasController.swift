@@ -7,16 +7,17 @@
 //
 //   set_shell_state  ShellState
 //     The whole state; each one replaces the last. Sent right after every "ready" (also after
-//     the page reloads), after a note opens or closes, when the recent notes change, when a look
-//     for Claude Code starts and when its check ends, when the speech-to-text key has been read
-//     at launch, and after every "settings" message. The same object is in the session
+//     the page reloads), after a note opens, closes or is saved, when the recent notes change,
+//     when a look for Claude Code starts and when its check ends, when the speech-to-text key has
+//     been read at launch, and after every "settings" message. The same object is in the session
 //     (GET __native__/session) as `shellState`, so the first render is already right.
 //
 //     type ShellState = {
 //       note: Note | null;          // the open note, non-null only once its scene is loaded in
 //                                   // the page; null: no note open, show Home
-//       recentNotes: RecentNote[];  // most recently opened first; an open note is normally first,
-//                                   // but is missing if its folder was deleted meanwhile
+//       recentNotes: RecentNote[];  // last edited first (opening a note that has a
+//                                   // drawing does not move it; a folder without one falls
+//                                   // back to its opened time); the open note is missing if its folder was deleted meanwhile
 //       claudeCode: ClaudeCode;
 //       settings: Settings;
 //     };
@@ -28,12 +29,13 @@
 //                          // e.g. "~/Desktop" (status bar left; right side of a Home recent row)
 //     };
 //     type RecentNote = Note & {
-//       openedAt: number;  // when it was last opened, ms since 1970 (as Date.now())
+//       editedAt: number;  // when its drawing was last saved, ms since 1970 (as Date.now());
+//                          // when it was last opened if there is no drawing to read
 //     };
 //       - Only folders that exist right now, at most 50. Home's "View all (N)": N is the length.
 //       - Find the open note in recentNotes by path (equal to note.path), not by index 0; the
 //         sidebar marks that row.
-//       - The page formats openedAt the way the design shows it: today the time ("14:05"),
+//       - The page formats editedAt the way the design shows it: today the time ("14:05"),
 //         "Yesterday", this year "Nov 20", older "Nov 20, 2025". "Today" and "Yesterday" are by the
 //         local calendar; the time follows the user's 12/24-hour setting.
 //     type ClaudeCode = {
@@ -599,7 +601,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             case "new": onNewNote?()
             case "open": onOpenNote?()
             case "save":
-                if !isBusy { save() }
+                if !isBusy { saveIfEdited() }
             default: break
             }
         case "openRecentNote":
@@ -717,11 +719,17 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     private func shellState() -> JSON {
+        let existing = store.recentNotes.filter { FileManager.default.fileExists(atPath: $0.path) }
+        // ponytail: no file watching, so edits made outside the app reorder the list only at the
+        // next shell-state push
+        let rows = lastEditedFirst(existing) { note in
+            drawingModified(in: URL(fileURLWithPath: note.path, isDirectory: true))
+        }
         var recent: [JSON] = []
-        for note in store.recentNotes where FileManager.default.fileExists(atPath: note.path) {
-            var row = noteJSON(URL(fileURLWithPath: note.path, isDirectory: true))
-            row["openedAt"] = .double((note.opened.timeIntervalSince1970 * 1000).rounded())
-            recent.append(.object(row))
+        for row in rows {
+            var json = noteJSON(URL(fileURLWithPath: row.note.path, isDirectory: true))
+            json["editedAt"] = .double((row.editedAt.timeIntervalSince1970 * 1000).rounded())
+            recent.append(.object(json))
         }
 
         let check = server.claudeCheck
@@ -757,6 +765,25 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 "sttApiKey": .string(sttKeyState),
             ],
         ]
+    }
+
+    /// When the note's drawing (found as Open finds it, so a renamed note's too) was last written;
+    /// nil when there is none to read.
+    private func drawingModified(in folder: URL) -> Date? {
+        // ponytail: read on the main thread on every push, no cache; a slow volume (iCloud dataless
+        // file, network share) could block. Upgrade: cache by path + mtime, or read off the main thread.
+        // The usual name first, so the folder is listed only for a renamed note
+        let usual = folder.appendingPathComponent(folder.lastPathComponent + ".excalidraw")
+        let usualValues = try? usual.resourceValues(forKeys: [.contentModificationDateKey])
+        if let modified = usualValues?.contentModificationDate {
+            return modified
+        }
+
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
+        guard case .existing(let drawing) = noteCanvas(in: folder, fileNames: names) else { return nil }
+
+        let attributes = try? FileManager.default.attributesOfItem(atPath: drawing.path)
+        return attributes?[.modificationDate] as? Date
     }
 
     /// The page draws the title; the window title (hidden) is still set for the Window menu and
@@ -938,6 +965,14 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
     }
 
+    /// ⌘S: like other Mac apps, nothing to do when there are no unsaved changes (rewriting the
+    /// file would move the note to the top of the list with no edit).
+    func saveIfEdited() {
+        guard hasDocument, dirty else { return }
+
+        save()
+    }
+
     func save(completion: ((Bool) -> Void)? = nil) {
         guard let url = file else {
             completion?(false)
@@ -1016,6 +1051,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                     self.store.setDirty(false, for: url)
                     self.dirty = false
                     self.updateTitle()
+                    // The saved note now goes first in the sidebar and on Home
+                    self.pushShellState()
                     NSDocumentController.shared.noteNewRecentDocumentURL(url)
                     completion(nil)
                 }
