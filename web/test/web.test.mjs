@@ -1999,7 +1999,7 @@ test("dark mode", async (t) => {
                 },
             },
         });
-    const HOME_PARTS = [
+    const homeParts = [
         [".shell", "backgroundColor"],
         [".titlebar-title", "color"],
         [".home-card", "backgroundColor"],
@@ -2016,7 +2016,7 @@ test("dark mode", async (t) => {
 
         assert.equal(await h.page.evaluate(() => document.documentElement.dataset.theme), "dark");
         assert.deepEqual(
-            await looks(h.page, HOME_PARTS),
+            await looks(h.page, homeParts),
             [
                 "#1e1e20",
                 "#e8e8ed",
@@ -2041,7 +2041,7 @@ test("dark mode", async (t) => {
         t.after(() => h.close());
 
         assert.deepEqual(
-            await looks(h.page, HOME_PARTS),
+            await looks(h.page, homeParts),
             [
                 "#ffffff",
                 "#1b1b1f",
@@ -2161,8 +2161,12 @@ test("dark mode", async (t) => {
             let purple = 0;
             for (let i = 0; i < px.length; i += 4) {
                 const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
-                if (b > 150 && g > r + 20) blue++;
-                if (b > 150 && r > g + 10) purple++;
+                if (b > 150 && g > r + 20) {
+                    blue++;
+                }
+                if (b > 150 && r > g + 10) {
+                    purple++;
+                }
             }
             return { blue, purple };
         }, png.toString("base64"));
@@ -8048,10 +8052,10 @@ test("Setup check: Copy in the command's box; a checkmark for a moment", async (
     const button = () =>
         p.evaluate(() => {
             const copy = document.querySelector(".setup-copy");
-            const paths = copy.querySelectorAll("svg path").length;
+            const icons = { 2: "copy", 1: "check" };
             return {
                 // icon/copy has two paths, icon/check one (Figma P2 / P2b)
-                icon: paths === 2 ? "copy" : paths === 1 ? "check" : paths,
+                icon: icons[copy.querySelectorAll("svg path").length],
                 label: copy.textContent,
                 color: getComputedStyle(copy).color,
                 accessibleName: copy.getAttribute("aria-label"),

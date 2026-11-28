@@ -51,6 +51,12 @@
     --color-on-primary-container: #8faeff;
     --color-surface-high: #30333b; /* derived */
     --color-slider-track: #3a4c80;
+    --color-slider-thumb: #e8e8ed;
+}
+/* The selected swatch's ring: #8FAEFF on screen. Excalidraw runs it through the dark canvas filter. */
+.excalidraw.theme--dark .color-picker__button.active .color-picker__button-outline {
+    box-shadow: 0 0 0 1px #8faeff;
+    filter: none;
 }
 
 /* The canvas sits between the title bar and the status bar (shell.tsx), with Figma's Canvas window
@@ -77,7 +83,9 @@
         0 0 1px 2px rgba(0, 0, 0, 0.06),
         0 4px 16px 2px rgba(0, 0, 0, 0.08);
 }
+/* Dark: the button is filled too, or the dark canvas shows inside the ring (light: both white). */
 .excalidraw.theme--dark .main-menu-trigger {
+    background-color: #2c2c32;
     box-shadow:
         0 0 0 2px #2c2c32,
         var(--mac-glass-shadow);
@@ -179,6 +187,10 @@
 .excalidraw.theme--dark .zoom-actions .zoom-button:hover,
 .excalidraw.theme--dark .undo-redo-buttons button:hover {
     background-color: rgba(255, 255, 255, 0.08) !important;
+}
+/* The same 8% white, over the menu button's own fill (#2c2c32) rather than the canvas. */
+.excalidraw.theme--dark .main-menu-trigger:hover {
+    background-color: #3d3d42 !important;
 }
 
 /* Library and Export: one frosted group, the same height and style as the toolbar. */

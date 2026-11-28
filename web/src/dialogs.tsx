@@ -944,6 +944,7 @@ function SetupCommand(props: { command: string; copyable: boolean }) {
                 </code>
                 {props.copyable && (
                     <button
+                        type="button"
                         className="setup-copy"
                         aria-label="Copy"
                         data-mac-tip="Copy"
