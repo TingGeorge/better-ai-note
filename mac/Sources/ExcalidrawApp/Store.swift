@@ -33,7 +33,8 @@ final class Store {
     }
 
     let directory = AppPaths.supportDirectory
-    /// The drawings open in this session and whether each has a recovery copy newer than its file.
+    /// The drawings open in this session (and closed ones whose recovery copy is kept, see
+    /// documentClosed) and whether each has a recovery copy newer than its file.
     private var open: [(url: URL, dirty: Bool)] = []
     /// "light" / "dark", or nil to follow the system.
     private var theme: String?
@@ -41,7 +42,9 @@ final class Store {
     private(set) var settings = Settings()
     /// Note folders, most recently opened first. May include folders that are gone.
     private(set) var recentNotes: [RecentNote] = []
-    /// Files that were open with unsaved changes when the app was last killed.
+    /// Drawings with changes their file does not have, kept in their recovery copy (the app was
+    /// killed, the page's process ended, or Don't Save after a failed save); restored at their
+    /// next open.
     private(set) var recoverableFiles: [URL] = []
     private var library: String?
     private let io = DispatchQueue(label: "store-io")
@@ -85,7 +88,8 @@ final class Store {
 
     private func isRecoverable(_ url: URL) -> Bool { recoverableFiles.contains { key($0) == key(url) } }
 
-    /// The unsaved drawing to restore when `url` is opened, if the app was killed while editing it.
+    /// The drawing to restore when `url` is opened, if its recovery copy has changes its file does
+    /// not have (see recoverableFiles).
     func recoveredScene(for url: URL) -> String? {
         guard isRecoverable(url) else { return nil }
         return Self.validJSON(at: autosaveURL(for: url))
@@ -98,8 +102,15 @@ final class Store {
         persistState()
     }
 
-    /// The drawing was closed on purpose (saved or changes discarded): forget its recovery copy.
+    /// The drawing was closed: saved, or Don't Save after a failed save. A recovery copy that
+    /// failed save left is the only copy of those changes: it stays, and they come back the next
+    /// time the note is opened (also after a relaunch). Otherwise the copy goes.
     func documentClosed(_ url: URL) {
+        let hasUnsavedCopy = open.contains { key($0.url) == key(url) && $0.dirty }
+        if hasUnsavedCopy, keepForRecovery(url) {
+            return
+        }
+
         open.removeAll { key($0.url) == key(url) }
         persistState()
         discardAutosave(for: url)
@@ -132,8 +143,9 @@ final class Store {
         persistState()
     }
 
-    /// The page lost the drawing (its web process ended) with unsaved changes: its recovery
-    /// copy is what gets them back, as after a kill. false when there is no usable copy.
+    /// The page lost the drawing (its web process ended) before it was saved, or it was closed
+    /// with Don't Save: its recovery copy is what gets the changes back, as after a kill. false
+    /// when there is no usable copy.
     @discardableResult
     func keepForRecovery(_ url: URL) -> Bool {
         flush()

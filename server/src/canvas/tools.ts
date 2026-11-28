@@ -56,7 +56,7 @@ const GET_SCENE =
   "add_elements takes: id, type, position (x, y), size, text, label (on the shape or arrow " +
   "itself), the style fields that are not the default, arrow ends (start/end: {id}), frameId; plus " +
   "the overall bounds, the ids the user currently has selected, the path of the open file and " +
-  "whether it has changes the user hasn't saved yet. label.id is for copying: arrows, frames and " +
+  "dirty (the live canvas has changes its file gets within seconds). label.id is for copying: arrows, frames and " +
   "updates take the shape's id. image, freedraw, embeddable and magicframe elements are listed " +
   "but add_elements can't make them. " +
   "Call it before editing, to find free space for new elements, and to see what the user selected.";

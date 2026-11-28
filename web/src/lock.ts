@@ -71,7 +71,7 @@ export function forgetRequestLock() {
   locked.clear();
 }
 
-/** The lock is not part of the drawing: this is what gets saved (⌘S, the recovery copy). */
+/** The lock is not part of the drawing: this is what gets saved (autosave, ⌘S, the recovery copy). */
 export function withoutRequestLock(elements: readonly El[]): El[] {
   return elements.map((e) => (locked.has(e.id) ? { ...e, locked: false } : e));
 }

@@ -166,3 +166,27 @@ private let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     #expect(!sameMinute)
     #expect(nextMinute)
 }
+
+// A save asks the page for the drawing; a page that hangs must not hold closing or quitting up
+// (answerWithin in CanvasController.swift).
+@MainActor
+@Test func aPageThatAnswersTooLateIsTreatedAsNoAnswer() async {
+    var answers: [String] = []
+
+    answerWithin(0.05, else: "timed out", { done in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { done("the page") }
+    }) { answers.append($0) }
+    try? await Task.sleep(for: .milliseconds(400))
+
+    #expect(answers == ["timed out"])
+}
+
+@MainActor
+@Test func anAnswerInTimeIsTheOnlyOne() async {
+    var answers: [String] = []
+
+    answerWithin(0.05, else: "timed out", { done in done("the page") }) { answers.append($0) }
+    try? await Task.sleep(for: .milliseconds(200))
+
+    #expect(answers == ["the page"])
+}

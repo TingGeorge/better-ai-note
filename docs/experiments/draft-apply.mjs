@@ -30,7 +30,7 @@ async function bridge(method, params = {}) {
   return res.result;
 }
 
-/** The real canvas, as it would be saved (⌘S): get_scene_json reads the canvas, never the draft. */
+/** The real canvas, as autosave writes it: get_scene_json reads the canvas, never the draft. */
 async function canvas() {
   const { json } = await bridge("get_scene_json");
   const elements = JSON.parse(json).elements;
@@ -177,6 +177,7 @@ check("lock: ⌘A leaves `a` out",
 check("lock: box selection around `a` leaves it out", !afterBox.includes("a"), JSON.stringify(afterBox));
 
 // The user's own edits: move u, move c, delete d
+const asksBefore = h.messages.filter((m) => m.type === "autosave").length;
 await drag([450, 140], [450, 300]);
 await drag([650, 140], [650, 300]);
 await p.mouse.click(850, 140);
@@ -185,11 +186,12 @@ await p.mouse.click(1100, 700);
 const userEdited = await canvas();
 check("the user's edits reached the canvas",
   userEdited.byId.u.y > 200 && userEdited.byId.c.y > 200 && isGone(userEdited.byId.d));
-const autosavedU = (m) => JSON.parse(m.scene).elements.find((e) => e.id === "u");
-await waitFor(() => h.messages.some((m) => m.type === "autosave" && autosavedU(m)?.y > 200), 8000, "autosave");
-const autosave = h.messages.filter((m) => m.type === "autosave").at(-1);
-check("the lock is not in the recovery copy (autosave) written during the request",
-  !autosave.scene.includes('"locked": true'));
+// The page asks the shell to save ("autosave", 2 s after the edits); the shell writes what
+// get_scene_json gives
+await waitFor(() => h.messages.filter((m) => m.type === "autosave").length > asksBefore, 8000, "autosave");
+const written = await canvas();
+check("the lock is not in what autosave writes during the request",
+  written.byId.u.y > 200 && !written.json.includes('"locked": true'));
 
 console.log("\n== Done: the draft is applied");
 await bridge("ai_result", { status: "done", message: "Recoloured, added a box and a diagram." });

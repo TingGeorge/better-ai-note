@@ -283,9 +283,10 @@
 //     note that was open is opened again (load_scene_json, then set_shell_state naming it).
 //   - Closing a note (Home): new_scene first, then set_document_info and set_shell_state with
 //     note: null.
-//   - An AI request still running when the note is replaced or closed is cancelled; its
-//     ai_result { error: "cancelled" } can arrive after the next scene has loaded, so drop any AI
-//     draft and locks whenever load_scene_json or new_scene replaces the scene.
+//   - An AI request still running when the note is replaced or closed is cancelled before the
+//     closing save; its ai_result { error: "cancelled" } can arrive after the next scene has
+//     loaded, so drop any AI draft and locks whenever load_scene_json or new_scene replaces the
+//     scene.
 //   - A recording (or its upload) when the note is replaced or closed: voice_result cancelled,
 //     close to load_scene_json / new_scene (before or after it). When the page reloads (its
 //     process ended, or any new "ready") and when Invic quits, the recording is dropped without
@@ -326,7 +327,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     let voiceInput: VoiceInput
     /// The open note's drawing, inside its note folder; nil at Home.
     private(set) var file: URL?
-    /// Unsaved changes.
+    /// The canvas has changes its file does not have yet (saved by itself within seconds).
     private(set) var dirty = false
     let webView: WKWebView
     private var ready = false
@@ -702,7 +703,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         }
 
         aiRequest = Task {
-            let answer = await postGenerate(.object(body), server: server)
+            var answer = await postGenerate(.object(body), server: server)
+            // Cancelled as the answer came in (the note is being left, see saveBeforeClosing): a
+            // result applied after the closing save would be lost with the note
+            if Task.isCancelled {
+                answer = (["error": "cancelled"] as JSON).text
+            }
             aiRequest = nil
             callRaw("ai_result", answer) { _ in }
         }
@@ -921,7 +927,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 self.aiRequest?.cancel()
                 // The words were meant for the note that is gone
                 self.voiceInput.cancel()
-                // Saved or discarded on purpose just now (saveBeforeClosing): no recovery copy
+                // Saved just now (saveBeforeClosing); after Don't Save its recovery copy stays
                 if let old = self.file { self.store.documentClosed(old) }
                 self.file = url
                 self.dirty = recovered != nil
@@ -937,7 +943,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                     let alert = NSAlert()
                     alert.messageText = "Unsaved changes restored"
                     alert.informativeText =
-                        "“\(self.displayName)” had changes that could not be saved. They are back and will be saved in a moment."
+                        "“\(self.displayName)” had changes that could not be saved. "
+                        + "They are back and will be saved in a moment."
                     alert.beginSheetModal(for: self.window)
                 }
                 completion(nil)
@@ -971,8 +978,22 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     /// Before closing the note or replacing it with another one: save it, without asking. Only a
-    /// save that fails asks; its Don't Save closes anyway. true = go ahead.
+    /// save that fails asks; its Don't Save closes anyway (the changes stay in the recovery copy
+    /// when the failed save could write one). true = go ahead.
     func saveBeforeClosing(completion: @escaping (Bool) -> Void) {
+        // An autosave is writing: wait for it, and show its failure here, once, with Don't Save
+        if isSaving {
+            afterSave.append { failure in
+                guard let failure else { return self.saveBeforeClosing(completion: completion) }
+
+                self.report(failure, offeringDontSave: true, completion: completion)
+            }
+            return
+        }
+
+        // Before the snapshot: a result applied after it would be dropped with the note. A "done"
+        // already sent reached the page before get_scene_json, so it is in the snapshot.
+        aiRequest?.cancel()
         guard hasDocument, dirty else { return completion(true) }
 
         save(offeringDontSave: true, completion: completion)
@@ -984,6 +1005,11 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// A write of the drawing is running; an autosave arriving meanwhile is dropped (the page asks
     /// again after mark_saved if edits came in).
     private var isSaving = false
+    /// Closes waiting for the running write to end (saveBeforeClosing); they get its failure.
+    private var afterSave: [(SaveFailure?) -> Void] = []
+    /// How long the page gets to answer a save's calls; a hung page must never hold up closing
+    /// or quitting.
+    private static let pageAnswerTimeout: TimeInterval = 5
     /// When the open note's drawing was last written; nil since the note was opened.
     private var lastSavedAt: Date?
 
@@ -994,11 +1020,15 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         // Mid-switch the page may already hold the next note
         guard hasDocument, dirty, !isSwitching, !isSaving else { return }
 
+        let url = file
         writeDrawing { failure in
-            guard let failure, !self.saveFailureShown else { return }
+            // A close waiting for this save shows the failure itself (saveBeforeClosing)
+            guard let failure, !self.saveFailureShown, self.afterSave.isEmpty else { return }
 
-            // The page reloading (its process ended) has its own way back; the next save tries again
-            if case .noDrawing = failure {
+            // The page reloading (its process ended) has its own way back, and another note open
+            // by now is saved on its own; the next save tries again
+            let pageIsGone = !self.ready || self.file != url
+            if case .noDrawing = failure, pageIsGone {
                 return
             }
 
@@ -1061,7 +1091,13 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         alert.addButton(withTitle: "Cancel")
         if offeringDontSave {
             alert.addButton(withTitle: "Don't Save")
-            alert.informativeText += "\n\nIf you don't save, the changes since the last save are lost."
+            // Only a failure after the page gave the drawing wrote the recovery copy (writeDrawing)
+            if case .noDrawing = failure {
+                alert.informativeText += "\n\nIf you don't save, the changes since the last save are lost."
+            } else {
+                alert.informativeText += "\n\nIf you don't save, Invic keeps the changes and brings them back "
+                    + "the next time this note is opened."
+            }
         }
 
         show()
@@ -1097,8 +1133,14 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         let finish = { (failure: SaveFailure?) in
             self.isSaving = false
             completion(failure)
+            let waiting = self.afterSave
+            self.afterSave = []
+            waiting.forEach { $0(failure) }
         }
-        call("get_scene_json") { result in
+        let timeout = Self.pageAnswerTimeout
+        let hung = BridgeError("The page gave no drawing within \(Int(timeout)) s; \(url.path) was not changed.")
+        // A reply after the timeout (also one queued until the page is ready) writes nothing
+        answerWithin(timeout, else: .failure(hung), { self.call("get_scene_json", completion: $0) }) { result in
             let reply: JSON
             switch result {
             case .failure(let error):
@@ -1137,7 +1179,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.saveFailureShown = false
             // The file has the drawing again: an older recovery copy must never come back over it
             self.store.drawingSaved(url)
-            self.call("mark_saved", ["key": reply["key"] ?? .null]) { _ in
+            // The file has it: a page that does not answer this either cannot hold the save up
+            let key = reply["key"] ?? .null
+            answerWithin(timeout, else: (), { done in self.call("mark_saved", ["key": key]) { _ in done(()) } }) {
                 // The page's dirty message clears "— Edited". The note goes first in the sidebar and
                 // on Home; after that only its time changes, shown to the minute
                 if editedMinuteChanged(from: self.lastSavedAt, to: savedAt) {
@@ -1251,17 +1295,12 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// When the app is killed: saves the drawing without any alert (if that fails, to its recovery
     /// copy). Gives up after 3 s so a stuck page can never prevent quitting.
     func flushAutosave(completion: @escaping () -> Void) {
-        final class Once { var done = false }
-        let once = Once()
         let finish = {
-            guard !once.done else { return }
-            once.done = true
             self.store.flush()
             completion()
         }
         guard ready, hasDocument, dirty else { return finish() }
-        writeDrawing { _ in finish() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish() }
+        answerWithin(3, else: (), { done in self.writeDrawing { _ in done(()) } }, then: finish)
     }
 
     func showError(_ error: BridgeError) {
@@ -1524,5 +1563,28 @@ extension NSColor {
             srgbRed: CGFloat((value >> 16) & 0xff) / 255, green: CGFloat((value >> 8) & 0xff) / 255,
             blue: CGFloat(value & 0xff) / 255, alpha: 1)
     }
+}
+
+/// Whether answerWithin has answered (a class: its closures share it).
+private final class Once {
+    var done = false
+}
+
+/// Passes on `work`'s answer, or `late` once `seconds` pass without one: whichever comes first.
+/// The other is dropped whenever it comes, so a page that hangs (or answers too late) can never
+/// hold a save, closing or quitting up.
+func answerWithin<Answer>(
+    _ seconds: TimeInterval, else late: Answer, _ work: (@escaping (Answer) -> Void) -> Void,
+    then completion: @escaping (Answer) -> Void
+) {
+    let once = Once()
+    let answer = { (value: Answer) in
+        guard !once.done else { return }
+
+        once.done = true
+        completion(value)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { answer(late) }
+    work(answer)
 }
 #endif

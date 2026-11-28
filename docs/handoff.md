@@ -17,14 +17,16 @@
 
 - **什麼時候存**：畫布改了、停下來 2 秒，網頁送 `autosave`，外殼照 ⌘S 的路寫進 `<資料夾>/<名字>.excalidraw`（`get_scene_json` → 先寫暫存檔再換名，當掉不會寫壞 → `mark_saved` 帶當時的 key）。切換筆記、⌘W、結束、App 不在前面、Mac 要睡覺時馬上存，不再問。⌘S 還在，等於「現在存」。只打開不改、捲動、選取、換深淺色都不寫。
 - **「— Edited」和關閉鈕上的點**只在等著存的那一兩秒出現（存失敗時一直在）。
-- **復原副本**（`autosave/<hash>.excalidraw`）平常不寫了：只有寫畫布檔失敗時才寫（寫入次數和以前差不多：以前每次停 3 秒寫副本，現在每次停 2 秒寫畫布檔）。存成功一次就刪掉。當掉最多丟最後 2 秒（一直畫、不停 2 秒的話會更長，程式裡有 `ponytail:` 註記）。
-- **存不了時**（資料夾被改名、搬走、刪掉；磁碟滿）：第一次自動存失敗跳一次說明（資料夾不見時有原本的「Make Folder and Save」），之後不再跳，改寫復原副本，「— Edited」一直在；不會自己把資料夾建回來。⌘S 會再問一次。切換、⌘W、結束時存不了：同一個提示多一個「Don't Save」（不存就關，最後一次存檔之後的修改會丟）；按 Cancel 留在這份筆記。
-- **AI**：鎖不會被存進去、也不會觸發存檔；草稿在請求中不在畫布上，所以存到的是請求前的畫布；結果套上後照常 2 秒後存。存檔不改畫布、不產生 undo 步驟。
+- **復原副本**（`autosave/<hash>.excalidraw`）平常不寫了：只有寫畫布檔失敗時才寫（寫入次數和以前差不多：以前每次停 3 秒寫副本，現在每次停 2 秒寫畫布檔）。存成功一次就刪掉。當掉最多丟最後 2 秒。
+- **一直改、不停 2 秒**：第一個還沒存的修改滿 30 秒時，下一次修改就直接存，不再等停下來（之後的 30 秒從這次存起算）。所以當掉最多丟約 30 秒。
+- **筆記放在 iCloud Drive／Dropbox 裡**：每停一次（2 秒）就寫一次畫布檔，同步軟體就會把整張圖重新上傳一次。圖片很多的大畫布會一直在上傳；先接受，真的太多再改成停久一點才存。
+- **存不了時**（資料夾被改名、搬走、刪掉；磁碟滿）：第一次自動存失敗跳一次說明（資料夾不見時有原本的「Make Folder and Save」），之後不再跳，改寫復原副本，「— Edited」一直在；不會自己把資料夾建回來。⌘S 會再問一次。切換、⌘W、結束時存不了：同一個提示多一個「Don't Save」（不存就關；修改留在復原副本，下次打開這份筆記時回來，重開 App 也一樣；只有網頁根本沒給出畫布時才會丟）；按 Cancel 留在這份筆記。網頁卡住不回時最多等 5 秒就當作存不了，所以不會卡住關不掉。自動存檔正在寫時按 ⌘W／⌘Q，會等它寫完，失敗也只跳一次提示。
+- **AI**：鎖不會被存進去、也不會觸發存檔；草稿在請求中不在畫布上，所以存到的是請求前的畫布；結果套上後照常 2 秒後存。存檔不改畫布、不產生 undo 步驟。切換、⌘W、結束時先取消還在跑的請求，再拿畫布來存（已經送到網頁的結果會在存之前套上）；所以存不了時按 Cancel 留下，那個請求也已經取消了。打不開的畫布檔（壞掉的檔）不會拿掉請求的鎖和草稿。
 - **最近筆記的排序**：每次存檔後外殼只有在「這份筆記打開後第一次存」或「時間跨到下一分鐘」才重送 `set_shell_state`（它會讀最多 50 份筆記的畫布檔時間），因為側邊欄的時間只顯示到分鐘。
-- 程式：`web/src/bridge.ts`（`sceneKey`、`noteSceneChange`、`markSaved`）、`App.tsx`、`native.ts`；`CanvasController.swift`（`autosave`、`saveBeforeClosing`、`writeDrawing`、`report`）、`Store.swift`（`saveAutosave` 只在失敗時、`drawingSaved`）、`NoteFolder.swift`（`editedMinuteChanged`）、`AppDelegate.swift`（結束）。
-- 測試：`web/test/web.test.mjs` 的「autosave」（打開不改不送、2 秒才送一次、外殼存完就清掉、存的同時又改要再存、別的筆記載入後舊的 `mark_saved` 不算、換深淺色不送；拿舊的網頁跑全部 6 項都失敗），鎖那一項改成等 2.5 秒確認鎖不觸發存檔；`StoreTests`、`NoteFolderTests` 各加了測試，拿掉各自的改動都會失敗。
-- **沒驗證**（沒啟動 App）：真的 App 裡的整條路（停 2 秒寫檔、切換／⌘W／⌘Q 不再問、App 不在前面時存、睡覺前存、`kill` 時存）；資料夾被刪掉時的提示和 Don't Save；WKWebView 裡「— Edited」和關閉鈕的點只閃一下的樣子；大畫布（很多圖片）每次停下來在主執行緒寫檔會不會卡一下。
-- **設計文件還沒改**：`architecture.html`、`backend-architecture.html`、`AI筆記App_技術架構.md` 裡還寫著「按 ⌘S 才存」「沒按 ⌘S 就不會寫進檔案」，使用者決定要怎麼改之前不動（建議的字句在這次的報告裡）。
+- 程式：`web/src/bridge.ts`（`sceneKey`、`noteSceneChange`、`markSaved`、`markLoaded`：剛載入的畫布用還原出來的 appState 算 key，因為同一輪裡 `getAppState()` 還是上一份的）、`App.tsx`、`native.ts`；`CanvasController.swift`（`autosave`、`saveBeforeClosing`、`writeDrawing`、`report`、`answerWithin`）、`Store.swift`（`saveAutosave` 只在失敗時、`drawingSaved`、`documentClosed` 有沒存進檔案的副本就留著）、`NoteFolder.swift`（`editedMinuteChanged`）、`AppDelegate.swift`（結束）。
+- 測試：`web/test/web.test.mjs` 的「autosave」用 Playwright 的假時鐘（打開不同背景色／格線的筆記不送也不閃「— Edited」、關掉回空白畫布也一樣、2 秒才送一次、外殼存完就清掉、一直改滿 30 秒會送、存的同時又改要再存、別的筆記載入後舊的 `mark_saved` 不算、換深淺色不送），「AI draft and lock」多一項壞掉的檔案；鎖那一項改成等 2.5 秒確認鎖不觸發存檔；`StoreTests`（Don't Save 留下副本）、`NoteFolderTests`（`answerWithin` 逾時）各加了測試，拿掉各自的改動都會失敗。
+- **沒驗證**（沒啟動 App）：真的 App 裡的整條路（停 2 秒寫檔、切換／⌘W／⌘Q 不再問、App 不在前面時存、睡覺前存、`kill` 時存）；資料夾被刪掉時的提示和 Don't Save（副本留著、下次打開回來）；網頁卡住時 5 秒後跳提示；自動存檔失敗時 ⌘W 只跳一個提示；WKWebView 裡「— Edited」和關閉鈕的點只閃一下的樣子；大畫布（很多圖片）每次停下來在主執行緒寫檔會不會卡一下。
+- **設計文件已改**（使用者同意的字句）：`architecture.html`、`backend-architecture.html`（記憶圖上的「⌘S」改成「autosave」）、`AI筆記App_技術架構.md`。
 
 ## 記憶改成自己壓縮：做好了（2026-11-28 深夜到 29 日，先讀這一節）
 
@@ -181,7 +183,7 @@
 - **AI 做完後畫面不再縮放到全部**：只有結果不在畫面裡時才移過去。
 - **一次只能開一個 Invic**（`LSMultipleInstancesProhibited`）。
 - **自動存檔拿掉了「沒按 ⌘S 就不會寫進檔案」這層保護**：AI 動錯了 2 秒後就進檔案，剩下 ⌘Z 和叫 AI 還回來。
-- **存不了時關筆記多一個「Don't Save」**：不然資料夾被刪掉時筆記關不掉、App 也結束不了。按了就丟掉最後一次存檔後的修改。
+- **存不了時關筆記多一個「Don't Save」**：不然資料夾被刪掉時筆記關不掉、App 也結束不了。按了修改留在復原副本，下次打開這份筆記時回來（使用者確認保留這個按鈕，但不能丟掉唯一的一份）。
 - **自動存檔只看畫布檔裡有的東西**：元素、圖片、背景色、格線；所以換背景色現在也會存（以前 ⌘S 不會），換深淺色不存。
 - **HTTP 碼**：`cancelled` 499（借 nginx 的）、`stt_failed` 502、`stt_not_configured` 503。
 - **看不懂格式的記憶檔**：不清空，這次請求回 `agent_failed`，檔案原封不動。

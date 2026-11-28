@@ -956,7 +956,7 @@ Authorization: Bearer &lt;token&gt;
     <text x="755" y="239" font-size="15" text-anchor="middle">(Memory)</text>
   </a>
   <text x="236" y="43.2" font-size="16" font-weight="700" style="fill:#495057">Note folder — Statistics HW/</text>
-  <text x="172" y="91.3" font-size="14" style="fill:#1e1e1e">⌘S</text>
+  <text x="190" y="91.3" font-size="12" text-anchor="middle" style="fill:#1e1e1e">autosave</text>
   <text x="588" y="195.3" font-size="14" style="fill:#1e1e1e">during</text>
   <text x="588" y="212.8" font-size="14" style="fill:#1e1e1e">a request</text>
 </svg>
@@ -974,7 +974,7 @@ Authorization: Bearer &lt;token&gt;
     </div>
     <div class="note" id="m-shell" style="--c:#868e96">
       <h3>Swift shell</h3>
-      <p>使用者按 ⌘S 時，App 把畫布寫進畫布檔。</p>
+      <p>畫布改了、停 2 秒，或使用者離開這份筆記（切換、⌘W、結束、睡覺前）時，App 把畫布寫進畫布檔；⌘S 是馬上存。</p>
     </div>
     <div class="note" id="m-server" style="--c:#4a9eed">
       <h3>Bun server (Memory)</h3>
@@ -985,7 +985,7 @@ Authorization: Bearer &lt;token&gt;
   <div class="rows">
     <div class="row" id="row-onefile"><b>只用一個檔</b><span><span class="tag t-ok">已定</span> 一個 <code>memory.jsonl</code> 就夠：要接續的對話編號直接從檔案裡最後一筆有 <code>sessionId</code> 的讀出來，不用第二個檔。</span></div>
     <div class="row" id="row-newnote"><b>新筆記</b><span><span class="tag t-ok">已定</span> 按 New note 時先用系統的存檔視窗選名字和位置、建好資料夾。否則第一次叫 AI 時記憶沒地方放。</span></div>
-    <div class="row"><b>記憶和 ⌘S</b><span><span class="tag t-ok">已定</span> 記憶在請求當下就寫，不等 ⌘S。結果是：使用者沒存檔就關掉，記憶裡會有畫布檔裡沒有的事。先接受。</span></div>
+    <div class="row"><b>記憶和存檔</b><span><span class="tag t-ok">已定</span> 記憶在請求當下就寫；畫布在結果套上後幾秒內也會存，關掉前一定會存。只有請求被切換／關閉／結束取消，或存不了時按了 Don't Save，記憶裡才會有畫布檔裡沒有的事。</span></div>
     <div class="row"><b>不認得的格式</b><span><span class="tag t-ok">已定</span> 永遠不清空：檔案原封不動，這次請求失敗（<code>agent_failed</code>）。例外兩種：最後一行被切斷（App 在寫到一半時結束）就丟掉那一行；整份只有記帳的行、沒有對話（請求在對話開始前就停了），當成空白記憶。</span></div>
     <div class="row"><b>寫到一半失敗</b><span><span class="tag t-ok">已定</span> 把檔案切回寫之前的大小再報錯，SDK 重試時才不會在中間留一行壞的。這次請求結果算 <code>agent_failed</code>，因為 AI 下次不會記得這次。</span></div>
     <div class="row"><b>檔案大小</b><span>記憶檔只放 AI 下次會讀到的內容，不是流水紀錄；不另外設保留期限。實驗：兩次請求、每次一張 94 KB 的 PNG，檔案 275 KB，其中 252 KB 是兩張截圖（各存一次）。之前量到的 490 KB 大部分是 claude.ai 連接器的工具定義，不是圖片。現在 <code>strictMcpConfig</code> 不讓連接器連上，照理不會再有（沒有重新量）。</span></div>
@@ -1424,7 +1424,7 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
     <a href="excalidraw/backend-memory.excalidraw">excalidraw/backend-memory.excalidraw</a>、
     <a href="excalidraw/backend-voice-flow.excalidraw">excalidraw/backend-voice-flow.excalidraw</a>、
     <a href="excalidraw/backend-startup.excalidraw">excalidraw/backend-startup.excalidraw</a>。
-    2026-11-28 直接在這頁改了圖上的字（第 1 節 <code>canvas/</code>；第 3 節 <code>on a draft</code>、<code>App draft</code>），原始檔還是舊的字。同一天也直接在這頁加了第 1 節的 Summarizer、第 3 節的第 9 步、第 4 節「自己壓縮」那張圖，原始檔裡沒有。第 1 節的 <code>memory/</code> 框和為它重排的方塊位置，也只改在這頁，原始檔還是舊的排法。
+    2026-11-28 直接在這頁改了圖上的字（第 1 節 <code>canvas/</code>；第 3 節 <code>on a draft</code>、<code>App draft</code>；第 4 節 <code>autosave</code>），原始檔還是舊的字。同一天也直接在這頁加了第 1 節的 Summarizer、第 3 節的第 9 步、第 4 節「自己壓縮」那張圖，原始檔裡沒有。第 1 節的 <code>memory/</code> 框和為它重排的方塊位置，也只改在這頁，原始檔還是舊的排法。
   </footer>
 
 </main>

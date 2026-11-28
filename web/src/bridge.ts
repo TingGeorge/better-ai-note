@@ -16,10 +16,11 @@ import {
   getSceneVersion,
   loadFromBlob,
   newElementWith,
+  restoreAppState,
   restoreElements,
   serializeAsJSON,
 } from "@excalidraw/excalidraw";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { discardDrafts, requireDraft, type Draft } from "./draft";
 import { clipboardWithoutRequestLock, forgetRequestLock, withoutRequestLock } from "./lock";
 import { postNative } from "./native";
@@ -59,19 +60,34 @@ function markSaved(api: Api, key = sceneKey(api)) {
   doc.savedKey = key;
   setDirty(sceneKey(api) !== key);
   // Edits made while the shell wrote the file are saved after the next pause
+  unsavedSince = undefined;
+  scheduleAutosave();
+}
+
+/**
+ * The drawing just loaded (or emptied) is what the file holds. `appState` is the one it was
+ * restored with: in this same task getAppState() still gives the previous drawing's (React applies
+ * the new one later), so a key built from it would mark the note edited and save it again.
+ */
+function markLoaded(api: Api, appState: FileAppState) {
+  doc.savedKey = sceneKey(api, appState);
+  setDirty(false);
+  unsavedSince = undefined;
   scheduleAutosave();
 }
 
 // ---------------------------------------------------------------------------
 // Autosave: the shell writes the note's drawing once editing pauses
 
+/** The parts of appState the note's file keeps that sceneKey looks at. */
+type FileAppState = Pick<AppState, "viewBackgroundColor" | "gridModeEnabled" | "gridSize" | "gridStep">;
+
 /**
  * What tells that the note's file is behind: the elements, the images and the parts of appState
  * the file keeps (Excalidraw's export keys). Not the theme, scrolling or the selection, which the
  * file does not hold, so they never write it.
  */
-function sceneKey(api: Api) {
-  const s = api.getAppState();
+function sceneKey(api: Api, s: FileAppState = api.getAppState()) {
   return [
     doc.generation,
     getSceneVersion(api.getSceneElementsIncludingDeleted()),
@@ -87,13 +103,16 @@ function sceneKey(api: Api) {
  * "autosave" goes to the shell once the drawing has not changed for 2 s (each save serializes the
  * whole drawing, so not at every stroke); the shell answers with get_scene_json, writes the file
  * and calls mark_saved. Switching notes, closing, quitting and sleep save at once (the shell).
- * ponytail: someone who keeps editing without a 2 s pause is not saved until they pause, and a
- * crash loses that stretch. Upgrade: also save at most every ~30 s while edits go on.
+ * Someone who keeps editing without such a pause is saved anyway once the first unsaved change is
+ * 30 s old, so a crash loses at most about that much.
  */
 const AUTOSAVE_DELAY = 2000;
+const AUTOSAVE_MAX_WAIT = 30_000;
 
 let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastChangeKey = "";
+/** When the oldest change not yet asked to be saved was made; undefined while there is none. */
+let unsavedSince: number | undefined;
 
 /**
  * Every onChange: "— Edited" while the file is behind, and the save once editing pauses.
@@ -115,9 +134,26 @@ export function noteSceneChange(api: Api, sessionDirty: boolean) {
 function scheduleAutosave() {
   clearTimeout(autosaveTimer);
   autosaveTimer = undefined;
-  if (doc.dirty) {
-    autosaveTimer = setTimeout(() => postNative({ type: "autosave" }), AUTOSAVE_DELAY);
+  if (!doc.dirty) {
+    unsavedSince = undefined;
+    return;
   }
+
+  unsavedSince ??= Date.now();
+  // Edits that go on without a pause: ask now instead of waiting for one
+  if (Date.now() - unsavedSince >= AUTOSAVE_MAX_WAIT) {
+    askForSave();
+    return;
+  }
+
+  autosaveTimer = setTimeout(askForSave, AUTOSAVE_DELAY);
+}
+
+function askForSave() {
+  autosaveTimer = undefined;
+  // The next 30 s count from this ask, not from the change that has just been asked for
+  unsavedSince = Date.now();
+  postNative({ type: "autosave" });
 }
 
 /**
@@ -1170,14 +1206,15 @@ async function exportImage(api: Api, p: Params) {
 
 async function loadSceneJson(api: Api, p: Params) {
   if (typeof p.json !== "string") throw new Error("`json` is required");
-  // A running request's draft and lock belong to the drawing being replaced.
-  discardDrafts();
-  forgetRequestLock();
   const data = await loadFromBlob(
     new Blob([p.json], { type: "application/json" }),
     api.getAppState(),
     api.getSceneElementsIncludingDeleted(),
   );
+  // A running request's draft and lock belong to the drawing being replaced. Only now: a file
+  // that does not load leaves that drawing, still locked, on the canvas.
+  discardDrafts();
+  forgetRequestLock();
   api.updateScene({ elements: data.elements, appState: data.appState as any, captureUpdate: CaptureUpdateAction.NEVER });
   api.addFiles(Object.values(data.files));
   doc.generation++;
@@ -1187,8 +1224,9 @@ async function loadSceneJson(api: Api, p: Params) {
     // Restored changes: saved after the pause, like any edit
     doc.savedKey = "";
     setDirty(true);
+    unsavedSince = undefined;
     scheduleAutosave();
-  } else markSaved(api);
+  } else markLoaded(api, data.appState);
   return { elementCount: liveElements(api).length };
 }
 
@@ -1198,7 +1236,8 @@ function newScene(api: Api) {
   api.resetScene();
   doc.generation++;
   api.history.clear();
-  markSaved(api);
+  // resetScene's appState is Excalidraw's default one
+  markLoaded(api, restoreAppState({}, null));
   return {};
 }
 

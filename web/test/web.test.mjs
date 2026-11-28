@@ -3060,6 +3060,20 @@ test("AI draft and lock", async (t) => {
     assert.equal(await p.evaluate(() => window.leavingCopies), 0);
   });
 
+  await t.test("a file that does not load leaves the request's lock and draft as they were", async () => {
+    await select(640, 367);
+    await ask("a broken file arrives");
+    ok(await h.call("add_elements", { elements: [box("kept", 300, 0)] }));
+    const broken = await h.call("load_scene_json", { json: "{ not a drawing" });
+    assert.equal(broken.ok, false);
+    assert.equal((await saved()).byId.same.locked, false, "what autosave writes holds no lock");
+    ok(await h.call("add_elements", { elements: [box("later", 500, 0)] }));
+    await answer({ status: "done", message: "Added." });
+    const after = await saved();
+    assert.ok(after.byId.kept && after.byId.later, "the draft landed");
+    assert.equal(after.byId.same.locked, false, "unlocked after the request");
+  });
+
   await t.test("offline and no page errors", () => {
     assert.deepEqual(h.external, []);
     assert.deepEqual(h.errors, []);
@@ -3185,11 +3199,21 @@ test("smooth and light", async (t) => {
 
 // Autosave (bridge.ts): the page asks the shell to save once the drawing stops changing; the shell
 // answers with get_scene_json, writes the file and calls mark_saved with the key it got.
+// The page's clock is Playwright's: time still flows, and `pause` jumps it forward, so the 2 s and
+// 30 s waits take no real time and the gaps between edits stay far from the 2 s line.
 test("autosave: the shell is asked to save 2 s after the drawing last changed", async (t) => {
   const h = await startHarness();
   t.after(() => h.close());
+  await h.page.clock.install();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** `ms` of page time, then a moment for the page's messages to arrive here. */
+  const pause = async (ms) => {
+    await h.page.clock.fastForward(ms);
+    await sleep(200);
+  };
   const asks = () => h.messages.filter((m) => m.type === "autosave").length;
+  /** "— Edited" shown, even for a moment. */
+  const editedFlags = () => h.messages.filter((m) => m.type === "dirty" && m.value).length;
   const dirty = async () => ok(await h.call("status")).dirty;
   let edits = 0;
   const edit = async () => {
@@ -3198,10 +3222,14 @@ test("autosave: the shell is asked to save 2 s after the drawing last changed", 
     await waitFor(dirty, 3000, "edited");
   };
   const shellSaves = async () => ok(await h.call("mark_saved", { key: ok(await h.call("get_scene_json")).key }));
+  // All four keys, so nothing is taken over from the drawing shown before (Excalidraw's restore
+  // keeps the shown value of a key the file leaves out)
+  const plain = { viewBackgroundColor: "#ffffff", gridModeEnabled: false, gridSize: 20, gridStep: 5 };
+  const coloured = { viewBackgroundColor: "#fff3bf", gridModeEnabled: true, gridSize: 20, gridStep: 5 };
   // What a note can hold that might change by itself after loading: CJK text (fonts load late), a
   // label bound to its shape, an image
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-  const note = {
+  const noteWith = (appState) => JSON.stringify({
     type: "excalidraw",
     version: 2,
     elements: [
@@ -3212,29 +3240,50 @@ test("autosave: the shell is asked to save 2 s after the drawing last changed", 
         fontFamily: 5, containerId: "r", textAlign: "center", verticalAlign: "middle" },
       { type: "image", id: "i", x: 300, y: 0, width: 40, height: 40, fileId: "f1", status: "saved" },
     ],
-    appState: { viewBackgroundColor: "#ffffff" },
+    appState,
     files: { f1: { id: "f1", mimeType: "image/png", dataURL: `data:image/png;base64,${png}`, created: 1 } },
+  });
+  const opensClean = async (json, what) => {
+    const before = asks();
+    const flagged = editedFlags();
+    ok(await h.call("load_scene_json", { json }));
+    await pause(3000);
+    assert.equal(asks(), before, `${what}: no ask`);
+    assert.equal(await dirty(), false, `${what}: not edited`);
+    assert.equal(editedFlags(), flagged, `${what}: no “— Edited” flash`);
   };
   await h.page.mouse.click(640, 500);
 
-  await t.test("opening a note and leaving it alone writes nothing", async () => {
-    ok(await h.call("load_scene_json", { json: JSON.stringify(note) }));
+  // The canvas starts plain, so the first note's grid and colour differ from what was shown
+  await t.test("opening a note and leaving it alone writes nothing, whatever background and grid it has",
+    async () => {
+    await opensClean(noteWith(coloured), "a coloured note with grid after the plain canvas");
+    await opensClean(noteWith(plain), "a plain note after a coloured one");
+    await opensClean(noteWith(coloured), "a coloured one again");
+  });
+
+  await t.test("closing a coloured note leaves the empty canvas clean", async () => {
     const before = asks();
-    await sleep(3500);
+    const flagged = editedFlags();
+    ok(await h.call("new_scene"));
+    await pause(3000);
     assert.equal(asks(), before);
     assert.equal(await dirty(), false);
+    assert.equal(editedFlags(), flagged, "no “— Edited” flash");
+    ok(await h.call("load_scene_json", { json: noteWith(plain) }));
   });
 
   await t.test("one ask, 2 s after the last change; none during the pause", async () => {
     const before = asks();
     await edit();
-    await sleep(1200);
+    await pause(1000);
     await edit();
-    await sleep(1200);
+    await pause(1000);
     assert.equal(asks(), before, "the second change started the pause again");
-    await waitFor(() => asks() === before + 1, 1200, "autosave 2 s after the last change");
+    await pause(1500);
+    await waitFor(() => asks() === before + 1, 2000, "autosave 2 s after the last change");
     assert.deepEqual(h.messages.filter((m) => m.type === "autosave").at(-1), { type: "autosave" });
-    await sleep(2500);
+    await pause(3000);
     assert.equal(asks(), before + 1, "nothing changed since: asked once");
   });
 
@@ -3243,28 +3292,51 @@ test("autosave: the shell is asked to save 2 s after the drawing last changed", 
     await shellSaves();
     assert.equal(await dirty(), false);
     const before = asks();
-    await sleep(3500);
+    await pause(3000);
     assert.equal(asks(), before, "saved already");
+  });
+
+  await t.test("edits that never pause are asked for once the first of them is 30 s old", async () => {
+    // One edit each second of page time (plus the real time the edit takes, well under 1 s)
+    const editForSeconds = async (seconds) => {
+      for (let i = 0; i < seconds; i++) {
+        await edit();
+        await h.page.clock.fastForward(1000);
+      }
+      await sleep(200);
+    };
+    const before = asks();
+    await editForSeconds(20);
+    assert.equal(asks(), before, "no pause yet, and not 30 s");
+    await editForSeconds(14);
+    assert.equal(asks(), before + 1, "asked once after 30 s, without a pause");
+    // The next 30 s count from that ask: the edits after it are not asked for at every stroke
+    await editForSeconds(5);
+    assert.equal(asks(), before + 1);
+    await shellSaves();
   });
 
   await t.test("an edit made while the shell wrote the file stays edited and is asked for next", async () => {
     await edit();
     const { key } = ok(await h.call("get_scene_json"));
-    await sleep(100);
     ok(await h.call("edit", { action: "paste", text: "while saving" }));
-    await sleep(300);
     const before = asks();
     ok(await h.call("mark_saved", { key }));
     assert.equal(await dirty(), true);
-    await waitFor(() => asks() === before + 1, 3000, "autosave for the later edit");
+    await pause(2500);
+    await waitFor(() => asks() === before + 1, 2000, "autosave for the later edit");
+    await shellSaves();
   });
 
   await t.test("a save that ends after another drawing was loaded says nothing about it", async () => {
-    const { key } = ok(await h.call("get_scene_json"));
-    ok(await h.call("load_scene_json", { json: JSON.stringify(note) }));
     await edit();
+    const { key } = ok(await h.call("get_scene_json"));
+    ok(await h.call("load_scene_json", { json: noteWith(coloured) }));
+    const before = asks();
     ok(await h.call("mark_saved", { key }));
-    assert.equal(await dirty(), true);
+    assert.equal(await dirty(), false, "the note just opened is not edited");
+    await pause(3000);
+    assert.equal(asks(), before, "and not asked for");
   });
 
   await t.test("the theme and zoom are not in the file: no ask, not edited", async () => {
@@ -3272,7 +3344,7 @@ test("autosave: the shell is asked to save 2 s after the drawing last changed", 
     const before = asks();
     ok(await h.call("view", { action: "toggleTheme" }));
     ok(await h.call("view", { action: "zoomIn" }));
-    await sleep(3500);
+    await pause(3500);
     assert.equal(asks(), before);
     assert.equal(await dirty(), false);
   });
