@@ -81,7 +81,26 @@
 - **沒驗證的**：Sonnet/Opus；改寫的檔走真的 `memory.ts`；大畫布的長筆記；關掉壓縮後接近 100 萬會怎樣。副作用：每次改寫後的第一個請求會重新加一次 SDK 的開場附件（裡面有帳號 email）。
 - 實驗留下的暫存資料夾沒刪（scratchpad 的 `selfcompact/`、`~/.claude/projects/` 底下兩個 `…selfcompact-base`、`…selfcompact-autooff`）。
 
-**其他還沒做完的**（用真的點擊走流程時看到的，沒查）：按 ⌃⌘F 沒有進全螢幕卻打開了 Excalidraw 的搜尋側欄；畫完方塊後直接進入打字狀態；新筆記的存檔視窗只看到跳出來，沒建出筆記；Cancel 沒按到（Haiku 太快）。
+**其他還沒做完的**（用真的點擊走流程時看到的，沒查）：按 ⌃⌘F 沒有進全螢幕卻打開了 Excalidraw 的搜尋側欄（已修，見下一節）；畫完方塊後直接進入打字狀態；新筆記的存檔視窗只看到跳出來，沒建出筆記；Cancel 沒按到（Haiku 太快）。
+
+## Swift 外殼的使用體驗（2026-11-28，外殼 UX 分支）
+
+只改行為，不改樣子。網頁只改了側邊欄一處（`bridge.ts` 的 `view` 多 `toggleSidebar`、`shell.tsx` 送 `{ type: "sidebar", open }`）。約定寫在 `CanvasController.swift` 最上面。
+
+- **選單**：Edit 多「Ask AI…」⌘J、「Stop AI Request」⌘.（只在請求進行中可按）；File 多「Show in Finder」；View 多「Show/Hide Sidebar」⌃⌘S，「Dark Mode」換成「Theme」子選單（System／Light／Dark，和 Settings 一樣，打勾跟著存的設定）；Window 多「Bring All to Front」；App 選單多 Services；Open Recent 沒有筆記時「Clear Menu」是灰的。
+- **快捷鍵先給選單**：⌃⌘F、⌃⌘S、⌘N、⌘O、⌘,、⌘J 不再先給網頁（以前 ⌃⌘F 被 Excalidraw 拿去開搜尋、⌃⌘S 會觸發它的存檔）。⌘Z、⌘C 這些編輯鍵照舊給網頁。
+- **⌘W／關閉鈕**：先問網頁 `close_panel`，有 Settings／Setup 面板就只關面板；1 秒沒回、或網頁沒有這個方法，就照舊關筆記。
+- **Setup check**：App 回到前景時，如果正顯示問題，就安靜地再檢查一次（不閃「checking」）。
+- **全螢幕**：動畫一開始就告訴網頁要去的狀態，標題列的空位不會在動畫後才跳。
+- **不卡主執行緒**：STT 金鑰寫鑰匙圈、打開筆記時讀畫布檔，都在背景做。讀檔時舊筆記還能用，這時再開別的筆記就以新的為準；讀檔期間改的東西會先存。設定訊息照順序套用；語音和 Test 會等還在寫的金鑰。
+- **New Note**：預設放在最後打開的筆記所在的資料夾（沒有就 Documents），名字用那裡還沒有的「Untitled note」「Untitled note 2」…，不會一開就問 Replace。
+- **錯誤提示**：標題說是什麼失敗（「“Trip” can’t be opened」「“Trip” could not be saved」），內文說原因和怎麼做；拿掉完整路徑，只在「筆記不在原處」時留位置。
+- **網頁程序一直當**：10 秒內第二次當掉就不再重開那份筆記，回首頁並跳提示（以前會無限重開）。
+- **重開 App 回到上次的筆記**：只在系統設定「結束 App 時關閉視窗」關掉時（`NSQuitAlwaysKeepsWindows`）。**這台 Mac 沒設這個值，也就是預設「關閉視窗」，所以現在重開還是首頁**；要這個功能得到「桌面與 Dock」把那個選項關掉。走啟動時的 `opening`，不會先閃首頁。資料夾不見或不是筆記就首頁、不跳提示。⌥ 的「Quit and Keep Windows」沒有分開處理。
+- **沒做**：Undo 標成「Undo AI Changes」：`editState` 沒有說最上面一步是不是 AI 的，外殼不知道。
+- **要等網頁那邊**：`toggle_ai_input`、`cancel_ai_request`、`close_panel` 由另一個分支加在網頁；合併前 ⌘J 沒反應、⌘. 直接取消請求（請求本身會回 `cancelled`）、⌘W 照舊。`close_panel` 回 `true` 或 `{ closed: true }` 都可以。
+- 測試：`ShellBehaviourTests.swift`（哪些鍵先給選單、新筆記的名字、當掉迴圈的 10 秒、重開的判斷）、`ServerProcessTests`（安靜重查、金鑰寫入中的順序和等待）、`StoreTests`（記住上次的筆記）。
+- **沒驗證**（沒有啟動 App）：所有選單和快捷鍵在真的 App 裡；⌃⌘F 真的進全螢幕；面板開著時 ⌘W；回到前景重查；全螢幕動畫的標題列；大畫布讀檔時不卡；讀檔中再開別的筆記；New Note 的預設位置和名字；錯誤提示的字；當掉迴圈（沒辦法故意讓 WebContent 當掉）；重開 App 回到筆記。
 
 ## 介面的動態（2026-11-28，motion 分支）
 
@@ -240,7 +259,7 @@
 - 一定照 Figma 做：版面、間距、顏色、文字、狀態。看不到的畫面不要自己設計，停下來向使用者要。
 - 一個視窗，一次開一份筆記。上面細的標題列（側邊欄開關、標題、設定齒輪），下面細的狀態列（筆記的資料夾、Claude Code 狀態），底色和中間一樣白，只用很淡的線隔開。
 - **啟動不閃**（2026-11-28）：`web/index.html` 裡有一份「啟動外殼」，是第一個畫面的框（標題列、狀態列、首頁固定的部分；從筆記啟動時是那份筆記的畫布框和標題），用和 React 一樣的元素和 class、同一份 CSS，在 JS 跑之前就畫出來；React 掛上時同一次 commit 換掉它。首頁的最近筆記（前 5 列、「View all (N)」、沒有筆記時那一行）外殼也照 `shell.tsx` 畫好，所以首頁第一個畫面就完整；側邊欄的列要用使用者的日期格式，React 掛上時才出現。外殼用 WKUserScript 在文件開始前放進 `window.__invicSession`（`JSON.parse` 一個字串，裡面的東西只是資料，不會被執行；和 `__native__/session` 同樣的內容，fetch 留著給沒有它的時候；網頁讀完就刪掉），同一段也設好紅綠燈結束的位置。素材庫不在 session 裡（大的素材庫不拖慢第一個畫面）：Excalidraw 要的時候網頁才拿 `GET __native__/library`，存檔前它也再拿一次來套上改動（以前每次都給它啟動時那一份，同一次開 App 裡第二次加進素材庫會把第一次加的弄丟；測試「two library adds in a row」）。從筆記啟動時，畫布那塊在 Excalidraw 準備好之前維持外殼的顏色（深色主題是 `<html data-startup-canvas="dark">`），Excalidraw 的「Loading scene…」藏起來，Excalidraw 一開始就用那個主題（`theme` prop，`toggleTheme: true` 讓主題開關還在）。從 Finder 打開筆記啟動時，ShellState 的 `opening` 讓網頁先顯示那份筆記的畫布，不經過首頁；打不開就回首頁。`web/test/web.test.mjs` 的「startup shell and session」在外殼和 React 的畫面不一樣時（包括首頁的列）、或從開始到 ready 有任何一格畫布變色、出現 Loading、主題不對時會失敗。
-- 視窗一開始用存好的主題的外觀（d6c383a）收回了：首頁只有淺色，深色視窗框接著淺色外殼反而會閃。做深色模式時再看。以後要做「啟動時打開上次的筆記」，把那份筆記傳給 `CanvasController(opening:)`，再像 Finder 那樣打開它。
+- 視窗一開始用存好的主題的外觀（d6c383a）收回了：首頁只有淺色，深色視窗框接著淺色外殼反而會閃。做深色模式時再看。「啟動時打開上次的筆記」做好了：那份筆記傳給 `CanvasController(opening:)`，再像 Finder 那樣打開（見「Swift 外殼的使用體驗」）。
 - 筆記是資料夾：New Note 先用系統的存檔視窗選名字和位置；Open 可以選資料夾或裡面的畫布檔。⌘W 關掉筆記回首頁，在首頁再關就結束 App。
 - 側邊欄預設收起，只放最近的筆記（最多 50 個）。側邊欄和首頁的最近筆記都照最後編輯（存檔）的時間排，像 Apple Notes：點一列切換筆記不會讓列跳動，改過（自動存檔）後那份才排到最上面；側邊欄的時間也是最後編輯的時間。（這個排序只有單元測試驗證過，沒有在真的 App 裡檢查。）首頁是置中的窄欄。
 - 設定和 Setup check 是跳出的面板：同一個大小（800×584）、置中、四邊留白一樣、放不下就上下捲。Claude Code 有問題時 Setup check 啟動就打開，檢查通過之前關不掉。
