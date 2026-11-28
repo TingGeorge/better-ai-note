@@ -252,8 +252,8 @@ const SCREENSHOT_FAILED: Toast = {
 export function AiPanel({ api }: { api: Api }) {
     const [phase, setPhase] = useState<Phase>({ name: "idle" });
     const [draft, setDraft] = useState("");
-    /** The draft is a request that failed or was cancelled: the input opens with it selected. */
-    const [draftRestored, setDraftRestored] = useState(false);
+    /** The request that failed or was cancelled, put back in the draft; null: none. */
+    const [restoredDraft, setRestoredDraft] = useState<string | null>(null);
     const [lastRequest, setLastRequest] = useState<AiRequest | null>(null);
     /** Cancel was pressed during the current request (it can be before the aiSend went out). */
     const cancelPressed = useRef(false);
@@ -288,11 +288,11 @@ export function AiPanel({ api }: { api: Api }) {
 
     /**
      * A request that failed or was cancelled goes back into the field, selected: Enter sends it
-     * again, typing replaces it. Text the user typed meanwhile (after a Try Again) is kept instead.
+     * again, typing replaces it. Text already in the field is kept instead.
      */
     const restoreDraft = (text: string) => {
         setDraft((current) => (current.trim() ? current : text));
-        setDraftRestored(true);
+        setRestoredDraft(text);
     };
 
     // The shell's answer (see the AI messages in native.ts). Only a running request takes it.
@@ -310,8 +310,9 @@ export function AiPanel({ api }: { api: Api }) {
             const toast = toastFor((e as CustomEvent<unknown>).detail);
             const done = toast.action === "undo";
             if (done) {
-                // Text edited after a Try Again is a new question: it stays.
+                // What was sent goes, for the next question (Try Again sends the field's text too).
                 setDraft((current) => (current.trim() === sentText ? "" : current));
+                setRestoredDraft(null);
             } else {
                 restoreDraft(sentText);
             }
@@ -425,7 +426,6 @@ export function AiPanel({ api }: { api: Api }) {
                 const spoken = params.text.trim();
                 if (spoken) {
                     setDraft((typed) => joinDictation(typed, spoken));
-                    setDraftRestored(false);
                     setVoiceAnnouncement(`${TEXT.dictated} ${spoken}`);
                 }
                 return;
@@ -626,8 +626,10 @@ export function AiPanel({ api }: { api: Api }) {
 
     // Owner's decision: a pointer-down on the canvas closes the input while nothing is typed in it
     // (the result's toast and its Undo stay). Typed text, or a recording, keeps it open.
-    // A request put back untouched (draftRestored) counts as nothing typed: it stays in the draft.
-    const isNothingTyped = draft === "" || draftRestored;
+    // A request put back untouched counts as nothing typed: it stays in the draft. Edited, it is
+    // the user's text.
+    const isUntouched = restoredDraft !== null && draft.trim() === restoredDraft;
+    const isNothingTyped = draft === "" || isUntouched;
     const closesOnCanvasClick = isInputOpen && isNothingTyped && voice.name === "off";
     useEffect(() => {
         if (!closesOnCanvasClick) {
@@ -686,7 +688,7 @@ export function AiPanel({ api }: { api: Api }) {
             return;
         }
         // The text stays in the draft until the request is done (restoreDraft).
-        setDraftRestored(false);
+        setRestoredDraft(null);
         send({ text, ids: view.selectedIds });
     };
 
@@ -706,7 +708,10 @@ export function AiPanel({ api }: { api: Api }) {
         }
         if (action === "retry" && lastRequest) {
             const existing = new Set(api.getSceneElements().map((e) => e.id));
-            send({ text: lastRequest.text, ids: lastRequest.ids.filter((id) => existing.has(id)) });
+            // The request as it is in the field now: the user may have edited it since.
+            const text = draft.trim() || lastRequest.text;
+            setRestoredDraft(null);
+            send({ text, ids: lastRequest.ids.filter((id) => existing.has(id)) });
         }
         if (action === "setup") {
             openSetup();
@@ -859,11 +864,8 @@ export function AiPanel({ api }: { api: Api }) {
                     area={view.area}
                     voice={voice}
                     describedBy={showsToastUnderInput ? TOAST_MESSAGE_ID : undefined}
-                    selectAllOnOpen={draftRestored}
-                    onDraft={(text) => {
-                        setDraft(text);
-                        setDraftRestored(false);
-                    }}
+                    selectAllOnOpen={isUntouched}
+                    onDraft={setDraft}
                     onSend={sendDraft}
                     onClose={closeInput}
                     onMicrophone={startVoice}

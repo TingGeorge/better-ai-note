@@ -7158,6 +7158,50 @@ test("a failed or cancelled request goes back into the input, selected; done cle
     assert.equal((await field()).value, "", "done: the field is empty for the next question");
 });
 
+test("Try Again sends the request as it is in the field; only one put back untouched counts as nothing typed", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const p = h.page;
+    const sends = () => h.messages.filter((m) => m.type === "aiSend");
+    const field = () =>
+        p.evaluate(() => {
+            const input = document.querySelector(".ai-input input");
+            return input
+                ? { value: input.value, selected: [input.selectionStart, input.selectionEnd] }
+                : null;
+        });
+    const fail = async () => {
+        ok(await h.call("ai_result", { error: "agent_failed", message: "boom" }));
+        await waitFor(async () => (await field()) !== null, 3000, "input open again");
+    };
+
+    await p.click(".ai-button");
+    await p.keyboard.type("Draw a cat");
+    await p.keyboard.press("Enter");
+    await waitFor(() => sends().length === 1, 5000, "aiSend");
+    await fail();
+    await p.keyboard.type("Draw a dog, a big one");
+    await p.click(".ai-toast-action");
+    await waitFor(() => sends().length === 2, 5000, "sent again");
+    assert.equal(
+        sends()[1].request,
+        "Draw a dog, a big one",
+        "the edited text, not the old request",
+    );
+
+    await fail();
+    assert.deepEqual(await field(), { value: "Draw a dog, a big one", selected: [0, 21] });
+    await p.keyboard.press("End");
+    await p.keyboard.type(" please");
+    await p.mouse.click(640, 300);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(
+        (await field())?.value,
+        "Draw a dog, a big one please",
+        "edited: the user's text, a canvas click leaves it open",
+    );
+});
+
 // The toast's time is counted on Playwright's clock, paused just before the result lands: the
 // 4.5 s are counted from that instant, and only runFor moves them on.
 async function toastClock(h) {
