@@ -1,6 +1,6 @@
 # 交接筆記
 
-更新：2026-11-28（第 1–8 部分寫完之後）。給接手的人（或壓縮後的 Claude）看：現在做到哪、還沒驗證什麼、要使用者決定什麼、設計文件裡沒有的東西。
+更新：2026-11-29（AI 失敗的原因代碼）。給接手的人（或壓縮後的 Claude）看：現在做到哪、還沒驗證什麼、要使用者決定什麼、設計文件裡沒有的東西。
 
 設計在這幾份，這份筆記不重複細節：
 
@@ -22,17 +22,34 @@
 - **外殼選單用的 bridge 方法**（Swift 那邊加選單）：`toggle_ai_input`（Ask AI…，⌘J；請求中、有面板時、**在首頁（沒開筆記）時**不做事）、`cancel_ai_request`（Stop AI Request，⌘.；沒在跑就不做事）、`close_panel`（回 `{ closed }`：File > Close 先問它，`true` 就不要關筆記）。工具列 AI 按鈕的提示改成「Ask AI (⌘J)」。
 - **⌘W 有 Settings／Setup check 時只關面板**：網頁先收到按鍵，關掉面板就 `preventDefault`，選單收不到。按住不放時，關掉面板那一下的重複按鍵也擋掉，不會接著關筆記（下一次重新按才算新的）。啟動時一定要的 Setup check 關不掉，⌘W 照常交給選單。
 - **VoiceOver**：「More tools」按鈕有名字了（`adoptTitles` 把 `title` 搬走時，沒有名字的按鈕留下 `aria-label`）。
-- **AI 失敗的原因**（暫時的做法；改成伺服器給原因代碼要使用者決定）：`agent_failed` 依 `message` 的開頭顯示短句（`ai.tsx` 的 `AGENT_FAILED_REASONS`，第一個對到的算）：
-  - 連不上（server not running、request failed）→ Couldn’t reach the AI.；伺服器回了 HTTP（連到了）→ The AI server had a problem.；逾時 → The AI took too long.
-  - The agent crashed／ended without a result → The AI stopped unexpectedly.；記憶打不開／存不進去 → 各自的短句。
-  - 步數上限 → The AI stopped after too many steps.，**沒有 Try Again**（再試也會停在同一個上限），字照常放回輸入框。
-  - 截圖失敗：Couldn’t take a picture of the canvas.；其他：The AI request failed.（加了句號）。原始訊息不顯示。
-  - 伺服器那邊的開頭：`server/test/generate` 的測試會檢查（改了字測試就失敗）。
-  - **Swift 那邊的字（給 Swift 分支的人加測試）**：`AIRequest.swift` 的 `The AI server is not running`、`The request to the AI server failed: …`、`The AI server answered HTTP …`。逾時沒有自己的字：是 `The request to the AI server failed: ` 加上 Foundation 的 `localizedDescription`，用真的 URLSession 量到是 `The request timed out.`（英文系統）。Mac 是別的語言時這句可能不是英文，就會顯示成 Couldn’t reach the AI.：建議 Swift 那邊對 `URLError.timedOut` 給一句固定的字。
+- **AI 失敗的原因**：改成看原因代碼了，見下面「AI 失敗的原因代碼」。
 - **Setup check 的指令旁加「Copy」**（只有要貼進 Terminal 的；`claude → /login` 沒有）：按了 1.5 秒顯示「Copied」、寬度不變。用選取 + `execCommand("copy")`，失敗時指令保持選取讓人按 ⌘C。VoiceOver 只由狀態區念一次「Copied」（按鈕的名字一直是 Copy），再按一次會再念。
 - 測試：`web.test.mjs` 後面那幾個。提示消失的測試把 Playwright 的時鐘在結果到之前停住、用 `runFor` 走，4.5 秒的邊界是準的（4499 還在、4500 消失）；畫布工具要時間在走，所以呼叫前先 `resume`。新加的測試拿掉對應的改動都會失敗，只有「輸入框開著時消失」「視窗在背景」兩項測的是原本就有的行為。
 - **沒驗證**（沒開 App）：WKWebView 裡 ⌘W／⌘. 是否真的先到網頁（⌃⌘F 打開搜尋側欄的現象說明是）、按住 ⌘W 時 WKWebView 送的重複按鍵是不是 `repeat`；提示出現在不動的滑鼠底下時 WebKit 會不會補送 mouseenter（Chromium 一幀後會送，量過；WebKit 沒測）；`execCommand("copy")` 在 `excalidraw://` 頁面能不能寫進剪貼簿；VoiceOver 實際念出的內容；Figma 沒有這幾個畫面（失敗原因、Copy），要補。
-- **和設計文件不一致的地方**（沒改文件，要使用者決定）：`architecture.html` 的「畫面」寫「失敗顯示訊息和 Try Again」，現在步數上限、用量上限、unexpected_tools、bad_request 沒有 Try Again；`backend-architecture.html` 的錯誤種類表寫 agent_failed（含超過 12 步）「可以再試一次」，網頁對步數上限不再給 Try Again。
+- **和設計文件不一致的地方**（沒改文件，要使用者決定）：`architecture.html` 的「畫面」寫「失敗顯示訊息和 Try Again」，現在步數上限、用量上限、unexpected_tools、bad_request 沒有 Try Again；`backend-architecture.html` 的錯誤種類表寫 agent_failed（含超過 12 步）「可以再試一次」，網頁對步數上限不再給 Try Again。原因代碼（下一節）也還沒寫進這兩份文件：使用者說先不改文件，建議的句子另外交給使用者審。
+
+## AI 失敗的原因代碼：做好了（2026-11-29，使用者決定的做法）
+
+以前網頁看 `message` 的開頭挑短句，很脆弱；最常見的真實失敗（Anthropic API 忙、5xx、斷線）都變成「The AI request failed.」。現在每個 `agent_failed` 都多一個 `reason`，網頁照 `reason` 顯示字；`message` 只進 log（log 那一行多一個 `reason` 欄位，在 `outcome` 和 `message` 中間，只有 agent_failed 有）。
+
+| reason | 誰給、什麼時候 | 畫面上 | Try Again |
+| --- | --- | --- | --- |
+| `unreachable` | Swift：伺服器沒在跑、連不上；伺服器：Claude Code 回報 API 錯誤但沒有 HTTP 回應（斷線、逾時） | Couldn’t reach the AI. | 有 |
+| `server_error` | Swift：伺服器回了網頁不認得的東西（401、404、不是 JSON）；伺服器：API 回 5xx | The AI server had a problem. | 有 |
+| `timeout` | Swift：`URLError.timedOut`（看錯誤碼，不看字） | The AI took too long. | 有 |
+| `overloaded` | 伺服器：API 529（重試完還是 529），或 429 但沒有 `rate_limit_event` 的 `rejected` | The AI is busy right now. Try again in a moment. | 有 |
+| `crashed` | 伺服器：`runAgent` 丟出例外、Claude Code 沒給結果就結束 | The AI stopped unexpectedly. | 有 |
+| `max_turns` | 伺服器：超過 12 步 | The AI stopped after too many steps. | **沒有** |
+| `memory_open` | 伺服器：記憶檔打不開或格式不認得 | Couldn’t open this note’s memory. | 有 |
+| `memory_save` | 伺服器：這次的對話沒能全部寫進記憶 | Couldn’t save this request to the note’s memory. | 有 |
+| `unknown`／沒有／不認得的 | 伺服器：其他錯誤（例如模型名字錯） | The AI request failed. | 有 |
+
+截圖失敗是網頁自己的（Couldn’t take a picture of the canvas.），不經過伺服器。Try Again 出現的地方和以前一樣（只有步數上限、用量上限、unexpected_tools、bad_request 沒有）。
+
+- **Claude Code 實際回報什麼**（讀 SDK 0.3.332 附的 `claude` 執行檔 2.1.332，沒有真的打到 API）：重試完的 assistant 訊息 `error`，529 是 `server_error`（文字「Repeated 529 Overloaded errors…」），5xx、斷線、逾時也都是 `server_error`；結果是 `subtype: "success"`、`is_error: true`，`api_error_status` 是 HTTP 碼（529、5xx；沒有 HTTP 回應時是 `null`）。`"overloaded"` 只出現在重試時的 `system/api_retry` 訊息。所以伺服器看 `api_error_status`，也接受 assistant 的 `overloaded`（以防之後的版本改）。都是結構化的欄位，沒有比對文字。
+- **行為改了（要使用者確認）**：每個 429 的 assistant `error` 都是 `rate_limit`，包括「Server is temporarily limiting requests (not your usage limit)」這種一下子就好的。以前 `rate_limit` 一律算 `usage_limit`（沒有 Try Again），現在要有 `rate_limit_event` 的 `rejected`（或 `billing_error`）才算用量上限；只有 `rate_limit` 的算 `agent_failed` + `overloaded`。**沒驗證**：真的用完額度時如果沒有 `rejected` 事件，會顯示「busy, try again」。只在這一個 commit（`94e2c55`），要退回就 revert 它。這也和 `backend-architecture.html` 錯誤種類表的 `usage_limit` 那一列不同。
+- 程式：`server/src/generate/types.ts`（`FailureReason`、`Ending`：型別上 agent_failed 一定要有 reason）、`agent.ts`（`apiFailureReason`、`errorKind`）、`index.ts`、`respond.ts`、`log.ts`；`mac/Sources/ExcalidrawApp/AIRequest.swift`（`requestFailed`、`answerForPage`；伺服器的 body 照原樣轉，reason 不動）；`web/src/ai.tsx` 的 `AGENT_FAILED_REASONS`、`toastFor`，`web/src/native.ts` 的說明和 `AiResult`。
+- 測試（拿掉對應的改動都會失敗，有跑過）：`server/test/generate/agent.test.ts`（每個 reason，529 照真的形狀：`api_retry` → assistant `server_error` → 結果帶 `api_error_status`；429 有沒有 `rejected` 的兩種）、`index.test.ts`（回應和 log 都有 reason）、`log.test.ts`（欄位順序）、`mac/Tests/ExcalidrawAppTests/AIRequestTests.swift`（`URLError` → timeout／unreachable、看不懂的回應 → server_error；「伺服器的 reason 照原樣轉」那個測的是本來就有的行為）、`web.test.mjs` 的「agent_failed shows the text for its reason」（每個 reason 的字和有沒有 Try Again）。
 
 ## 自動存檔：做好了（2026-11-28，使用者決定拿掉「要不要儲存」）
 
@@ -233,7 +250,7 @@
 - **HTTP 碼**：`cancelled` 499（借 nginx 的）、`stt_failed` 502、`stt_not_configured` 503。
 - **看不懂格式的記憶檔**：不清空，這次請求回 `agent_failed`，檔案原封不動。
 - **畫布工具 10 秒內沒接上**也回 `unexpected_tools`。
-- **錯誤分類**：`authentication_failed`、`oauth_org_not_allowed`、`account_on_hold`、`verification_required`、`cloud_credential_error` 算 `claude_code_unavailable`；`rate_limit`、`billing_error`、`rate_limit_event` 的 `rejected` 算 `usage_limit`。實際的訂閱額度用完回哪一個沒驗證。
+- **錯誤分類**：`authentication_failed`、`oauth_org_not_allowed`、`account_on_hold`、`verification_required`、`cloud_credential_error` 算 `claude_code_unavailable`；`billing_error`、`rate_limit_event` 的 `rejected` 算 `usage_limit`（2026-11-29 起只有 `rate_limit` 的不算，見「AI 失敗的原因代碼」）。實際的訂閱額度用完回哪一個沒驗證。
 - **記憶寫不進去時**：AI 做完也回 `agent_failed`，網頁把草稿丟掉、畫布不變（因為 AI 下次不會記得這次）。
 - **設定改了之後的重啟**：等送出的請求都回來，再等 3 秒；連改幾個欄位只重啟一次。
 - **Claude Code 最低版本 `2.1.332`**（量 SDK 時用的那一版）；更新的版本當作可以用。
