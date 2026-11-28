@@ -93,6 +93,21 @@ func noteCanvas(in folder: URL, fileNames: [String]) -> NoteCanvas {
     return .notANote
 }
 
+/// New Note's suggested name: `base`, else "`base` 2", "`base` 3"…, the first that nothing in
+/// the folder (`names`) has. Letter case and NFC / NFD spellings count as the same name, as on
+/// the Mac's own disks, so the save panel never starts with a name it would ask to replace.
+func uniqueNoteName(_ base: String, notIn names: [String]) -> String {
+    // Swift's String hashes by canonical equivalence, so NFC and NFD spellings are one entry
+    let taken = Set(names.map { $0.lowercased() })
+    var candidate = base
+    var number = 1
+    while taken.contains(candidate.lowercased()) {
+        number += 1
+        candidate = "\(base) \(number)"
+    }
+    return candidate
+}
+
 private func isDrawingName(_ name: String) -> Bool {
     (name as NSString).pathExtension.lowercased() == "excalidraw"
 }

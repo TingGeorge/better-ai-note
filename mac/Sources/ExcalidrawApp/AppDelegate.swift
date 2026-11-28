@@ -110,7 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         panel.message = "A note is a folder on your Mac. Choose its name and where to keep it."
         panel.prompt = "Create"
         panel.nameFieldLabel = "Note name:"
-        panel.nameFieldStringValue = "Untitled note"
+        // A name nothing there has yet, so the panel does not start by asking to replace it
+        let parent = newNoteParentFolder()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        panel.directoryURL = parent
+        panel.nameFieldStringValue = uniqueNoteName("Untitled note", notIn: names)
         panel.canCreateDirectories = true
         canvas.show()
         panel.beginSheetModal(for: canvas.window) { response in
@@ -118,6 +122,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
             self.makeNoteFolder(folder)
         }
+    }
+
+    /// Where New Note starts: the folder holding the note opened last (where the user keeps
+    /// notes), else Documents.
+    private func newNoteParentFolder() -> URL {
+        for note in store.recentNotes {
+            let parent = URL(fileURLWithPath: note.path, isDirectory: true).deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: parent.path) {
+                return parent
+            }
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
     }
 
     private func makeNoteFolder(_ folder: URL) {

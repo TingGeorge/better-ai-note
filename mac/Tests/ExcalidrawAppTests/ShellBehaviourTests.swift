@@ -24,3 +24,16 @@ import Testing
     #expect(!goesToMenuFirst(key: "n", modifiers: [.command, .option]))
     #expect(!goesToMenuFirst(key: "f", modifiers: .control))
 }
+
+@Test func newNoteSuggestsTheFirstNameNotTakenInTheFolder() {
+    #expect(uniqueNoteName("Untitled note", notIn: ["Trip", ".DS_Store"]) == "Untitled note")
+    #expect(uniqueNoteName("Untitled note", notIn: ["Untitled note"]) == "Untitled note 2")
+    // Any letter case is taken; "… 3.excalidraw" is another name than "… 3"
+    let taken = ["untitled NOTE", "Untitled note 2", "Untitled note 3.excalidraw", "Untitled note 4"]
+    #expect(uniqueNoteName("Untitled note", notIn: taken) == "Untitled note 3")
+}
+
+@Test func newNoteTreatsNFCAndNFDSpellingsAsTheSameName() {
+    // "Café" as stored on disk (NFD) against the suggestion typed as NFC
+    #expect(uniqueNoteName("Caf\u{E9}", notIn: ["Cafe\u{301}"]) == "Caf\u{E9} 2")
+}
