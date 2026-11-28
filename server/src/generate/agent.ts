@@ -2,6 +2,7 @@ import {
     type Options,
     type Query,
     query,
+    type SDKAssistantMessage,
     type SDKAssistantMessageError,
     type SDKMessage,
     type SDKResultMessage,
@@ -295,8 +296,7 @@ function noteMessage(message: SDKMessage, facts: RunFacts): void {
                 facts.toolsUsed.push(block.name);
             }
         }
-        facts.assistantError = message.error ?? facts.assistantError;
-        noteInternalApiErrorFields(message, facts);
+        noteFrameError(message, facts);
         return;
     }
 
@@ -316,14 +316,20 @@ function noteMessage(message: SDKMessage, facts: RunFacts): void {
     }
 }
 
-// Claude Code's @internal fields, not in sdk.d.ts: the SDK passes each line of Claude Code's
-// output through as is, so they are there when Claude Code sends them
-function noteInternalApiErrorFields(message: SDKMessage, facts: RunFacts): void {
+// Only the first result counts, so a frame after it cannot change what went wrong
+function noteFrameError(message: SDKAssistantMessage, facts: RunFacts): void {
+    if (facts.result !== undefined) {
+        return;
+    }
+
+    facts.assistantError = message.error ?? facts.assistantError;
+
+    // Claude Code's @internal fields, not in sdk.d.ts: the SDK passes each line of Claude Code's
+    // output through as is, so they are there when Claude Code sends them
     facts.apiError = internalApiError(message) ?? facts.apiError;
 
     const isTagged = "is_api_error_message" in message && message.is_api_error_message === true;
-    const isUntaggedErrorFrame =
-        message.type === "assistant" && message.error !== undefined && !isTagged;
+    const isUntaggedErrorFrame = message.error !== undefined && !isTagged;
     if (isUntaggedErrorFrame) {
         facts.cliLeavesApiErrorsUntagged = true;
     }
