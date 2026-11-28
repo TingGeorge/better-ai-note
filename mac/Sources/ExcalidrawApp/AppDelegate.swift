@@ -8,10 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let store = Store()
     /// The app's one window: Home, or one note. Made at launch, kept until quitting.
     private var canvas: CanvasController?
-    private var settings: SettingsWindowController?
     private var bridge: AppBridge?
     /// The local AI server; the window sends its AI requests to it.
-    private let server = ServerProcess()
+    private lazy var server = ServerProcess(store: store)
     /// Opened (Finder, `open`) before the window existed.
     private var pendingURL: URL?
     private var sigterm: DispatchSourceSignal?
@@ -33,7 +32,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         canvas.onThemePreference = { [weak self] theme in
             self?.store.setThemePreference(theme)
-            self?.settings?.select(theme: theme)
         }
         self.canvas = canvas
 
@@ -45,8 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             NSLog("Invic: AI agent bridge not available: \(error)")
         }
 
-        // The status bar shows whether Claude Code was found
-        server.onClaudeLookup = { [weak self] in self?.canvas?.pushShellState() }
+        // The status bar and the Setup check show what was found
+        server.onStateChange = { [weak self] in self?.canvas?.pushShellState() }
         server.start()
 
         // Home first; launched by opening a note (Finder, `open`), that note replaces it
@@ -351,18 +349,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func toggleDarkMode(_ sender: Any?) { canvas?.view("toggleTheme") }
     @objc func toggleLibrary(_ sender: Any?) { canvas?.view("toggleLibrary") }
 
-    @objc func showSettings(_ sender: Any?) {
-        if settings == nil {
-            settings = SettingsWindowController(
-                onTheme: { [weak self] theme in
-                    guard let self else { return }
-                    self.store.setThemePreference(theme)
-                    self.canvas?.setThemePreference(theme)
-                },
-                onAgentSetup: { [weak self] in self?.showAgentSetup(nil) })
-        }
-        settings?.show(theme: store.themePreference)
-    }
+    /// Settings are a panel in the page.
+    @objc func showSettings(_ sender: Any?) { canvas?.openSettings() }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
@@ -382,59 +370,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    @objc func openHelp(_ sender: Any?) {
-        NSWorkspace.shared.open(URL(string: "https://github.com/TingGeorge/excalidraw-mac/#readme")!)
-    }
-
     /// Help > Acknowledgements: the licenses of everything the app includes (bundled with it).
     @objc func showAcknowledgements(_ sender: Any?) {
         guard let url = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "txt") else { return }
         NSWorkspace.shared.open(url)
-    }
-
-    /// Shows how to connect Claude Code (or any MCP client) to this app.
-    @objc func showAgentSetup(_ sender: Any?) {
-        let server = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/excalidraw-mcp").path
-        let claudeCommand = "claude mcp add invic --scope user -- \(shellQuote(server))"
-        let jsonConfig = """
-            {
-              "mcpServers": {
-                "invic": { "command": \(JSON.string(server).text) }
-              }
-            }
-            """
-
-        let alert = NSAlert()
-        alert.messageText = "Connect an AI agent (MCP)"
-        alert.informativeText = "This app includes an MCP server, so agents such as Claude Code can draw in the file you have open: read the canvas, add shapes and Mermaid diagrams, edit, and look at the result. Agents can't save or open files; you save with ⌘S.\n\nClaude Code: run this command once in Terminal. Other MCP clients (Claude Desktop, Cursor…): add the JSON to their MCP settings."
-        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 520, height: 150))
-        text.string = "\(claudeCommand)\n\n\(jsonConfig)"
-        text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        text.isEditable = false
-        text.isSelectable = true
-        text.textContainerInset = NSSize(width: 6, height: 6)
-        let scroll = NSScrollView(frame: text.frame)
-        scroll.documentView = text
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-        alert.accessoryView = scroll
-        alert.addButton(withTitle: "Copy Claude Code Command")
-        alert.addButton(withTitle: "Copy JSON")
-        alert.addButton(withTitle: "Done")
-
-        let copy = { (s: String) in
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(s, forType: .string)
-        }
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: copy(claudeCommand)
-        case .alertSecondButtonReturn: copy(jsonConfig)
-        default: break
-        }
-    }
-
-    private func shellQuote(_ s: String) -> String {
-        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     // MARK: Menu bar
@@ -464,7 +403,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item("About Invic", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
             item("Settings…", #selector(showSettings(_:)), ",", target: self),
-            item("Connect an AI Agent (MCP)…", #selector(showAgentSetup(_:)), target: self),
             .separator(),
             item("Hide Invic", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -515,9 +453,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         ])
         NSApp.windowsMenu = window
         let help = submenu("Help", [
-            item("Invic Help", #selector(openHelp(_:)), target: self),
-            item("Connect an AI Agent (MCP)…", #selector(showAgentSetup(_:)), target: self),
-            .separator(),
             item("Acknowledgements", #selector(showAcknowledgements(_:)), target: self),
         ])
         NSApp.helpMenu = help

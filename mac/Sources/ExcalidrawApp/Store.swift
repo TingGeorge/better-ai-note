@@ -4,7 +4,8 @@ import CryptoKit
 import Foundation
 
 /// App state kept in ~/Library/Application Support/Invic/:
-/// - recent notes (folders), theme and library;
+/// - recent notes (folders), theme, the other settings (not the speech-to-text key: Keychain.swift)
+///   and library;
 /// - the drawings open in this session, each with a recovery copy (autosave/<hash>.excalidraw).
 ///   A recovery copy never touches the user's file: only ⌘S does. It is used only if the app
 ///   was killed with unsaved changes in that drawing; a normal close or quit (after "Save" /
@@ -19,6 +20,11 @@ final class Store {
     private struct State: Codable {
         var open: [OpenFile]?
         var theme: String?
+        // Settings; nil: the default
+        var model: String?
+        var claudeCodePath: String?
+        var sttBaseURL: String?
+        var sttModel: String?
         // Before note folders, `recent` held drawing files; it is no longer read (they are dropped)
         var notes: [RecentNote]? = []
         // Before several windows: the one drawing that was open.
@@ -31,6 +37,8 @@ final class Store {
     private var open: [(url: URL, dirty: Bool)] = []
     /// "light" / "dark", or nil to follow the system.
     private var theme: String?
+    /// The Settings panel's values, except the theme and the speech-to-text key.
+    private(set) var settings = Settings()
     /// Note folders, most recently opened first. May include folders that are gone.
     private(set) var recentNotes: [RecentNote] = []
     /// Files that were open with unsaved changes when the app was last killed.
@@ -48,6 +56,11 @@ final class Store {
         guard let data = try? Data(contentsOf: stateURL), let state = try? JSONDecoder().decode(State.self, from: data)
         else { return }
         theme = state.theme
+        // A model name edited into the file by hand would make every AI request fail
+        let model = state.model.flatMap { aiModels.contains($0) ? $0 : nil }
+        settings = Settings(
+            model: model ?? settings.model, claudeCodePath: state.claudeCodePath,
+            sttBaseURL: state.sttBaseURL ?? settings.sttBaseURL, sttModel: state.sttModel ?? settings.sttModel)
         recentNotes = state.notes ?? []
         var killed = (state.open ?? []).filter(\.dirty).map { URL(fileURLWithPath: $0.file) }
         if state.open == nil, state.dirty == true, let path = state.currentFile {
@@ -162,6 +175,12 @@ final class Store {
         persistState()
     }
 
+    func setSettings(_ value: Settings) {
+        guard value != settings else { return }
+        settings = value
+        persistState()
+    }
+
     func saveAutosave(scene: String, for url: URL) {
         guard open.contains(where: { key($0.url) == key(url) }) else { return }
         let file = autosaveURL(for: url)
@@ -198,7 +217,8 @@ final class Store {
     private func persistState() {
         let state = State(
             open: open.map { OpenFile(file: $0.url.path, dirty: $0.dirty) }, theme: theme,
-            notes: recentNotes)
+            model: settings.model, claudeCodePath: settings.claudeCodePath, sttBaseURL: settings.sttBaseURL,
+            sttModel: settings.sttModel, notes: recentNotes)
         guard let data = try? JSONEncoder().encode(state) else { return }
         let url = stateURL
         io.async { try? data.write(to: url, options: .atomic) }

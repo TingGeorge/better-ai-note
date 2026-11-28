@@ -2,12 +2,6 @@
 import BridgeCore
 import Foundation
 
-/// The AI model the user chose: "haiku", "sonnet" or "opus" (the server checks the value).
-/// Part 7's Settings writes the same key.
-func chosenAIModel() -> String {
-    UserDefaults.standard.string(forKey: "aiModel") ?? "sonnet"
-}
-
 /// Failure kinds the page knows (web/src/native.ts); any other answer becomes agent_failed.
 private let aiErrorKinds: Set<String> = [
     "bad_request", "busy", "claude_code_unavailable", "unexpected_tools", "usage_limit", "agent_failed",
@@ -23,6 +17,10 @@ private let generateTimeout: TimeInterval = 30 * 60
 /// Task aborts the HTTP request and answers {"error":"cancelled"}.
 @MainActor
 func postGenerate(_ body: JSON, server: ServerProcess) async -> String {
+    // A settings change restarts the server only once this is answered
+    server.requestStarted()
+    defer { server.requestFinished() }
+
     do {
         let (data, response): (Data, URLResponse)
         do {

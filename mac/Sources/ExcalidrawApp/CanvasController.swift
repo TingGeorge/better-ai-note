@@ -1,14 +1,16 @@
 // The page and the shell: the messages the screens around the canvas need (Home, title bar,
-// sidebar, status bar). The page never touches the file system or the server; the shell does.
+// sidebar, status bar, Settings, Setup check). The page never touches the file system or the
+// server; the shell does.
 // Types below are TypeScript, as the page sees them.
 //
 // SHELL -> PAGE: window.excalidrawBridge.handle(method, JSON text)
 //
 //   set_shell_state  ShellState
 //     The whole state; each one replaces the last. Sent right after every "ready" (also after
-//     the page reloads), after a note opens or closes, when the recent notes change, and after
-//     each look for Claude Code. The same object is in the session (GET __native__/session) as
-//     `shellState`, so the first render is already right.
+//     the page reloads), after a note opens or closes, when the recent notes change, when a look
+//     for Claude Code starts and when its check ends, when the speech-to-text key has been read
+//     at launch, and after every "settings" message. The same object is in the session
+//     (GET __native__/session) as `shellState`, so the first render is already right.
 //
 //     type ShellState = {
 //       note: Note | null;          // the open note, non-null only once its scene is loaded in
@@ -16,6 +18,7 @@
 //       recentNotes: RecentNote[];  // most recently opened first; an open note is normally first,
 //                                   // but is missing if its folder was deleted meanwhile
 //       claudeCode: ClaudeCode;
+//       settings: Settings;
 //     };
 //     type Note = {
 //       name: string;      // the note folder's name, e.g. "ai-note-test". The title bar and the
@@ -34,14 +37,51 @@
 //         "Yesterday", this year "Nov 20", older "Nov 20, 2025". "Today" and "Yesterday" are by the
 //         local calendar; the time follows the user's 12/24-hour setting.
 //     type ClaudeCode = {
-//       state: "checking" | "found" | "not_found";
-//       path: string | null;  // the claude executable, when found
+//       state: "checking" | "found" | "not_found" | "not_claude_code" | "not_responding"
+//            | "version_too_old" | "not_signed_in";
+//       path: string | null;         // the claude in use (chosen in Settings, else found),
+//                                    // absolute; null when not_found, and while checking before
+//                                    // the first look at launch
+//       displayPath: string | null;  // the same with "~" for the home folder, e.g.
+//                                    // "~/.local/bin/claude" (Settings Location, Setup check row 1)
+//       version: string | null;      // e.g. "2.1.332", once `claude --version` answered
+//       signedIn: boolean | null;    // null: not checked (checking, not_found, not_claude_code,
+//                                    // version_too_old, not_responding)
+//       minimumVersion: string;      // "2.1.332": "requires 2.1.332 or later"
 //     };
-//       - "checking": still looking (status bar "Checking Claude Code…"). "found": an executable
-//         claude exists; version and sign-in are not checked yet, so until part 7 the status bar
-//         shows "Claude Code ready". "not_found": "Claude Code not ready".
-//       - Part 7 adds states (not signed in, version too old…) and fields (version): show any state
-//         other than "checking" and "found" as "Claude Code not ready"; ignore unknown fields.
+//       - "checking": looking for claude and running it (status bar "Checking Claude Code…",
+//         Setup check 1). Usually under a second; up to ~25 s if claude hangs. path still names
+//         the claude of the previous look until this one has found its path.
+//       - "found": everything checks out (Setup check 5, Settings 1 "Found · version … · signed in",
+//         status bar "Claude Code ready"). Every other state is "Claude Code not ready".
+//       - "not_found": no claude in the usual places (Setup check 2, Settings 3).
+//       - "not_claude_code": the file does not answer `--version` with a line "<version> (Claude
+//         Code)", cannot be run, or prints more than 64 KB: usually a wrong file chosen with Choose
+//         Location… (proposal T3 "The chosen file is not Claude Code"); also a broken install found
+//         in a usual place.
+//       - "not_responding": claude did not answer `--version` or `auth status` within 10 s
+//         (version is set if `--version` answered). No design: say that Claude Code did not
+//         answer and offer Check Again.
+//       - "version_too_old": version < minimumVersion (Setup check 4). Sign-in is then not checked
+//         (signedIn null): an old claude may not know `auth status`.
+//       - "not_signed_in": new enough, nobody signed in (Setup check 3).
+//       - Order when several are wrong: not_found, not_claude_code, not_responding,
+//         version_too_old, not_signed_in.
+//       - Checked at launch, after Choose Location…, and on "checkClaudeCode". A chosen location is
+//         used only while it is an executable file; otherwise claude is looked for in the usual
+//         places. The server has the same path: the shell restarts it when the path changes.
+//     type Settings = {
+//       model: "haiku" | "sonnet" | "opus";  // Claude Code > Model (default "sonnet")
+//       sttBaseURL: string;  // Voice input > API base URL (default "https://api.openai.com/v1")
+//       sttModel: string;    // Voice input > Model (default "whisper-1")
+//       sttApiKey: "set" | "not_set" | "unreadable";
+//                            // the key itself never comes to the page, so its field is always
+//                            // empty: "set": show bullets as the placeholder; "not_set": "Not set"
+//                            // (proposal T1); "unreadable": a key is saved but the Keychain would
+//                            // not give it (its dialog was refused); no design. Typing a new key
+//                            // replaces it.
+//     };
+//       The theme is not here: it is the session's `theme`, and the page sends "themePreference".
 //
 //   set_document_info  { fullscreen: boolean; trafficLightsEnd: number; name?: string; folder?: string }
 //     (Kept from before.) name = note.name and folder = note.location, both absent at Home;
@@ -49,6 +89,17 @@
 //     trafficLightsEnd: page x where the traffic lights end (they start at x 14 and are centred
 //     20 from the top; the page leaves that room in its title bar). Sent on every ready, when a
 //     note opens or closes, on full screen changes and when the traffic lights move.
+//
+//   open_settings  {}
+//     Invic > Settings… (⌘,): open the Settings panel. The title bar's gear opens it without
+//     the shell.
+//
+//   stt_test_result  { ok: true } | { ok: false; message: string }
+//     The answer to "testSpeechToText", exactly one for each that was not ignored. message is the
+//     whole sentence to show: "Test failed: " and then the server's own stt_not_configured or
+//     stt_failed message (the key already taken out), e.g. "Test failed: The speech-to-text service
+//     at api.openai.com answered HTTP 401: …", or a sentence about Invic's AI server not
+//     answering. Success has no design yet.
 //
 // PAGE -> SHELL: window.webkit.messageHandlers.native.postMessage(message). No reply; the page
 // learns the outcome from the next set_shell_state.
@@ -85,6 +136,41 @@
 //   ready, autosave, library, appearance, themePreference, editState, aiSend, aiCancel: as in
 //   web/src/native.ts. "menu" "saveAs" is gone (a note is a folder); it is ignored.
 //
+//   Settings and Setup check. The page learns the outcome from the next set_shell_state (and
+//   stt_test_result); a Choose Location… that is cancelled, or ignored, sends nothing.
+//   { type: "settings"; model?: "haiku" | "sonnet" | "opus"; sttBaseURL?: string;
+//     sttModel?: string; sttApiKey?: string }
+//       Any subset of the fields. Strings are trimmed. A value that is not allowed keeps the old
+//       one, which the next set_shell_state shows:
+//         model: one of the three.
+//         sttBaseURL: https, or http only to localhost / 127.0.0.1 / [::1]; no user name or
+//           password in it; at most 2048 characters; not empty.
+//         sttModel: not empty, at most 200 characters, no control characters.
+//         sttApiKey: a new key, saved in the Keychain: printable ASCII without spaces, at most
+//           1024 characters. "" (or absent) leaves the saved key as it is. There is no way to
+//           delete it from the page.
+//       When sttBaseURL moves to another origin (scheme, host or port) and the same message has no
+//       new sttApiKey, the saved key is deleted: a new provider needs a new key, and the old one
+//       must never be sent anywhere else. Send the URL and the key in one message when both
+//       change. If the Keychain refuses the change, an alert says so and the URL stays.
+//       Send the Voice input fields when an edit is committed (blur or Enter), not on every key.
+//       A changed URL, model or key restarts the AI server 3 s after the last change and after
+//       the last running AI request (so several fields committed one after another make one
+//       restart). Model (Claude Code) restarts nothing.
+//   { type: "chooseClaudeCode" }      Choose Location… (Settings, Setup check 2): the system open
+//                                     panel picks the claude program; then claudeCode goes to
+//                                     "checking" and on to the result. Ignored while a sheet is up.
+//   { type: "checkClaudeCode" }       Check Again (Setup check 2–4): looks for claude again (it may
+//                                     have just been installed) and checks it.
+//   { type: "testSpeechToText" }      Voice input > Test, with the saved settings: the shell sends
+//                                     half a second of silence to the AI server's POST /transcribe,
+//                                     the same path as voice input, and answers stt_test_result.
+//                                     That is one tiny request to the speech-to-text service, billed
+//                                     as such. It waits for a restart the settings just asked for,
+//                                     so send the fields' "settings" first. One at a time: a second
+//                                     one while the first runs is ignored (no second answer). Up to
+//                                     about 35 s.
+
 // ORDER the page can rely on
 //   - Opening a note: load_scene_json (the drawing) comes first, then set_document_info, then the
 //     set_shell_state that names the note. A note that fails to load leaves the open note as it
@@ -98,12 +184,13 @@
 //     ai_result { error: "cancelled" } can arrive after the next scene has loaded, so drop any AI
 //     draft and locks whenever load_scene_json or new_scene replaces the scene.
 //   - The shell keeps calling these existing page methods: load_scene_json, new_scene,
-//     get_scene_json, mark_saved, get_autosave, edit, view, open_export_dialog,
-//     set_theme_preference, ai_result (and the canvas tools for the AI). Home must keep
-//     Excalidraw mounted (hidden is fine): load_scene_json and the rest need its bridge.
+//     get_scene_json, mark_saved, get_autosave, edit, view, open_export_dialog, ai_result (and
+//     the canvas tools for the AI). Home must keep Excalidraw mounted (hidden is fine):
+//     load_scene_json and the rest need its bridge. set_theme_preference is no longer called
+//     (it was for the old AppKit Settings window).
 //
-// Not the shell's: the sidebar toggle (page state); the settings gear and the Setup check (React
-// panels, part 7).
+// Not the shell's: the sidebar toggle (page state); opening and closing the Settings and Setup
+// check panels, and when the Setup check shows (the page decides from claudeCode.state).
 
 #if os(macOS)
 import AppKit
@@ -123,8 +210,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     WKScriptMessageHandler, WKDownloadDelegate
 {
     let store: Store
-    /// The bundled AI server, for the page's AI requests.
-    private let server: ServerProcess
+    /// The bundled AI server, for the page's AI requests and the Settings panel.
+    let server: ServerProcess
     let window: NSWindow
     /// The open note's drawing, inside its note folder; nil at Home.
     private(set) var file: URL?
@@ -419,6 +506,14 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         case "aiCancel":
             // Nothing running: the page answers its own Cancel (see ai.tsx)
             aiRequest?.cancel()
+        case "settings":
+            applySettings(body)
+        case "chooseClaudeCode":
+            chooseClaudeCode()
+        case "checkClaudeCode":
+            checkClaudeCodeAgain()
+        case "testSpeechToText":
+            testSpeechToText()
         default:
             break
         }
@@ -431,6 +526,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     /// The running POST /generate, nil when none runs.
     private var aiRequest: Task<Void, Never>?
+    /// The running Settings > Voice input > Test (Settings.swift), nil when none runs.
+    var sttTest: Task<Void, Never>?
 
     private func sendAIRequest(_ message: [String: Any]) {
         // The page sends one at a time; a second one must not take over the first one's answer
@@ -451,7 +548,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             "request": .string(text),
             "noteFolder": .string(noteFolder.path),
             "selectedIds": .array(selectedIds.map { .string($0) }),
-            "model": .string(chosenAIModel()),
+            "model": .string(store.settings.model),
         ]
         // The server takes no screenshot rather than an empty one
         if let screenshot = message["screenshot"] as? String, !screenshot.isEmpty {
@@ -504,15 +601,38 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             recent.append(.object(row))
         }
 
-        var claudeState = "checking"
-        if server.hasLookedForClaude {
-            claudeState = server.claudePath == nil ? "not_found" : "found"
+        let check = server.claudeCheck
+        let path = server.claudePath
+        let claudeCode: JSON = [
+            "state": .string(check?.state.rawValue ?? "checking"),
+            "path": path.map { .string($0) } ?? .null,
+            "displayPath": path.map { .string(($0 as NSString).abbreviatingWithTildeInPath) } ?? .null,
+            "version": check?.version.map { .string($0) } ?? .null,
+            "signedIn": check?.signedIn.map { .bool($0) } ?? .null,
+            "minimumVersion": .string(minimumClaudeCodeVersion),
+        ]
+
+        let settings = store.settings
+        let sttKeyState: String
+        switch server.sttKey {
+        case .set:
+            sttKeyState = "set"
+        case .notSet:
+            sttKeyState = "not_set"
+        case .unreadable:
+            sttKeyState = "unreadable"
         }
 
         return [
             "note": noteFolder.map { .object(noteJSON($0)) } ?? .null,
             "recentNotes": .array(recent),
-            "claudeCode": ["state": .string(claudeState), "path": server.claudePath.map { .string($0) } ?? .null],
+            "claudeCode": claudeCode,
+            "settings": [
+                "model": .string(settings.model),
+                "sttBaseURL": .string(settings.sttBaseURL),
+                "sttModel": .string(settings.sttModel),
+                "sttApiKey": .string(sttKeyState),
+            ],
         ]
     }
 
@@ -789,11 +909,6 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     func view(_ action: String) {
         guard hasDocument else { return }
         call("view", ["action": .string(action)]) { _ in }
-    }
-
-    /// Theme picked in Settings: "system", "light" or "dark".
-    func setThemePreference(_ preference: String) {
-        call("set_theme_preference", ["preference": .string(preference)]) { _ in }
     }
 
     /// Called when the user picks light / dark in the page (Excalidraw's menu, the View menu).

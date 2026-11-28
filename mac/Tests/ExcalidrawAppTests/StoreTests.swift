@@ -93,6 +93,36 @@ struct StoreTests {
         #expect(store.recoveredScene(for: drawing) == scene)
     }
 
+    @Test func settingsHaveTheDesignsDefaultsAndSurviveARestart() throws {
+        let app = try useNewAppFolder()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let first = Store()
+        #expect(first.settings == Settings())
+
+        var changed = first.settings
+        changed.model = "opus"
+        changed.claudeCodePath = "/opt/claude/bin/claude"
+        changed.sttModel = "gpt-4o-transcribe"
+        first.setSettings(changed)
+        first.flush()
+        let second = Store()
+
+        #expect(second.settings == changed)
+        #expect(second.settings.sttBaseURL == "https://api.openai.com/v1")
+    }
+
+    @Test func aStateFileFromBeforeSettingsGetsTheDefaultsAndDropsAnUnknownModel() throws {
+        let app = try useNewAppFolder()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let old = #"{"open":[],"theme":"light","notes":[],"model":"gpt-5"}"#
+        try Data(old.utf8).write(to: app.appendingPathComponent("state.json"))
+
+        let store = Store()
+
+        #expect(store.settings == Settings())
+        #expect(store.themePreference == "light")
+    }
+
     @Test func aFolderReachedThroughASymlinkIsOneRecentNote() throws {
         let app = try useNewAppFolder()
         let real = app.appendingPathComponent("Notes/Trip", isDirectory: true)

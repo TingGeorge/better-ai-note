@@ -1,0 +1,149 @@
+// Run: cd mac && swift test
+// ServerProcess with fakes: a key store in memory (never the Keychain), a shell script as the
+// server, no lookup of the real claude. In StoreTests' suite, because INVIC_HOME is one
+// process-wide variable and those tests run one at a time.
+import BridgeCore
+import Foundation
+import Testing
+
+@testable import ExcalidrawApp
+
+/// The saved key, in memory.
+private final class FakeKeyStore: @unchecked Sendable {
+    var key: String?
+    var saves = 0
+
+    init(key: String?) {
+        self.key = key
+    }
+
+    var store: STTKeyStore {
+        STTKeyStore(
+            read: { self.key.map { .set($0) } ?? .notSet },
+            save: { newKey in
+                self.key = newKey
+                self.saves += 1
+                return nil
+            })
+    }
+}
+
+/// A new app folder (INVIC_HOME) with a fake server in it that writes "<STT_MODEL> <STT_API_KEY>
+/// <STT_BASE_URL>" to starts.txt each time it starts, then waits for its stdin to close.
+private struct FakeServer {
+    let folder: URL
+    let script: URL
+    var startsFile: URL { folder.appendingPathComponent("starts.txt") }
+
+    init() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("invic-server-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        setenv("INVIC_HOME", folder.path, 1)
+        script = folder.appendingPathComponent("fake-server")
+        let text = """
+            #!/bin/sh
+            echo "$STT_MODEL $STT_API_KEY $STT_BASE_URL" >> '\(folder.path)/starts.txt'
+            exec /bin/cat
+            """
+        try Data(text.utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    }
+
+    var starts: [String] {
+        let text = (try? String(contentsOf: startsFile, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").map(String.init)
+    }
+}
+
+private let shortDelay: Duration = .milliseconds(200)
+
+/// Polls `condition` on the main actor until it holds or `seconds` pass.
+@MainActor
+private func eventually(within seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        if condition() {
+            return true
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+    return condition()
+}
+
+extension StoreTests {
+    @Test func aRestartWaitsForTheRunningRequestAndChangesMakeOneRestart() async throws {
+        let fake = try FakeServer()
+        defer { try? FileManager.default.removeItem(at: fake.folder) }
+        let keys = FakeKeyStore(key: "k1")
+        let server = ServerProcess(
+            store: Store(), keyStore: keys.store, serverExecutable: fake.script, findClaude: { nil },
+            restartDelay: shortDelay)
+        defer { server.stop() }
+        server.start()
+        #expect(await eventually { fake.starts.count == 1 })
+
+        server.requestStarted()
+        _ = server.applySettings(["sttModel": "m1"])
+        _ = server.applySettings(["sttModel": "m2"])
+        try await Task.sleep(for: .milliseconds(600))
+        let startsWhileRequestRuns = fake.starts.count
+        server.requestFinished()
+        #expect(await eventually { fake.starts.count == 2 })
+        try await Task.sleep(for: .milliseconds(600))
+
+        #expect(startsWhileRequestRuns == 1)
+        let modelsAndKeys = fake.starts.map { $0.split(separator: " ").prefix(2).joined(separator: " ") }
+        #expect(modelsAndKeys == ["whisper-1 k1", "m2 k1"])
+    }
+
+    @Test func theModelAndAnEmptyKeyRestartNothingAndAnotherOriginDropsTheKey() async throws {
+        let fake = try FakeServer()
+        defer { try? FileManager.default.removeItem(at: fake.folder) }
+        let keys = FakeKeyStore(key: "k1")
+        let server = ServerProcess(
+            store: Store(), keyStore: keys.store, serverExecutable: fake.script, findClaude: { nil },
+            restartDelay: shortDelay)
+        defer { server.stop() }
+        server.start()
+        #expect(await eventually { fake.starts.count == 1 })
+
+        _ = server.applySettings(["model": "opus", "sttApiKey": ""])
+        try await Task.sleep(for: .milliseconds(600))
+        let startsAfterModel = fake.starts.count
+        let problem = server.applySettings(["sttBaseURL": "https://stt.example.com/v1"])
+        #expect(await eventually { fake.starts.count == 2 })
+
+        #expect(startsAfterModel == 1)
+        #expect(problem == nil)
+        #expect(keys.saves == 1)
+        #expect(keys.key == nil)
+        #expect(server.sttKey == .notSet)
+        #expect(fake.starts.last == "whisper-1  https://stt.example.com/v1")
+    }
+
+    @Test func aCheckOvertakenByANewerLookIsDropped() async throws {
+        let slow = try fakeClaude(
+            versionCommand: "sleep 1; echo '2.1.400 (Claude Code)'", authStatus: #"{"loggedIn":true}"#)
+        let fast = try fakeClaude(version: "2.1.500 (Claude Code)", authStatus: #"{"loggedIn":true}"#)
+        let fake = try FakeServer()
+        defer {
+            removeFolder(of: slow)
+            removeFolder(of: fast)
+            try? FileManager.default.removeItem(at: fake.folder)
+        }
+        let store = Store()
+        let server = ServerProcess(
+            store: store, keyStore: FakeKeyStore(key: nil).store, serverExecutable: nil, findClaude: { nil })
+
+        store.setSettings(Settings(claudeCodePath: slow.path))
+        server.lookForClaude()
+        store.setSettings(Settings(claudeCodePath: fast.path))
+        server.lookForClaude()
+        #expect(await eventually { server.claudeCheck != nil })
+        try await Task.sleep(for: .milliseconds(1500))
+
+        #expect(server.claudePath == fast.path)
+        #expect(server.claudeCheck == ClaudeCodeCheck(state: .found, version: "2.1.500", signedIn: true))
+    }
+}
