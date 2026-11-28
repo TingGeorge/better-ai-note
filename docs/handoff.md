@@ -82,10 +82,11 @@
 | 8 | 外殼錄音 | `fa3a7fd` | 有（Opus xhigh），修正在同一個 commit |
 | 8 | 網頁的麥克風按鈕 | `4e0e114` | 有，修正在 `fb41b23` |
 | 收尾 | 拿掉 Swift 的 `excalidraw-mcp` | `1e779fd` | — |
+| 9 | 記憶模組 `server/src/memory/`：自己壓縮、Summarizer、"Organizing memory…" | `c607819` | 有（Opus xhigh），修正在同一個 commit；修過的地方再審一次 |
 
 最後一次實測（2026-11-28，`build/Invic.app` 是用現在的程式 build 的，85 MB，zip 41 MB，簽章驗證通過）：
 
-- 測試全過：`web` 138、`server` 116、`mac` 的 `swift test` 51。
+- 測試全過：`web` 138、`server` 116、`mac` 的 `swift test` 51。（第 9 部分之後：`web` 139、`server` 150、`mac` 51；這次沒有在真的 App 裡操作，見最上面那一節的「沒驗證」。）
 - **螢幕整段時間都是鎖著的，所以沒有截圖、沒有真的滑鼠鍵盤。** 用暫時的除錯入口（在 App 的頁面裡執行 JS；測完已拿掉，重新 build 後確認不在）操作頁面，以頁面狀態、socket、log、檔案判斷：
   - 啟動：外殼回 `claudeCode.state: "found"`（2.1.332、已登入），狀態列「Claude Code ready」，沒有跳出 Setup check。
   - 首頁、最近的筆記、點列開筆記、用 `open` 開筆記資料夾、標題列和狀態列的文字、側邊欄開關和標記：正常。
