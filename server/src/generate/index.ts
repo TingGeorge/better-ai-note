@@ -118,10 +118,13 @@ export async function generate(request: Request, run = runAgent): Promise<Respon
         isRunning = false;
     }
 
+    // A request refused for needing usage credits leaves a note that cannot shrink on its own
+    const isCreditsRefusal = result.outcome === "agent_failed" && result.reason === "needs_credits";
+
     // In the same tick as isRunning = false, so a new request cannot open the memory before the
     // compaction counts as running. It runs in the background while the answer goes out.
     if (memory !== undefined) {
-        void compactAfterRound(memory);
+        void compactAfterRound(memory, isCreditsRefusal ? "needs_credits" : "round_done");
     }
 
     // The result's fields as they are: outcome, message, reason (agent_failed only) and the counts

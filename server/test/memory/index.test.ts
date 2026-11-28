@@ -41,7 +41,7 @@ test("compacts_fifteen_rounds_into_a_summary_and_the_newest_five_and_logs_it", a
     ]);
     const summarizer = fakeSummarizer();
 
-    await compactAfterRound(await open(folder), summarizer.summarize);
+    await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
 
     expect(summarizer.calls).toHaveLength(1);
     expect(summarizer.calls[0]!.head).toEqual([{ type: "session-owner", sessionId: SESSION }]);
@@ -74,8 +74,8 @@ test("does_not_call_the_summarizer_when_there_is_nothing_to_drop", async () => {
     const summarizer = fakeSummarizer();
     const before = await Bun.file(`${fewButHuge}/memory.jsonl`).text();
 
-    await compactAfterRound(await open(fewRounds), summarizer.summarize);
-    await compactAfterRound(await open(fewButHuge), summarizer.summarize);
+    await compactAfterRound(await open(fewRounds), "round_done", summarizer.summarize);
+    await compactAfterRound(await open(fewButHuge), "round_done", summarizer.summarize);
 
     expect(summarizer.calls).toHaveLength(0);
     expect(await Bun.file(`${fewButHuge}/memory.jsonl`).text()).toBe(before);
@@ -86,7 +86,7 @@ test("leaves_the_file_byte_identical_and_logs_when_the_summarizer_fails", async 
     const folder = await noteWith(rounds(1, 15));
     const before = await Bun.file(`${folder}/memory.jsonl`).text();
 
-    await compactAfterRound(await open(folder), async () => {
+    await compactAfterRound(await open(folder), "round_done", async () => {
         throw new Error("Haiku is down");
     });
 
@@ -108,7 +108,7 @@ test("the_compaction_log_line_names_the_version_the_summarizer_reported", async 
         return SUMMARY;
     }
 
-    await compactAfterRound(await open(folder), reportingSummarizer);
+    await compactAfterRound(await open(folder), "round_done", reportingSummarizer);
 
     expect(await readLog()).toEqual([
         expect.objectContaining({
@@ -123,7 +123,11 @@ test("does_not_compact_after_a_round_the_sdk_could_not_write", async () => {
     const memory = await open(folder);
     const summarizer = fakeSummarizer();
 
-    await compactAfterRound({ ...memory, hasFailedWrite: () => true }, summarizer.summarize);
+    await compactAfterRound(
+        { ...memory, hasFailedWrite: () => true },
+        "round_done",
+        summarizer.summarize,
+    );
 
     expect(summarizer.calls).toHaveLength(0);
 });
@@ -132,7 +136,7 @@ test("a_request_waits_for_a_running_compaction_and_says_so", async () => {
     const folder = await noteWith(rounds(1, 15));
     const summarizer = fakeSummarizer();
     summarizer.hold();
-    const compacting = compactAfterRound(await open(folder), summarizer.summarize);
+    const compacting = compactAfterRound(await open(folder), "round_done", summarizer.summarize);
     const waits: boolean[] = [];
     let opened = false;
 
@@ -160,7 +164,7 @@ test("a_cancel_ends_the_wait_for_a_compaction", async () => {
     const folder = await noteWith(rounds(1, 15));
     const summarizer = fakeSummarizer();
     summarizer.hold();
-    const compacting = compactAfterRound(await open(folder), summarizer.summarize);
+    const compacting = compactAfterRound(await open(folder), "round_done", summarizer.summarize);
     const cancel = new AbortController();
     const waits: boolean[] = [];
 
@@ -198,7 +202,7 @@ test("a_request_during_the_short_check_waits_without_being_told", async () => {
     const summarizer = fakeSummarizer();
     const waits: boolean[] = [];
 
-    const compacting = compactAfterRound(await open(folder), summarizer.summarize);
+    const compacting = compactAfterRound(await open(folder), "round_done", summarizer.summarize);
     const memory = await openMemory(folder, {
         signal: new AbortController().signal,
         onCompactionWait: (isWaiting) => waits.push(isWaiting),
@@ -214,15 +218,57 @@ test("after_a_250k_compaction_a_cancelled_round_does_not_compact_again", async (
     const growing = Array.from({ length: 10 }, (_, i) => round(i + 1, (i + 1) * 26_000)).flat();
     const folder = await noteWith(growing);
     const summarizer = fakeSummarizer();
-    await compactAfterRound(await open(folder), summarizer.summarize);
+    await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
     const cancelled = { ...entry("user", "u11", "a10"), promptId: "p11" };
     await appendFile(`${folder}/memory.jsonl`, `${JSON.stringify(cancelled)}\n`);
 
-    await compactAfterRound(await open(folder), summarizer.summarize);
+    await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
 
     expect(summarizer.calls).toHaveLength(1);
     expect(summarizer.calls[0]!.dropped).toHaveLength(5);
     expect((await readLog()).map((line) => line.roundsBefore)).toEqual([10]);
+});
+
+// Six rounds at 192K: neither 15 rounds nor 250K, but the next request went over 200K
+test("a_request_refused_for_needing_usage_credits_compacts_and_drops_the_refused_request", async () => {
+    const sixRounds = Array.from({ length: 6 }, (_, i) => round(i + 1, (i + 1) * 32_000)).flat();
+    const folder = await noteWith([...sixRounds, ...refusedRound(7)]);
+    const summarizer = fakeSummarizer();
+
+    await compactAfterRound(await open(folder), "needs_credits", summarizer.summarize);
+
+    expect(summarizer.calls).toHaveLength(1);
+    expect(summarizer.calls[0]!.dropped).toEqual([round(1, 32_000)]);
+    const [, ...kept] = await readMemory(folder);
+    expect(kept.map((line) => line.uuid)).toEqual([
+        "u2",
+        "a2",
+        "u3",
+        "a3",
+        "u4",
+        "a4",
+        "u5",
+        "a5",
+        "u6",
+        "a6",
+    ]);
+    expect(await readLog()).toEqual([
+        expect.objectContaining({ outcome: "compacted", roundsBefore: 6, roundsAfter: 5 }),
+    ]);
+});
+
+// Five rounds would still hold 205K (under 250K, so a finished round would keep them): keep four
+test("a_request_refused_for_needing_usage_credits_keeps_what_fits_under_200k", async () => {
+    const sixRounds = Array.from({ length: 6 }, (_, i) => round(i + 1, (i + 1) * 41_000)).flat();
+    const folder = await noteWith([...sixRounds, ...refusedRound(7)]);
+    const summarizer = fakeSummarizer();
+
+    await compactAfterRound(await open(folder), "needs_credits", summarizer.summarize);
+
+    expect(summarizer.calls[0]!.dropped).toHaveLength(2);
+    expect(await readLog()).toEqual([
+        expect.objectContaining({ outcome: "compacted", roundsBefore: 6, roundsAfter: 4 }),
+    ]);
 });
 
 test("logs_once_when_the_file_has_messages_but_no_rounds", async () => {
@@ -230,8 +276,8 @@ test("logs_once_when_the_file_has_messages_but_no_rounds", async () => {
     const folder = await noteWith(withoutPromptIds);
     const summarizer = fakeSummarizer();
 
-    await compactAfterRound(await open(folder), summarizer.summarize);
-    await compactAfterRound(await open(folder), summarizer.summarize);
+    await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
+    await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
 
     expect(summarizer.calls).toHaveLength(0);
     expect(await readLog()).toEqual([
@@ -245,7 +291,7 @@ test("logs_once_when_the_file_has_messages_but_no_rounds", async () => {
 test("logs_the_note_by_its_folder_name_only", async () => {
     const folder = await noteWith(rounds(1, 15));
 
-    await compactAfterRound(await open(folder), async () => {
+    await compactAfterRound(await open(folder), "round_done", async () => {
         throw new Error(`could not write ${folder}/memory.jsonl`);
     });
 
@@ -270,7 +316,7 @@ test("compacts_an_old_file_with_an_sdk_compaction_and_leaves_no_boundary", async
     const folder = await noteWith([...sdkCompaction, ...rounds(1, 15)]);
     const summarizer = fakeSummarizer();
 
-    await compactAfterRound(await open(folder), summarizer.summarize);
+    await compactAfterRound(await open(folder), "round_done", summarizer.summarize);
 
     expect(summarizer.calls[0]!.head).toEqual(sdkCompaction);
     const rewritten = await readMemory(folder);
@@ -295,6 +341,18 @@ function round(n: number, context = n * 1_000): SessionStoreEntry[] {
         cache_creation_input_tokens: 0,
     };
     return [prompt, { type: "last-prompt", sessionId: SESSION }, reply];
+}
+
+// Request n as Claude Code writes one it refused: the prompt and its API error message, no usage
+function refusedRound(n: number): SessionStoreEntry[] {
+    const prompt = { ...entry("user", `u${n}`, `a${n - 1}`), promptId: `p${n}` };
+    const apiError = {
+        ...entry("assistant", `a${n}`, `u${n}`),
+        isApiErrorMessage: true,
+        error: "rate_limit",
+        apiError: "long_context_credits_required",
+    };
+    return [prompt, apiError];
 }
 
 function rounds(from: number, to: number): SessionStoreEntry[] {

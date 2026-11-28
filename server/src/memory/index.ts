@@ -4,11 +4,22 @@
 import { basename } from "node:path";
 import { lastReportedClaudeCodeVersion } from "../claude-code.ts";
 import { logCompaction } from "../log.ts";
-import { contextTokens, rewriteMark, roundsToKeep, splitRounds } from "./rounds.ts";
+import {
+    contextTokens,
+    rewriteMark,
+    roundsToKeep,
+    roundsToKeepUnderCreditsLimit,
+    splitRounds,
+    withoutRefusedRequest,
+} from "./rounds.ts";
 import { type Memory, openStore, readMemoryFile, rewriteMemoryFile } from "./store.ts";
 import { writeSummary } from "./summarizer.ts";
 
 export type { Memory } from "./store.ts";
+
+// What ended the request: a round ("round_done", however it ended), or Claude Code refusing it for
+// needing usage credits, which the note's memory cannot get out of on its own
+export type CompactionTrigger = "round_done" | "needs_credits";
 
 export type OpenOptions = {
     // The request's: a cancel ends the wait for a running compaction
@@ -75,13 +86,18 @@ export async function openMemory(noteFolder: string, options: OpenOptions): Prom
 }
 
 /**
- * A round is finished: compacts the memory when it has 15 rounds or is over 250K tokens, in the
- * background (call it without await; the next openMemory waits for it). Never throws: a failure
- * leaves the file byte for byte as it was and is logged, and the next round tries again. Does
- * nothing when the SDK failed to write this round into the file. `summarize` is writeSummary;
- * tests pass a fake.
+ * A request is finished: compacts the memory when it has 15 rounds or is over 250K tokens, in the
+ * background (call it without await; the next openMemory waits for it). After "needs_credits" it
+ * always compacts, to under 200K, and drops the refused request: a refused request adds no usage,
+ * so neither rule would ever fire. Never throws: a failure leaves the file byte for byte as it was
+ * and is logged, and the next round tries again. Does nothing when the SDK failed to write this
+ * request into the file. `summarize` is writeSummary; tests pass a fake.
  */
-export async function compactAfterRound(memory: Memory, summarize = writeSummary): Promise<void> {
+export async function compactAfterRound(
+    memory: Memory,
+    trigger: CompactionTrigger,
+    summarize = writeSummary,
+): Promise<void> {
     if (memory.hasFailedWrite()) {
         return;
     }
@@ -106,19 +122,28 @@ export async function compactAfterRound(memory: Memory, summarize = writeSummary
     try {
         const file = await readMemoryFile(memory.noteFolder);
         const split = splitRounds(file.entries);
-        const { head, rounds } = split;
 
         // A Claude Code that marks requests differently (no promptId) would leave every message in
         // the head: say so once per note instead of never compacting in silence
         const hasMessages = file.entries.some(
             (line) => line.type === "user" && line.uuid !== undefined,
         );
-        if (rounds.length === 0 && hasMessages && !loggedWithoutRounds.has(memory.noteFolder)) {
+        if (
+            split.rounds.length === 0 &&
+            hasMessages &&
+            !loggedWithoutRounds.has(memory.noteFolder)
+        ) {
             loggedWithoutRounds.add(memory.noteFolder);
             throw new Error(`The memory of ${folderName} has messages but no rounds (no promptId)`);
         }
 
-        const keep = roundsToKeep(split);
+        // The refused request is neither kept nor summarized: the rewrite drops it
+        const isCreditsRefusal = trigger === "needs_credits";
+        const toCompact = isCreditsRefusal ? withoutRefusedRequest(split) : split;
+        const { head, rounds } = toCompact;
+        const keep = isCreditsRefusal
+            ? roundsToKeepUnderCreditsLimit(toCompact)
+            : roundsToKeep(toCompact);
         if (keep >= rounds.length) {
             return;
         }
@@ -127,7 +152,7 @@ export async function compactAfterRound(memory: Memory, summarize = writeSummary
             ...entry,
             roundsBefore: rounds.length,
             roundsAfter: keep,
-            contextTokens: contextTokens(split),
+            contextTokens: contextTokens(toCompact),
         };
         checked.resolve();
         const keptRounds = rounds.slice(-keep);

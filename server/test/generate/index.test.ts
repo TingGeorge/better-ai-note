@@ -96,6 +96,46 @@ test("compacts_the_memory_in_the_background_after_the_round", async () => {
     });
 });
 
+// Six small rounds: a finished round does not compact them, a request refused for credits does
+test("compacts_the_memory_after_a_request_refused_for_needing_usage_credits", async () => {
+    const folder = await newNoteFolder(fifteenRounds().slice(0, 12));
+    const originalPath = Bun.env.CLAUDE_CODE_PATH;
+    delete Bun.env.CLAUDE_CODE_PATH;
+    const refused = {
+        outcome: "agent_failed",
+        reason: "needs_credits",
+        message: "credits",
+    } as const;
+
+    await generate(postGenerate(body({ noteFolder: folder })), fakeAgent(agentResult(refused)).run);
+    await openMemory(folder, { signal: new AbortController().signal, onCompactionWait: () => {} });
+    restoreEnv("CLAUDE_CODE_PATH", originalPath);
+
+    // Without Claude Code the Summarizer fails, which shows that it was asked
+    const memoryLine = (await readLogLines()).find((line) => line.endpoint === "memory");
+    expect(memoryLine).toMatchObject({ outcome: "compaction_failed", roundsBefore: 6 });
+});
+
+test.each(["overloaded", "server_error", "crashed"] as const)(
+    "does_not_compact_six_rounds_after_a_request_that_failed_with_%s",
+    async (reason) => {
+        const folder = await newNoteFolder(fifteenRounds().slice(0, 12));
+        const failed = { outcome: "agent_failed", reason, message: "failed" } as const;
+
+        await generate(
+            postGenerate(body({ noteFolder: folder })),
+            fakeAgent(agentResult(failed)).run,
+        );
+        await openMemory(folder, {
+            signal: new AbortController().signal,
+            onCompactionWait: () => {},
+        });
+
+        const memoryLine = (await readLogLines()).find((line) => line.endpoint === "memory");
+        expect(memoryLine).toBeUndefined();
+    },
+);
+
 test("a_cancel_while_waiting_for_a_compaction_answers_cancelled_without_running_the_agent", async () => {
     const folder = await newNoteFolder(fifteenRounds());
     const summaryMayEnd = Promise.withResolvers<void>();
@@ -103,7 +143,7 @@ test("a_cancel_while_waiting_for_a_compaction_answers_cancelled_without_running_
         signal: new AbortController().signal,
         onCompactionWait: () => {},
     });
-    const compacting = compactAfterRound(memory, async () => {
+    const compacting = compactAfterRound(memory, "round_done", async () => {
         await summaryMayEnd.promise;
         throw new Error("not needed here");
     });

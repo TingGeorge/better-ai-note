@@ -5,6 +5,9 @@ const MAX_ROUNDS = 15;
 const KEPT_ROUNDS = 5;
 const MIN_KEPT_ROUNDS = 3;
 const CONTEXT_LIMIT = 250_000;
+// Claude Code refuses a request over this without usage credits (needs_credits). The owner's rule
+// of 2026-11-29, not in section 4 until the doc update
+const CREDITS_LIMIT = 200_000;
 // Our field on the summary entry (see rewriteMark)
 const LAST_KEPT_FIELD = "invicLastKeptUuid";
 
@@ -36,7 +39,8 @@ type AssistantMessage = {
  * One round is one request: it starts at a user entry whose promptId is new. Every user entry of a
  * request (prompt, image row, tool results, "[Request interrupted by user]") carries that
  * request's promptId and assistant entries carry none, so a tool call and its result never end
- * up in different rounds. Cancelled and failed requests are rounds too.
+ * up in different rounds. Cancelled and failed requests are rounds too, except one refused for
+ * needing usage credits, which its compaction leaves out (withoutRefusedRequest).
  * Files from before our own compaction can hold an SDK compact boundary: the SDK resumes from the
  * last one, so everything up to the first new request after it is head, and the first compaction
  * drops it with the old summary.
@@ -101,8 +105,40 @@ export function roundsToKeep(memory: SplitMemory): number {
         return roundCount >= MAX_ROUNDS ? KEPT_ROUNDS : roundCount;
     }
 
+    return keepUnder(perRound, context, CONTEXT_LIMIT);
+}
+
+/**
+ * The request Claude Code refused for needing usage credits got no answer, so it is no round: it is
+ * the last round when its last entry is Claude Code's API error message. Returns the memory
+ * without it, or as it is when the last round does not end so.
+ */
+export function withoutRefusedRequest(memory: SplitMemory): SplitMemory {
+    const lastEntry = memory.rounds.at(-1)?.findLast((entry) => entry.uuid !== undefined);
+    if (lastEntry?.isApiErrorMessage !== true) {
+        return memory;
+    }
+
+    return { head: memory.head, rounds: memory.rounds.slice(0, -1) };
+}
+
+/**
+ * How many of the newest rounds a compaction keeps after Claude Code refused a request for needing
+ * usage credits (over 200K tokens), with `memory` holding no refused request: 5, or 4 or 3 when
+ * what is kept would still be over 200K; never fewer than 3. Never all of them, even when the last
+ * call was under 200K: that call left out the refused request's own prompt.
+ */
+export function roundsToKeepUnderCreditsLimit(memory: SplitMemory): number {
+    const perRound = callsPerRound(memory);
+    return keepUnder(perRound, freshContext(perRound.flat()), CREDITS_LIMIT);
+}
+
+// The most of the newest rounds, 5 down to 3, that fit under `limit`; 3 when none do. Keeping every
+// round never fits: they are what is too big.
+function keepUnder(perRound: Call[][], context: number, limit: number): number {
     for (let keep = KEPT_ROUNDS; keep > MIN_KEPT_ROUNDS; keep -= 1) {
-        if (keptTokens(perRound, keep, context) <= CONTEXT_LIMIT) {
+        const keepsEveryRound = keep >= perRound.length;
+        if (!keepsEveryRound && keptTokens(perRound, keep, context) <= limit) {
             return keep;
         }
     }

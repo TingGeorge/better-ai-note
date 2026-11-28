@@ -128,6 +128,7 @@
 11. 壓縮一直失敗：每輪做完都再試，請求照常進行，不因記憶太大而失敗（我提的，使用者沒反對）。
 
 12. 記憶搬出 `generate/`，變成獨立模組 `server/src/memory/`：`index.ts`（對外只有「打開記憶」和「一輪做完，該壓就壓」）、`store.ts`（讀寫檔）、`rounds.ts`（分輪、算上下文大小）、`summarizer.ts`（叫 Haiku 寫摘要，自己啟動 Claude Code，不經過 Agent）。呼叫只有一個方向：`generate` → `memory`。使用者同意了。
+13. 對話太長、要用量額度而被拒（`agent_failed` 的 `needs_credits`）：被拒的請求不加 usage，25 萬和 15 輪都不會觸發，這份筆記會一直被拒。所以這種請求結束後馬上壓縮，和「一輪做完、上下文超過門檻」走同一條路（背景跑、不丟例外、記一行 log、等的請求顯示 Organizing memory…）：留最新 5 輪，還是超過就少留，最少 3 輪；但目標是 **20 萬以下**（要額度的界線），不是 25 萬。一定至少丟一輪（全部留著就是被拒的大小）。被拒的那個請求不算一輪（沒有回答）：不留、也不交給 Summarizer，改寫時拿掉；認法是最後一輪的最後一筆是 Claude Code 的 API 錯誤訊息（`isApiErrorMessage`），不是的話什麼都不拿。其他規則不變（使用者 2026-11-29 同意；設計文件還沒改）。程式：`memory/index.ts` 的 `compactAfterRound(memory, "needs_credits")`、`rounds.ts` 的 `roundsToKeepUnderCreditsLimit`、`withoutRefusedRequest`；`generate/index.ts` 照 reason 選。測試：`memory/index.test.ts`（被拒後壓縮、被拒的請求不見了；留 5 輪還有 20.5 萬時留 4 輪）、`memory/rounds.test.ts`（上一次呼叫在 20 萬以下也不全部留；只有 API 錯誤訊息結尾的最後一輪才拿掉）、`generate/index.test.ts`（needs_credits 會壓、overloaded／server_error／crashed 不會）。**沒驗證**：真的被拒時記憶檔長什麼樣（`isApiErrorMessage` 是從別的 API 錯誤的紀錄看到的）；估法少算新的提問、系統提示和新摘要（約 6.5K 加上提問），所以壓完還是可能被拒，那就再壓一次，到 3 輪為止；最多 3 輪就超過 20 萬的筆記壓不下去，會一直被拒、沒有提醒；一輪做到一半才被拒的，那一輪做過的畫布操作從記憶裡消失（畫布上還在）。
 
 **順序**（使用者要求）：先改文件 → 他確認 → 才改程式。
 

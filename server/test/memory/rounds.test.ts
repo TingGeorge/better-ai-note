@@ -5,7 +5,9 @@ import {
     type Round,
     rewriteMark,
     roundsToKeep,
+    roundsToKeepUnderCreditsLimit,
     splitRounds,
+    withoutRefusedRequest,
 } from "../../src/memory/rounds.ts";
 
 test("splits_at_each_new_prompt_with_bookkeeping_before_the_first_one_as_head", () => {
@@ -141,6 +143,19 @@ test("after_a_rewrite_measures_kept_rounds_that_all_came_after_it", () => {
 
     // The newest five grew from 200K to 260K: keep five
     expect(roundsToKeep({ head: [summaryEntry(kept)], rounds: [...kept, ...later] })).toBe(5);
+});
+
+test("after_a_credits_refusal_never_keeps_every_round_though_the_last_call_was_under_200k", () => {
+    expect(roundsToKeepUnderCreditsLimit(fresh(growingRounds(5, 38_000)))).toBe(4);
+    expect(roundsToKeepUnderCreditsLimit(fresh(growingRounds(4, 38_000)))).toBe(3);
+});
+
+test("leaves_out_the_last_round_only_when_it_ends_in_an_api_error_message", () => {
+    const answered = growingRounds(2, 1_000);
+    const refused = [user("p9", "u9"), { type: "assistant", uuid: "e9", isApiErrorMessage: true }];
+
+    expect(withoutRefusedRequest(fresh([...answered, refused])).rounds).toEqual(answered);
+    expect(withoutRefusedRequest(fresh(answered)).rounds).toEqual(answered);
 });
 
 // Rounds never rewritten: all of their usage counts
