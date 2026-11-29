@@ -312,17 +312,6 @@ jobs:
           fi
           echo "Invic and invic-server quit"
 
-      # A control for the screenshots: does this runner show a web page's content at all?
-      - name: Safari screenshot (control)
-        if: ${{ !cancelled() }}
-        run: |
-          # A blue box and text on a white page: the box shows only when the page itself is drawn
-          echo '<body style="background:white;margin:40px"><div style="width:400px;height:200px;background:#3C69FD"></div><p style="font:48px sans-serif">Safari control</p></body>' > "$RUNNER_TEMP/control.html"
-          open -a Safari "$RUNNER_TEMP/control.html"
-          sleep 15
-          screencapture -x "$RUNNER_TEMP/safari-control.png" || echo "::warning::no Safari screenshot"
-          osascript -e 'quit app "Safari"' || true
-
       - uses: actions/upload-artifact@v7
         if: always()
         with:

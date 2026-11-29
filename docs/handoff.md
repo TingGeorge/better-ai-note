@@ -588,20 +588,20 @@ push 到 main、pull request、手動（Run workflow）都會跑。全部在 mac
 
 | runner 標籤 | 系統 | Xcode（預設） |
 |---|---|---|
-| `macos-26` | macOS 26.7（arm64） | 26.6 |
-| `xcode-27` | macOS 27.0.1（arm64） | 27.1 |
+| `macos-26` | macOS 26.7.2（arm64） | 26.6，Swift 6.3.3 |
+| `xcode-27` | macOS 27.0.1（arm64） | 27.1，Swift 6.4 |
 
 GitHub 沒有 `macos-27` 這個標籤：macOS 27 只在「Xcode 27」映像裡，標籤是 `xcode-27`（2026-10-15 正式推出，見 actions/runner-images#15397）。不用 `-large`／`-xlarge`（要另外付錢）。Bun 固定 1.4.0，Node 22。
 
 | job | 做什麼 | 大約時間 |
 |---|---|---|
 | `server` | build `web/dist`、裝 `chromium-headless-shell`，再 `bun install`、Biome、typecheck、`bun test` | 1 分 |
-| `web` | install、Biome、build、`THIRD_PARTY_NOTICES.md` 是不是最新、typecheck、`node --test`（Chromium） | 5–7 分 |
+| `web` | install、Biome、build、`THIRD_PARTY_NOTICES.md` 是不是最新、typecheck、`bun run test`（Chromium） | 4–5 分 |
 | `mac` | `swift build`、`swift test`（沒有相依套件，不用快取） | 1–2 分 |
 | `app` | `scripts/build-app.sh`，上傳 `Invic-macOS.zip`（artifact 留 3 天） | 2 分 |
 | `real-app` | 等 `app`；下載 zip、開一份筆記、跑 `web/test/*-mac*` | 2.5 分 |
 
-整次大約 7–9 分（`web` 最慢）。網頁的測試只有 Chromium，沒有 WebKit 的模式；WebKit 只有 `real-app` 在 App 的 WKWebView 裡跑到。
+整次大約 6–7 分（`web` 和 `app` → `real-app` 最慢）。所有步驟都用 `bash -o pipefail`（`shell: bash`；有自己 `defaults` 的 job 要再寫一次，不然會換回沒有 pipefail 的 bash，`測試 | tee` 失敗也算過）。網頁的測試只有 Chromium，沒有 WebKit 的模式；WebKit 只有 `real-app` 在 App 的 WKWebView 裡跑到。
 
 **`real-app` 怎麼準備**
 
@@ -610,7 +610,7 @@ GitHub 沒有 `macos-27` 這個標籤：macOS 27 只在「Xcode 27」映像裡�
 - 筆記資料夾叫 `diagram`（`ui-mac.test.mjs` 檢查匯出的名字是 "diagram"，匯出用資料夾的名字），畫布是 `docs/excalidraw/agent-sdk.excalidraw` 的副本。
 - runner 的螢幕只有 1024×768，App 的視窗一開就塞滿；測試前縮成 960×600、放在 (20, 40)。
 - 權限：兩種 runner 上 runner 的程序都已經有 Accessibility（`AXIsProcessTrusted` 是 true），`osascript` 控制 System Events、`mouse.swift` 送出的滑鼠事件都有效。沒有的話那一步會直接失敗並說原因。
-- 之後：截圖、bridge 的 `diagnostics`、`ax-tree.swift` 的輸出（只印出來，不檢查），再確認 SIGTERM 後 Invic 和 `invic-server` 都結束了。截圖等上傳成 artifact `real-app-screens-<runner>`（留 7 天）。最後開 Safari 截一張圖當對照。
+- 之後：截圖、bridge 的 `diagnostics`、`ax-tree.swift` 的輸出（只印出來，不檢查），再確認 SIGTERM 後 Invic 和 `invic-server` 都結束了。截圖等上傳成 artifact `real-app-screens-<runner>`（留 7 天）。
 - `energy-mac.mjs` 是報告不是檢查（它自己的說明），失敗只出 warning。
 
 **已知的紅燈和限制（2026-11-29）**
@@ -619,16 +619,13 @@ GitHub 沒有 `macos-27` 這個標籤：macOS 27 只在「Xcode 27」映像裡�
   - `ui-mac.test.mjs` 7（traffic lights while editing）、`emoji-mac.mjs`、`energy-mac.mjs`：`add_elements` 在 AI 請求之外被拒絕（`TODO: rewrite`）。
   - `ui-mac.test.mjs` 9：Settings 已經不是視窗了（`TODO: rewrite`）。
   - `ui-mac.test.mjs` 8：找 View 選單的「Dark Mode」，現在是 View › Theme › Dark。**這個沒有標 `TODO: rewrite`，這次才發現。**
-  - `ui-mac.test.mjs` 4（拖標題列移動視窗）：往右下拖 (120, 60)，視窗只移了 (84, 60)，兩種 macOS 都一樣，每次都一樣。原因沒查出來（`TitlebarDragArea` 在 mouseDown 時直接 `performDrag`）；可能是 App 的問題，也可能是 runner。
+  - `ui-mac.test.mjs` 4（拖標題列移動視窗）：往右下拖 (120, 60)，視窗只移了 (84, 60)，兩種 macOS 都一樣，視窗縮小後的 4 次 CI 都一樣（縮小前視窗塞滿螢幕，只移了 (82, 2)）。原因沒查出來（`TitlebarDragArea` 在 mouseDown 時直接 `performDrag`）；可能是 App 的問題，也可能是 runner。
   - 通過的：標題列的位置和 Figma 的格線、點工具、Library 開關、Edit 選單（全選、複製、貼上、⌘V、Undo）、File › Export Image…。
-- `web` 有幾個量時間的子測試在 runner 上會失敗，本機（Chromium headless shell 和 Chrome）250/250 都過。在 `macos-26` 偶爾（5 次中 2 次），在 `xcode-27` 幾乎每次。失敗的最上層測試會整個重跑一次（子測試共用一個頁面，不能只重跑一個），每個重跑的都出 warning；`xcode-27` 上重跑常常也失敗。看過失敗的：
-  - 「launched into a note: the app's order of messages never shows Home」：看到 1 幀 Home（`xcode-27` 上 4 次、`macos-26` 上 1 次）。**可能真的會閃一下 Home**（慢的機器上），沒查證。
-  - 「a long name … scrolls on hover」：位置已經回到 0，class 還是 `fade-both`。
-  - 「the header stays while the list scrolls; a hairline only while scrolled」：一開始就有細線。
-  - 「Cancel while the screenshot is taken」（3 秒內沒等到提示）、「a result nobody waits for is ignored」：各一次。
-  - 之後把這些改成等條件而不是固定時間，再拿掉重跑。
+- `web` 在 `xcode-27` 上一直是紅的，在 `macos-26` 上偶爾（6 次中前 2 次）；本機整套跑過一次 250/250（Chromium headless shell），「startup shell and session」那組在本機又跑了 8 次（Chrome 5 次、headless shell 3 次）也都過，其他失敗的那幾組沒有單獨重跑。CI 不重跑：
+  - 「launched into a note: the app's order of messages never shows Home」：看到 1 幀 Home。`xcode-27` 上 6 次中 4 次（每次 1 幀），`macos-26` 上 1 次。**可能是真的問題**（慢的機器上啟動時閃一下 Home），要使用者決定；沒查證。
+  - 量時間的（像是不穩定的測試）：「a long name … scrolls on hover」（位置已經回到 0，class 還是 `fade-both`）、「the header stays while the list scrolls; a hairline only while scrolled」（一開始就有細線）、「Cancel while the screenshot is taken」（3 秒內沒等到提示）、「a result nobody waits for is ignored」。之後改成等條件而不是固定時間。
 - `server`：`get_scene_output_given_back_to_add_elements_draws_the_same_elements` 在 `macos-26` 失敗過一次（文字寬 82.4 和 114.8，像是字型還沒載入就量了），本機 6 次都過。沒有重跑。
-- `xcode-27`（macOS 27）上截圖裡 Invic 的視窗是空白的，但頁面在動（點擊、`diagnostics` 都正常）；同一台 Safari 的頁面背景畫得出來。所以 macOS 27 上靠截圖的檢查都沒驗證；使用者自己的 Mac 是 macOS 27，如果他那邊畫面正常，就是 runner 的問題；沒查證。
+- `xcode-27`（macOS 27）上截圖裡 Invic 的視窗是空白的，但頁面在動（點擊、`diagnostics` 都正常）；`macos-26` 上同樣的步驟截得到畫面。拿 Safari 開一頁本機的 HTML 當對照，兩種 runner 上 Safari 的頁面都是空白，所以沒有結論（那一步拿掉了）。macOS 27 上靠截圖的檢查都沒驗證；使用者自己的 Mac 是 macOS 27，如果他那邊畫面正常，就多半是 runner 的問題。
 - `macos-26` 的截圖裡畫布上的字是襯線字，匯出預覽是正確的字型。沒查證（可能只是截圖時字型還沒載入）。
 - 遠端的雲端分支 `claude/wonderful-ritchie-9g02hh`（舊的 CI、舊筆記）使用者說放棄，不要管。
 
