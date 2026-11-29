@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 # Named, so steps run with -o pipefail (the default bash runs without it): `tests | tee` fails
-# when the tests do
+# when the tests do. A job with its own defaults replaces these, so it names the shell again.
 defaults:
   run:
     shell: bash
@@ -85,6 +85,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
+        shell: bash
         working-directory: web
     steps:
       - uses: actions/checkout@v7
@@ -167,6 +168,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
+        shell: bash
         working-directory: mac
     # No cache: the package has no dependencies to fetch
     steps:
@@ -226,6 +228,7 @@ jobs:
       EXCALIDRAW_APP_PATH: ${{ github.workspace }}/build/Invic.app
     defaults:
       run:
+        shell: bash
         working-directory: web
     steps:
       - uses: actions/checkout@v7
