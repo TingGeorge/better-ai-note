@@ -82,13 +82,6 @@
         transform: scale(0.98);
     }
 }
-/* Settings 1–3: the gear looks pressed while Settings is open. */
-.shell:has(.panel-overlay[data-panel="settings"]) .titlebar .titlebar-settings {
-    background: var(--color-bg-active);
-    color: var(--color-text-primary);
-    box-shadow: inset 0 0 0 100px transparent;
-    transition: none;
-}
 
 /* App / Dialog. */
 .panel {

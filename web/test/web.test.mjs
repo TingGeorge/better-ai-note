@@ -2668,6 +2668,8 @@ test("sidebar open by default, its header buttons, none at Home", async (t) => {
             // Settings open: the gear's pressed look and no hover over it; closed: nothing stays
             await p.click(".titlebar-settings");
             await waitFor(() => exists(".panel"), 3000, "Settings");
+            // The press's fill fades off over the pressed background: read it after
+            await settle();
             const gear = () =>
                 p.evaluate(
                     () =>
@@ -7514,6 +7516,44 @@ test("Settings and Setup check panels", async (t) => {
                 ),
                 true,
             );
+        },
+    );
+
+    await t.test(
+        "the gear looks pressed exactly while Settings is open, also opened and closed fast",
+        async () => {
+            const gearLook = () =>
+                p.evaluate(() => {
+                    const gear = document.querySelector(".titlebar-settings");
+                    return [
+                        gear.classList.contains("active"),
+                        getComputedStyle(gear).backgroundColor,
+                    ];
+                });
+            const pressed = [true, "rgb(236, 236, 240)"];
+            const rest = [false, "rgba(0, 0, 0, 0)"];
+
+            // As fast as the page lets the pointer and keys go: each close lands as soon as the panel is up
+            for (let i = 0; i < 6; i++) {
+                await p.click(".titlebar-settings");
+                await p.click(".panel-close");
+                await p.click(".titlebar-settings");
+                await p.keyboard.press("Escape");
+                await p.click(".titlebar-settings");
+                await p.mouse.click(200, 400);
+            }
+            await p.mouse.move(640, 500);
+            await new Promise((r) => setTimeout(r, 250));
+            assert.equal(await panel(), null);
+            assert.deepEqual(await gearLook(), rest, "closed: the gear at rest");
+
+            await openSettings();
+            assert.deepEqual(await gearLook(), pressed, "Settings open");
+            await close();
+            await openSetup();
+            assert.deepEqual(await gearLook(), rest, "the Setup check is not Settings");
+            await close();
+            assert.deepEqual(await gearLook(), rest);
         },
     );
 

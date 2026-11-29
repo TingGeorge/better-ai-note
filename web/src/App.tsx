@@ -23,6 +23,7 @@ import { Panels } from "./dialogs";
 import { uiStrings } from "./i18n";
 import { installMacPolish } from "./macPolish";
 import { loadLibrary, postNative, type Session } from "./native";
+import type { PanelName } from "./panels";
 import { installPinchZoom } from "./pinchZoom";
 import { Home, Sidebar, StatusBar, TitleBar, useShellState, useSidebarOpen } from "./shell";
 
@@ -109,6 +110,7 @@ export function App({ session }: { session: Session }) {
     const [dirty, setDirtyState] = useState(false);
     const shell = useShellState(session.shellState);
     const [sidebarOpen, toggleSidebar] = useSidebarOpen();
+    const [openPanel, setOpenPanel] = useState<PanelName | null>(null);
     const t = uiStrings;
     useTitlebarHoles();
 
@@ -249,6 +251,7 @@ export function App({ session }: { session: Session }) {
                 title={shownNote?.name ?? "Invic"}
                 edited={!atHome && dirty}
                 sidebarToggle={atHome ? null : { active: showSidebar, onClick: toggleSidebar }}
+                settingsOpen={openPanel === "settings"}
             />
             <div className="shell-main">
                 {/* Keyed by the project: another project starts at its first page, scrolled to the top. */}
@@ -352,7 +355,7 @@ export function App({ session }: { session: Session }) {
                 {atHome && <Home recentNotes={shell.recentNotes} />}
             </div>
             <StatusBar location={shownNote?.location ?? null} claudeCode={shell.claudeCode} />
-            <Panels api={api} shell={shell} />
+            <Panels api={api} shell={shell} onOpenChange={setOpenPanel} />
         </div>
     );
 }

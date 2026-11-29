@@ -162,13 +162,17 @@ function readSidebarOpen(): boolean {
     }
 }
 
-/** `sidebarToggle` is null at Home, which has no sidebar: no toggle then. */
+/**
+ * `sidebarToggle` is null at Home, which has no sidebar: no toggle then. `settingsOpen`: the gear
+ * looks pressed while Settings is open (Settings 1–3).
+ */
 export function TitleBar(props: {
     title: string;
     edited: boolean;
     sidebarToggle: { active: boolean; onClick: () => void } | null;
+    settingsOpen: boolean;
 }) {
-    const { title, edited, sidebarToggle } = props;
+    const { title, edited, sidebarToggle, settingsOpen } = props;
 
     // The traffic lights are the window's own (drawn by macOS); the left part leaves room for them
     // and keeps its width without the toggle, so the title stays centred.
@@ -196,7 +200,7 @@ export function TitleBar(props: {
             <div className="titlebar-right">
                 <button
                     type="button"
-                    className="titlebar-button titlebar-settings"
+                    className={`titlebar-button titlebar-settings${settingsOpen ? " active" : ""}`}
                     aria-label="Settings"
                     onClick={openSettings}
                 >

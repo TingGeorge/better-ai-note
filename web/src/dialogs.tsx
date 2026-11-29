@@ -133,7 +133,12 @@ window.addEventListener(CLOSE_PANEL_EVENT, (e) => {
  * The owner's design: when Claude Code has a problem at launch, the Setup check opens by itself
  * and stays until Claude Code is found. A problem later on only shows in the status bar.
  */
-export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: ShellState }) {
+export function Panels(props: {
+    api: ExcalidrawImperativeAPI | null;
+    shell: ShellState;
+    /** Which panel is up, for the title bar's gear (App.tsx). */
+    onOpenChange: (open: PanelName | null) => void;
+}) {
     const [open, setOpen] = useState<PanelName | null>(null);
     /** "swap": the panel replaces one that was up (Settings' Open Setup), so it only fades in (dialogs.css). */
     const [enter, setEnter] = useState<PanelEnter>("open");
@@ -203,6 +208,13 @@ export function Panels(props: { api: ExcalidrawImperativeAPI | null; shell: Shel
             showRef.current("setup");
         }
     }, [claudeCodeState]);
+
+    // Before paint, so the gear changes in the panel's frame. Not a CSS :has() on the panel: rapid
+    // open/close left WebKit's :has() style stale, the gear looking pressed with no panel up.
+    const { onOpenChange } = props;
+    useLayoutEffect(() => {
+        onOpenChange(open);
+    }, [open, onOpenChange]);
 
     // ⌘W and the window's close button close a panel that may be closed, else the note: the shell
     // decides from this message (CanvasController.windowCloseTarget) and never waits for the page.
