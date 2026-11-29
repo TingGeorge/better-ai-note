@@ -35,7 +35,32 @@
                 "useBlockStatements": "warn",
                 "useConst": "error",
                 "noNestedTernary": "warn",
-                "useNamingConvention": "warn"
+                "useNamingConvention": {
+                    "level": "warn",
+                    "options": {
+                        "strictCase": false,
+                        "conventions": [
+                            {
+                                "selector": {
+                                    "kind": "objectLiteralProperty"
+                                },
+                                "formats": [
+                                    "camelCase",
+                                    "snake_case",
+                                    "CONSTANT_CASE",
+                                    "PascalCase"
+                                ]
+                            },
+                            {
+                                "selector": {
+                                    "kind": "typeProperty"
+                                },
+                                "match": "_*(.+)",
+                                "formats": ["camelCase", "snake_case", "CONSTANT_CASE"]
+                            }
+                        ]
+                    }
+                }
             },
             "suspicious": {
                 "noVar": "warn",
@@ -54,7 +79,12 @@
                 "useHookAtTopLevel": "warn"
             },
             "complexity": {
-                "noExcessiveCognitiveComplexity": "warn"
+                "noExcessiveCognitiveComplexity": {
+                    "level": "warn",
+                    "options": {
+                        "maxAllowedComplexity": 25
+                    }
+                }
             },
             "a11y": {
                 "useButtonType": "warn",
@@ -62,5 +92,30 @@
                 "useSemanticElements": "warn"
             }
         }
-    }
+    },
+    "overrides": [
+        {
+            "includes": ["**/*.css"],
+            "linter": {
+                "rules": {
+                    "complexity": {
+                        "noImportantStyles": "off"
+                    },
+                    "style": {
+                        "noDescendingSpecificity": "off"
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["server/test/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noNonNullAssertion": "off"
+                    }
+                }
+            }
+        }
+    ]
 }
