@@ -604,7 +604,7 @@
     <div class="note" id="c-mcp" style="--c:#4a9eed">
       <h3>Canvas tools <span class="tag t-ok">已定</span></h3>
       <p><code>server/src/canvas/</code>：主檔 <code>index.ts</code>，六個工具在 <code>tools.ts</code>，連 App 的 socket 在 <code>app-socket.ts</code>。工具用 SDK 的 <code>createSdkMcpServer</code>（<code>type: "sdk"</code>）交給 Agent，不另開程式。整個伺服器只開一條連到 App 的 socket。以前的 Swift <code>excalidraw-mcp</code> 已拿掉（<code>1e779fd</code>）。</p>
-      <p><code>get_scene</code> 用 <code>add_elements</code> 吃的格式列出東西：由後往前（z-order），只列不是預設值的樣式，標籤是 <code>label: {id, text, 樣式}</code>，箭頭兩端是 <code>start</code>／<code>end: {id}</code>，還有 <code>frameId</code>；換掉 id 給回 <code>add_elements</code> 畫出來大致一樣（箭頭端點、elbow 箭頭等差異見 handoff），原樣給回 <code>update_elements</code> 不會改到東西。標籤的 id 只給複製用，不能當箭頭的一端或 frame 的 children。<code>update_elements</code> 能改標籤的樣式、把箭頭的一端接到別的東西或斷開、改 <code>frameId</code>；移 frame 時裡面的東西一起移。<code>add_elements</code> 的 frame 可以框住畫布上已有的東西。刪 frame 時裡面的東西留下、移出 frame，和 Excalidraw 自己的刪除一樣。工具還是六個，沒有 <code>zoom_to_fit</code> 參數。<span class="tag t-unv">未驗證</span> 用真的模型試</p>
+      <p><code>get_scene</code> 用 <code>add_elements</code> 吃的格式列出東西：由後往前（z-order），只列不是預設值的樣式，標籤是 <code>label: {id, text, 樣式}</code>，箭頭兩端是 <code>start</code>／<code>end: {id}</code>，還有 <code>frameId</code>；換掉 id 給回 <code>add_elements</code> 畫出來大致一樣（箭頭端點、elbow 箭頭等差異見 handoff），原樣給回 <code>update_elements</code> 不會改到東西。標籤的 id 只給複製用，不能當箭頭的一端或 frame 的 children。<code>update_elements</code> 能改標籤的樣式、把箭頭的一端接到別的東西或斷開、改 <code>frameId</code>；移 frame 時裡面的東西一起移。給沒有標籤的形狀或箭頭 <code>text</code>，會加一個置中、跟著它走的標籤。<code>add_elements</code> 的 frame 可以框住畫布上已有的東西。刪 frame 時裡面的東西留下、移出 frame，和 Excalidraw 自己的刪除一樣。工具還是六個，沒有 <code>zoom_to_fit</code> 參數。<span class="tag t-unv">未驗證</span> 用真的模型試</p>
     </div>
     <div class="note" id="c-stt" style="--c:#4a9eed">
       <h3>STT module <span class="tag t-ok">已定</span></h3>
@@ -672,7 +672,7 @@
       <tr><td><code>src/generate/prompt.ts</code></td><td>小幫手</td><td>組出 <code>rules</code> 和 <code>content</code></td><td><code class="long">buildPrompt({ request, selectedIds, screenshot }): { rules, content }</code></td></tr>
       <tr><td><code>src/generate/agent.ts</code></td><td>小幫手</td><td>啟動 Agent、接畫布工具、檢查工具、可中止、判斷結果</td><td><code class="long">runAgent({ rules, content, sessionStore, resume, model, signal }, runQuery = query): Promise&lt;AgentResult&gt;</code></td></tr>
       <tr><td><code>src/generate/respond.ts</code></td><td>小幫手</td><td>寫一行 log，再回 JSON 和 HTTP 狀態碼</td><td><code class="long">logAndAnswer(entry): Promise&lt;Response&gt;</code></td></tr>
-      <tr><td><code>src/generate/types.ts</code></td><td>型別</td><td>模組裡共用的型別</td><td><code>Model</code>、<code>AgentErrorKind</code></td></tr>
+      <tr><td><code>src/generate/types.ts</code></td><td>型別</td><td>模組裡共用的型別</td><td><code>Model</code>、<code>AgentErrorKind</code>、<code>FailureReason</code>、<code>Ending</code></td></tr>
       <tr><td><code>src/memory/index.ts</code></td><td>主檔</td><td>別的模組只叫兩件事：打開一份筆記的記憶（壓縮還在跑就先等）；一輪做完了，需要就在背景壓縮</td><td><code class="long">openMemory(noteFolder, { signal, onCompactionWait }): Promise&lt;Memory&gt;</code>、<code class="long">compactAfterRound(memory, summarize = writeSummary): Promise&lt;void&gt;</code></td></tr>
       <tr><td><code>src/memory/store.ts</code></td><td>小幫手</td><td>讀寫 <code>memory.jsonl</code>：SDK 的轉接器（從 <code>generate/memory.ts</code> 搬來）、讀出整份、改寫成「一筆摘要 + 留下的幾輪」</td><td><code class="long">openStore(noteFolder): Promise&lt;Memory&gt;</code>、<code class="long">readMemoryFile(noteFolder)</code>、<code class="long">rewriteMemoryFile(noteFolder, { before, summary, keptRounds, mark })</code></td></tr>
       <tr><td><code>src/memory/rounds.ts</code></td><td>小幫手</td><td>把紀錄切成一輪一輪，讀出上下文多大，決定留幾輪</td><td><code class="long">splitRounds(entries): { head, rounds }</code>、<code class="long">contextTokens({ head, rounds })</code>、<code class="long">roundsToKeep({ head, rounds })</code>、<code class="long">rewriteMark(keptRounds)</code></td></tr>
@@ -857,7 +857,7 @@ Authorization: Bearer &lt;token&gt;
 { "status": "done", "message": "我在右邊加了一張長條圖，原本的數字沒動。" }</code></pre>
       <h3 style="margin-top:12px">失敗 <span class="tag t-ok">已定</span></h3>
 <pre><code>4xx / 5xx
-{ "error": "agent_failed", "message": "The agent stopped after 12 steps." }</code></pre>
+{ "error": "agent_failed", "reason": "max_turns", "message": "The agent stopped after 12 steps." }</code></pre>
     </div>
   </div>
 
@@ -880,10 +880,28 @@ Authorization: Bearer &lt;token&gt;
       <tr><td><code>busy</code></td><td>409</td><td>已經有一個 AI 請求在跑</td><td>Failed（按鈕平常已經藏起來）</td></tr>
       <tr><td><code>claude_code_unavailable</code></td><td>503</td><td><code>CLAUDE_CODE_PATH</code> 沒設、Claude Code 啟動失敗，或帳號問題：<code class="long">authentication_failed</code>、<code class="long">oauth_org_not_allowed</code>、<code class="long">account_on_hold</code>、<code class="long">verification_required</code>、<code class="long">cloud_credential_error</code> <span class="tag t-unv">未驗證</span> 真的沒登入時是不是這樣</td><td>Failed，「Open Setup」</td></tr>
       <tr><td><code>unexpected_tools</code></td><td>500</td><td>畫布工具 10 秒內沒接上，或工具清單不是剛好那六個（多了或少了都算）</td><td>Failed</td></tr>
-      <tr><td><code>usage_limit</code></td><td>429</td><td>收到 <code>rate_limit_event</code> 的 <code>rejected</code>，或錯誤是 <code>rate_limit</code>、<code>billing_error</code> <span class="tag t-unv">未驗證</span> 訂閱額度用完實際回哪一個</td><td>Failed，顯示原因</td></tr>
-      <tr><td><code>agent_failed</code></td><td>500</td><td>超過 12 步、中途出錯、記憶檔打不開或格式不認得、這次的對話沒能全部寫進記憶</td><td>Failed，可以再試一次</td></tr>
+      <tr><td><code>usage_limit</code></td><td>429</td><td>Claude Code 自己標成用量上限：<code>api_error</code> 是 <code class="long">usage_limit_reached</code> 或 <code class="long">model_requires_usage_credits</code>（有結果時只看結果的，沒有結果才看錯誤訊息的；Claude Code 2.1.332 的內部欄位，升級後要重查），或錯誤是 <code>billing_error</code>。只有 <code>rate_limit</code> 不算；<code>rate_limit_event</code> 的 <code>rejected</code> 也不算（訂閱登入時每個 429 都是 <code>rejected</code>），只在看到有 error 卻沒標 <code>is_api_error_message</code> 的錯誤訊息時才看它；完全沒有 API 錯誤訊息的（例如沒結果就當掉）不算；正在用額外用量（<code>isUsingOverage</code>）的不算。<code>api_error</code> 是 <code class="long">long_context_credits_required</code> 的算 <code>agent_failed</code>（<code>needs_credits</code>）。<span class="tag t-unv">未驗證</span> 沒有真的用完額度看過。</td><td>Failed，顯示原因</td></tr>
+      <tr><td><code>agent_failed</code></td><td>500</td><td>超過 12 步、中途出錯（包括 API 忙、5xx、斷線）、記憶檔打不開或格式不認得、這次的對話沒能全部寫進記憶；一定帶 <code>reason</code>（見下表）</td><td>Failed，顯示 <code>reason</code> 對應的一句原因；可以再試一次，超過 12 步（<code>max_turns</code>）除外（再試也停在同一步數）</td></tr>
       <tr><td><code>cancelled</code></td><td>499</td><td>App 斷線或按取消（也包括在等記憶整理的時候）。499 借用 nginx 的「用戶端先關了」</td><td>記進 log；App 已經不在等，收不到</td></tr>
     </table>
+  </div>
+
+  <div class="table-box" id="failure-reasons">
+    <h3><code>agent_failed</code> 的原因（<code>reason</code>）</h3>
+    <table>
+      <tr><th>reason</th><th>誰給、什麼時候</th><th>畫面上的字</th></tr>
+      <tr><td><code>unreachable</code></td><td>Swift：server 沒在跑或連不上；server：API 沒有 HTTP 回應（斷線、API 逾時）</td><td>Couldn’t reach the AI.</td></tr>
+      <tr><td><code>server_error</code></td><td>Swift：server 回了不能用的 HTTP（401、404、不是 JSON），或 URLSession 讀不懂回應（<code>badServerResponse</code>、<code>cannotParseResponse</code>）；server：API 5xx</td><td>The AI server had a problem.</td></tr>
+      <tr><td><code>timeout</code></td><td>只有 Swift：<code>URLError.timedOut</code></td><td>The AI took too long.</td></tr>
+      <tr><td><code>overloaded</code></td><td>server：API 529 或 429，或 assistant 錯誤是 <code>overloaded</code>／<code>rate_limit</code>（不算額度用完時）</td><td>The AI is busy right now. Try again in a moment.</td></tr>
+      <tr><td><code>needs_credits</code></td><td>server：對話超過 200K token、要用量額度才能送（Claude Code 的 <code>api_error</code> 是 <code class="long">long_context_credits_required</code>，429）</td><td>This note’s conversation got too long for your plan. Invic shortens its memory when it can — try again. If it keeps happening, start a new note.（有 Try Again：被拒後伺服器馬上把記憶壓到 20 萬以下；壓不下去時字也還是對的）</td></tr>
+      <tr><td><code>crashed</code></td><td>server：<code>runAgent</code> 丟出錯誤，或 Claude Code 沒有結果就結束</td><td>The AI stopped unexpectedly.</td></tr>
+      <tr><td><code>max_turns</code></td><td>server：超過步數上限</td><td>The AI stopped after too many steps.（沒有 Try Again）</td></tr>
+      <tr><td><code>memory_open</code></td><td>server：記憶檔打不開</td><td>Couldn’t open this note’s memory.</td></tr>
+      <tr><td><code>memory_save</code></td><td>server：記憶沒能全部寫入</td><td>Couldn’t save this request to the note’s memory.</td></tr>
+      <tr><td><code>unknown</code>／沒有／不認得</td><td>其他</td><td>The AI request failed.</td></tr>
+    </table>
+    <p><code>message</code> 只進 log；畫面上的字由 <code>reason</code> 決定；沒有 <code>reason</code> 或不認得的顯示 The AI request failed.</p>
   </div>
 
   <div class="rows">
@@ -974,7 +992,7 @@ Authorization: Bearer &lt;token&gt;
     </div>
     <div class="note" id="m-shell" style="--c:#868e96">
       <h3>Swift shell</h3>
-      <p>畫布改了、停 2 秒，或使用者離開這份筆記（切換、⌘W、結束、睡覺前）時，App 把畫布寫進畫布檔；⌘S 是馬上存。</p>
+      <p>畫布改了、停 2 秒，或使用者離開這份筆記（切換、⌘W、結束、Invic 不在前面、睡覺前）時，App 把畫布寫進畫布檔。一直在改沒停下來時，最多 30 秒也會存一次。⌘S 是馬上存。</p>
     </div>
     <div class="note" id="m-server" style="--c:#4a9eed">
       <h3>Bun server (Memory)</h3>
@@ -985,7 +1003,7 @@ Authorization: Bearer &lt;token&gt;
   <div class="rows">
     <div class="row" id="row-onefile"><b>只用一個檔</b><span><span class="tag t-ok">已定</span> 一個 <code>memory.jsonl</code> 就夠：要接續的對話編號直接從檔案裡最後一筆有 <code>sessionId</code> 的讀出來，不用第二個檔。</span></div>
     <div class="row" id="row-newnote"><b>新筆記</b><span><span class="tag t-ok">已定</span> 按 New note 時先用系統的存檔視窗選名字和位置、建好資料夾。否則第一次叫 AI 時記憶沒地方放。</span></div>
-    <div class="row"><b>記憶和存檔</b><span><span class="tag t-ok">已定</span> 記憶在請求當下就寫；畫布在結果套上後幾秒內也會存，關掉前一定會存。只有請求被切換／關閉／結束取消，或存不了時按了 Don't Save，記憶裡才會有畫布檔裡沒有的事。</span></div>
+    <div class="row"><b>記憶和存檔</b><span><span class="tag t-ok">已定</span> 記憶在請求當下就寫；畫布在結果套上後幾秒內也會存，關掉前一定會存。只有請求被切換／關閉／結束取消，或存不了時按了 Don't Save（改動留在 App 的復原副本，下次打開這份筆記會放回來），記憶裡才會有畫布檔裡沒有的事。</span></div>
     <div class="row"><b>不認得的格式</b><span><span class="tag t-ok">已定</span> 永遠不清空：檔案原封不動，這次請求失敗（<code>agent_failed</code>）。例外兩種：最後一行被切斷（App 在寫到一半時結束）就丟掉那一行；整份只有記帳的行、沒有對話（請求在對話開始前就停了），當成空白記憶。</span></div>
     <div class="row"><b>寫到一半失敗</b><span><span class="tag t-ok">已定</span> 把檔案切回寫之前的大小再報錯，SDK 重試時才不會在中間留一行壞的。這次請求結果算 <code>agent_failed</code>，因為 AI 下次不會記得這次。</span></div>
     <div class="row"><b>檔案大小</b><span>記憶檔只放 AI 下次會讀到的內容，不是流水紀錄；不另外設保留期限。實驗：兩次請求、每次一張 94 KB 的 PNG，檔案 275 KB，其中 252 KB 是兩張截圖（各存一次）。之前量到的 490 KB 大部分是 claude.ai 連接器的工具定義，不是圖片。現在 <code>strictMcpConfig</code> 不讓連接器連上，照理不會再有（沒有重新量）。</span></div>
@@ -1063,12 +1081,13 @@ Authorization: Bearer &lt;token&gt;
   </div>
 
   <div class="rows">
-    <div class="row"><b>一輪是什麼</b><span><span class="tag t-ok">已定</span> 使用者的一個請求，加上 AI 為它做的全部事情：工具呼叫、結果、圖片、回答。記憶只在輪與輪之間切，不會把一輪切成兩半。被取消、失敗的請求也算一輪。程式：<code>rounds.ts</code> 的 <code>splitRounds</code>，<code>promptId</code> 換了就是新的一輪；第一輪之前的（我們的摘要、記帳的行）叫 head。</span></div>
+    <div class="row"><b>一輪是什麼</b><span><span class="tag t-ok">已定</span> 使用者的一個請求，加上 AI 為它做的全部事情：工具呼叫、結果、圖片、回答。記憶只在輪與輪之間切，不會把一輪切成兩半。被取消、失敗的請求也算一輪；只有記憶結尾那些因為要用量額度而被拒的請求不算（沒有回答，見「對話太長、要用量額度而被拒」）。程式：<code>rounds.ts</code> 的 <code>splitRounds</code>，<code>promptId</code> 換了就是新的一輪；第一輪之前的（我們的摘要、記帳的行）叫 head。</span></div>
     <div class="row"><b>滿 15 輪</b><span><span class="tag t-ok">已定</span> 最舊的幾輪（通常 10 輪）和舊摘要交給 Summarizer，寫成一段新摘要取代舊的；最新 5 輪原樣留著。上一次壓縮失敗時輪數會超過 15，一樣留 5 輪。</span></div>
     <div class="row"><b>25 萬門檻</b><span><span class="tag t-ok">已定</span> 一輪做完後，上下文超過 25 萬 token 就壓縮，就算還沒滿 15 輪。30 萬是目標上限，不是硬性的：一輪做到一半超過了也不打斷，讓它做完、使用者拿到回答，再壓縮。永遠不在一輪中間壓縮。模型的視窗是 100 萬，超過 30 萬一點不會壞。</span></div>
     <div class="row"><b>門檻先觸發時留幾輪</b><span><span class="tag t-ok">已定</span> 25 萬觸發時還沒滿 15 輪：一樣先留最新 5 輪；留 5 輪還是超過，就少留，但最少留 3 輪。留 3 輪還是超過也接受（30 萬不是硬性上限）。輪數不超過要留的數目時沒東西可丟，不叫 Summarizer。程式：<code>roundsToKeep</code>。</span></div>
+    <div class="row" id="row-needs-credits"><b>對話太長、要用量額度而被拒</b><span><span class="tag t-ok">已定</span> Claude Code 在一次請求超過 20 萬 token、要用量額度時拒絕（<code>agent_failed</code> 的 <code>needs_credits</code>）。被拒的請求不加 usage，25 萬和 15 輪都不會觸發，所以這種請求結束後馬上壓縮，和一輪做完後的壓縮走同一條路（背景跑、不丟例外、記一行 log、等的請求顯示 <b>Organizing memory…</b>）：留最新 5 輪，還是超過就少留，最少 3 輪；目標是 20 萬以下，不是 25 萬。一定至少丟一輪，而且丟的那幾輪裡要有模型呼叫。被拒的請求不算一輪：結尾所有被拒的請求都不留、也不交給 Summarizer；只拿結尾的，中間的不拿。最新 3 輪就超過 20 萬的筆記壓不下去：檔案不動，記一行 <code>compaction_failed</code>，網頁叫使用者一直這樣就開新筆記。認法：壓縮是被拒後馬上跑的，所以最新一輪最後一筆 AI 訊息帶 <code>apiError</code> <code class="long">long_context_credits_required</code>，或是 Claude Code 的 API 錯誤訊息（<code>isApiErrorMessage</code>）而且沒有 <code>apiError</code>，就是被拒的請求，拿掉；更早的結尾幾輪帶這個 <code>apiError</code>、或和沒有 <code>apiError</code> 的最新那輪長得一樣（沒有 <code>apiError</code>、<code>error</code> 相同）也拿掉，碰到第一個不是的就停；只在 <code>needs_credits</code> 的壓縮用。<span class="tag t-unv">未驗證</span> 真的被拒時紀錄上長什麼樣子。</span></div>
     <div class="row"><b>上下文只看改寫之後的呼叫</b><span><span class="tag t-ok">已定</span> 留下來的那幾輪的 usage 是改寫之前量的，還算著當時被丟掉的輪。所以改寫時在摘要那筆加一個欄位 <code>invicLastKeptUuid</code>（最後一筆留下的紀錄），上下文只從它後面的呼叫讀；留下的幾輪一個字都不改。改寫之後還沒有新的模型呼叫（例如下一個請求在模型回答前就取消了）：上下文算不知道，25 萬那條不觸發，只看輪數。</span></div>
-    <div class="row"><b>留下的幾輪有多大</b><span>上下文 = 改寫之後最後一則 AI 訊息的輸入 + 快取讀取 + 快取建立（同一個 <code>message.id</code> 只算一次，全是 0 的不算）。留下的幾輪 = 從它們前面最後一次呼叫到最後一次呼叫，上下文每次變大的量加起來；跨過最後一次改寫的那一步、和上下文變小的地方（更早的改寫）不算，從那裡重新算。少算改寫後第一輪的提問本身（最多一張截圖，約 1.5K），也沒算系統提示、工具和新摘要（約 5K）。這是我們自己的估法（設計沒有規定），在 25 萬的情況才用得到，只有假的測試。</span></div>
+    <div class="row"><b>留下的幾輪有多大</b><span>上下文 = 改寫之後最後一則 AI 訊息的輸入 + 快取讀取 + 快取建立（同一個 <code>message.id</code> 只算一次，全是 0 的不算）。留下的幾輪 = 從它們前面最後一次呼叫到最後一次呼叫，上下文每次變大的量加起來；跨過最後一次改寫的那一步、和上下文變小的地方（更早的改寫）不算，從那裡重新算。少算改寫後第一輪的提問本身（最多一張截圖，約 1.5K），也沒算系統提示、工具和新摘要（約 5K）。這是我們自己的估法（設計沒有規定）。估算在 25 萬時用，要用量額度被拒後也用（那時目標是 20 萬以下）；只有假的測試。</span></div>
     <div class="row"><b>什麼時候跑</b><span><span class="tag t-ok">已定</span> Agent 做完之後馬上自己開始，在背景跑，摘要由 Haiku 寫；不等使用者的下一個請求。壓縮還在跑時使用者送了新請求：請求等它跑完（實測 6.6–8.0 秒）再開始，這樣記憶檔不會同時被兩邊改。等的時候網頁的工作中提示照常（轉圈、Cancel），字換成 <b>Organizing memory…</b>；Agent 一開始就換回平常的字。</span></div>
     <div class="row" id="row-organizing"><b>「Organizing memory…」怎麼傳</b><span><span class="tag t-ok">已定</span> 用已經有的畫布 socket，不加新的連線或端點。<code>generate</code> 交給 <code>openMemory</code> 一個 <code>onCompactionWait</code>：開始等時叫 <code>true</code>，等完（或取消）叫 <code>false</code>。<code>canvas</code> 模組的 <code>showOrganizingMemory</code> 把它當網頁方法 <code>memory_status { organizing }</code> 送給 App，前一則回了（或 1 秒沒回）才送下一則，所以一則沒回不會卡住之後的；外殼原樣轉給網頁。<code>false</code> 在 Agent 啟動前排進去，通常在 Agent 開始前就到（實測如此）；App 1 秒內沒回 <code>true</code> 的話，<code>false</code> 也照送，但可能比 <code>true</code> 先被處理，字就留到這次請求結束。只在 Summarizer 真的在跑時才說：壓縮開頭判斷要不要壓的那一下（幾毫秒）新請求也會等，但不說。網頁只在請求進行中理它，每個請求都從平常的字開始。<code>memory</code> 不碰 <code>canvas</code>；<code>isRunning</code>、<code>busy</code> 不變。約定寫在 <code>CanvasController.swift</code> 開頭。</span></div>
     <div class="row"><b>這一輪沒寫完整</b><span><span class="tag t-ok">已定</span> SDK 把這一輪寫進記憶檔時失敗過（就算後來重試成功）：這一輪做完不壓縮，下一輪再看。</span></div>
@@ -1338,9 +1357,11 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
       <tr><td><code>turns</code></td><td>幾步；沒有結果時是 <code>null</code></td></tr>
       <tr><td><code>durationMs</code></td><td>花多久</td></tr>
       <tr><td><code>model</code></td><td>Claude Code 回報的模型（例如 <code>claude-sonnet-5-5</code>）；<code>/transcribe</code> 是 <code>STT_MODEL</code></td></tr>
+      <tr><td><code>claudeCodeVersion</code></td><td>Claude Code 的版本（例如 2.1.332），取自這次執行的 init 訊息；沒有時用伺服器上一次執行回報的；還沒有任何執行回報過是 <code>null</code>。壓縮那一行也有，在 <code>durationMs</code> 後面。</td></tr>
       <tr><td><code>cacheReadInputTokens</code></td><td>快取讀了多少 token</td></tr>
       <tr><td><code>outcome</code></td><td><code>done</code> 或錯誤種類</td></tr>
-      <tr><td><code>message</code></td><td>AI 最後說的話，或出了什麼錯</td></tr>
+      <tr><td><code>reason</code></td><td><code>agent_failed</code> 的原因代碼（只有 <code>agent_failed</code> 那幾行有）</td></tr>
+      <tr><td><code>message</code></td><td>AI 最後說的話，或出了什麼錯（失敗時只給 log 看，畫面不顯示）</td></tr>
     </table>
   </div>
 
@@ -1350,7 +1371,7 @@ audio = &lt;file part, filename="recording.m4a"&gt;</code></pre>
     <div class="row"><b>哪些不記</b><span>401、404，和 Bun 自己回的 413。log 寫不進去時只印到 stderr，回應照常。</span></div>
     <div class="row" id="row-logwords"><b>記使用者說的話</b><span><span class="tag t-ok">已定</span> 調整提示詞需要它；檔案只在使用者自己的電腦上。</span></div>
     <div class="row"><b>和記憶的差別</b><span>記憶給 AI 讀、跟著筆記走；log 給開發的人看、跟著 App 走。</span></div>
-    <div class="row"><b>壓縮的那一行</b><span><span class="tag t-ok">已定</span> 每次真的壓縮（叫了 Summarizer，或想叫卻出錯）記一行，同一個檔：<code>time</code>、<code>endpoint: "memory"</code>、<code>outcome</code>（<code>compacted</code> 或 <code>compaction_failed</code>）、<code>roundsBefore</code>、<code>roundsAfter</code>、<code>contextTokens</code>（壓縮前）、<code>durationMs</code>、<code>message</code>（出了什麼錯，成功是空的；不放對話內容，筆記只寫資料夾名字，不寫完整路徑）。不用壓縮的輪不記。記憶檔裡有訊息卻一輪都切不出來（例如以後的 Claude Code 不再寫 <code>promptId</code>）：每份筆記記一次 <code>compaction_failed</code>（伺服器重啟後再記一次），不然壓縮會一直默默不做。函式是 <code>log.ts</code> 的 <code>logCompaction</code>。</span></div>
+    <div class="row"><b>壓縮的那一行</b><span><span class="tag t-ok">已定</span> 每次真的壓縮（叫了 Summarizer，或想叫卻出錯）記一行，同一個檔：<code>time</code>、<code>endpoint: "memory"</code>、<code>outcome</code>（<code>compacted</code> 或 <code>compaction_failed</code>）、<code>roundsBefore</code>、<code>roundsAfter</code>、<code>contextTokens</code>（壓縮前）、<code>durationMs</code>、<code>claudeCodeVersion</code>、<code>message</code>（出了什麼錯，成功是空的；不放對話內容，筆記只寫資料夾名字，不寫完整路徑）。不用壓縮的輪不記。記憶檔裡有訊息卻一輪都切不出來（例如以後的 Claude Code 不再寫 <code>promptId</code>）：每份筆記記一次 <code>compaction_failed</code>（伺服器重啟後再記一次），不然壓縮會一直默默不做。函式是 <code>log.ts</code> 的 <code>logCompaction</code>。</span></div>
   </div>
 
   <!-- 8. Old vs new -->

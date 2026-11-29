@@ -6,7 +6,7 @@
 
 ## 一、平台
 
-- **Mac 桌面 App。** 以 [excalidraw-mac](https://github.com/TingGeorge/excalidraw-mac) 為基礎（Swift 外殼 + 系統內建的 WebKit + Excalidraw，MIT 授權）。excalidraw-mac 目前支援 macOS 13 以上。只支援 Apple 晶片，不支援 Intel。
+- **Mac 桌面 App。** 以 [excalidraw-mac](https://github.com/TingGeorge/excalidraw-mac) 為基礎（Swift 外殼 + 系統內建的 WebKit + Excalidraw，MIT 授權）。Invic 只支援 macOS 26 以上（隊友用 26，作者用 27），只支援 Apple 晶片，不支援 Intel。
 - 先前規劃過平板加手寫筆。查證後發現幾個要在真機上才能確認的風險（圈選工具、縮放模糊、大量筆跡的效能、背景執行），所以改做電腦版。
 - 用法和一般畫板一樣：打字、貼圖、拖拉方塊、手繪。
 
@@ -38,13 +38,13 @@ Token 由 App 每次啟動時自動產生並交給伺服器，使用者看不到
 - **畫面**（已用 [Figma](https://www.figma.com/design/5DfsHafSo4iqhnIUUlmVWN/Untitled?node-id=0-1) 定案，圖見 [architecture.html](architecture.html) 的「畫面」）：
   - **整個 App 是一個視窗**，不另外開開始、設定、檢查的視窗。一次開一份筆記。
   - 每個狀態都有三塊：最上面一條細的標題列（側邊欄開關、置中的標題、右邊的設定齒輪）、中間的主區域、最下面一條細的狀態列（右邊顯示 Claude Code 的狀態）。上下兩條的底色和中間一樣，只用很淡的線隔開。
-  - **主區域**：沒開筆記時是首頁（置中的窄欄：New note、Open…、最近的筆記）；開了筆記就是畫布。
+  - **主區域**：沒開筆記時是首頁（置中的窄欄：New note、Open…、最近的筆記）；開了筆記就是畫布。啟動時打開上次結束時開著的筆記；那時在首頁、或筆記不見了，就開在首頁。
   - **側邊欄**：預設收起；打開後只放最近的筆記和 Open Other…，用來切換筆記。最近的筆記（側邊欄和首頁）照最後編輯的時間排，切換筆記不會讓列跳動。
   - **設定和 Setup check 是跳出的面板**，在視窗正中間，後面的內容變淡。面板的規則：全部同一個大小、寬大於高、置中；四邊留白一樣，灰色區塊內的留白一樣；不要擠；內容放不下就上下捲動，標題固定。
   - **Setup check** 是全新的：啟動時 Claude Code 有問題才出現，檢查有沒有裝、有沒有登入、版本夠不夠。
-  - **外觀設定套用到整個 App**，不是只有畫布（excalidraw-mac 原本只套用到畫布）。整個 App 一套風格：字體、字級、圓角、線、陰影、強調色各一種。只做淺色，先不做深色模式（2026-11-28 決定）。
+  - **外觀設定套用到整個 App**，不是只有畫布（excalidraw-mac 原本只套用到畫布）。整個 App 一套風格：字體、字級、圓角、線、陰影、強調色各一種。淺色和深色都照 Figma 做（深色 2026-11-29 照「Dark mode」頁）；主題（跟系統／淺色／深色）管整個 App，包括畫布。
   - 畫布右下角原本的「AI agent connected」標籤拿掉。
-  - **這些畫面全部用 React 做在 `web/` 裡**，和畫布在同一個 WKWebView，取代 AppKit 寫的首頁和設定視窗（`StartWindowController`、`SettingsWindowController`，React 版做好後拿掉）。原因：一套 CSS，整個 App 風格一致；雲端的 agent 能用 headless Chromium 打開畫面和 Figma 比對。畫面要的資料（最近的筆記、設定、Claude Code 狀態）全部經過外殼，用網頁和外殼之間已經有的訊息管道；網頁不直接連伺服器。
+  - **這些畫面全部用 React 做在 `web/` 裡**，和畫布在同一個 WKWebView，取代 AppKit 寫的首頁和設定視窗（`StartWindowController`、`SettingsWindowController`，React 版做好後拿掉）。原因：一套 CSS，整個 App 風格一致；雲端的 agent 能用 headless Chromium 打開畫面和 Figma 比對。畫面要的資料（最近的筆記、設定、Claude Code 狀態、素材庫）全部經過外殼，網頁不直接連伺服器：啟動資料在網頁執行前由外殼放好（`window.__invicSession`），素材庫等 Excalidraw 好了再向 App 的 `__native__/library` 拿（和 `__native__/session` 並排）；之後的變化用網頁和外殼之間的訊息管道。啟動時第一個畫面先由 `index.html` 照同樣的樣子畫出來，React 好了再接手，所以不會閃。
   - 介面文字用英文。App 的名字是 Invic（2026-11-27 定的）；同名產品和商標還沒查。
 
 沒選的做法：
@@ -102,7 +102,7 @@ Token 由 App 每次啟動時自動產生並交給伺服器，使用者看不到
 ## 七、資料儲存
 
 - 筆記內容**僅存於使用者的電腦上**，不做雲端同步。筆記就是電腦上的檔案，用 Finder 管理。
-- **一份筆記是一個一般的資料夾**，裡面兩個檔：畫布檔（標準的 `.excalidraw`，可以拿去別的地方用，裡面沒有我們加的東西）和記憶檔。畫布改了、停 2 秒就自動存進畫布檔（先寫暫存檔再換名）；存不了時才寫 App 自己的復原副本。
+- **一份筆記是一個一般的資料夾**，裡面兩個檔：畫布檔（標準的 `.excalidraw`，可以拿去別的地方用，裡面沒有我們加的東西）和記憶檔。畫布改了、停 2 秒就自動存進畫布檔（先寫暫存檔再換名）。一直在改沒停下來時，最多 30 秒也會存一次。存不了時才寫 App 自己的復原副本，下次打開時放回來。
 - **記憶**：用 Agent SDK 內建的對話紀錄，存的是模型的上下文（文字、工具呼叫、工具結果、圖片）。透過 SDK 的儲存轉接器（`SessionStore`，只要寫 `append` 和 `load` 兩個功能）把它存在筆記的資料夾裡，所以記憶跟著筆記走。伺服器自己仍然不存狀態。
 - **記憶檔只放 AI 下次會讀到的內容**（2026-11-28 決定），所以不設保留期限。
 - **記憶是伺服器裡自己一個模組 `server/src/memory/`**，和 `generate/` 並排（2026-11-28 搬好）。`generate` 只叫它兩件事：打開一份筆記的記憶（`openMemory`）；一輪做完了，需要就壓縮（`compactAfterRound`）。它不往回叫 `generate`；寫摘要的 Haiku 由它自己啟動，不經過 Agent。

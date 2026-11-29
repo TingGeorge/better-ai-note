@@ -460,7 +460,7 @@
     <div class="row"><b>平台</b><span>macOS，只支援 Apple 晶片。</span></div>
     <div class="row"><b>基礎</b><span>excalidraw-mac（Swift 外殼 + 系統內建 WebKit + Excalidraw，MIT），程式搬進這個 repo 改。</span></div>
     <div class="row"><b>不存狀態</b><span>伺服器不存東西，每個請求各自獨立。</span></div>
-    <div class="row"><b>一份筆記</b><span>一個一般的資料夾，裡面兩個檔：畫布檔 <code>&lt;資料夾名&gt;.excalidraw</code>（標準格式，可以拿去別的地方用）和我們的記憶檔 <code>memory.jsonl</code>。畫布改了、停 2 秒就自己存；切換筆記、關閉、結束、App 不在前面、睡覺前也會存，不再問要不要儲存。⌘S 是馬上存。</span></div>
+    <div class="row"><b>一份筆記</b><span>一個一般的資料夾，裡面兩個檔：畫布檔 <code>&lt;資料夾名&gt;.excalidraw</code>（標準格式，可以拿去別的地方用）和我們的記憶檔 <code>memory.jsonl</code>。畫布改了、停 2 秒就自己存；切換筆記、關閉、結束、App 不在前面、睡覺前也會存，不再問要不要儲存。一直在改沒停下來時，最多 30 秒也會存一次。⌘S 是馬上存。</span></div>
     <div class="row"><b>新筆記</b><span>New Note（⌘N）先用系統的存檔視窗選名字和位置，建好空資料夾，再打開。</span></div>
     <div class="row"><b>單獨的 <code>.excalidraw</code></b><span>不在筆記資料夾裡的畫布檔：打開時問要不要「Move into New Folder」（搬進旁邊一個同名的新資料夾），取消就不打開。</span></div>
     <div class="row"><b>沒有另存新檔</b><span>Save As 拿掉了：另存會把畫布和它的記憶分開。</span></div>
@@ -773,7 +773,7 @@
     </div>
     <div class="note" id="note-main" style="--c:#4a9eed">
       <h3>Main area (Home / Canvas)</h3>
-      <p>中間的大區塊。沒開筆記時是首頁：新增（⌘N）、打開（⌘O）和最近的筆記，「View all (N)」在原地展開；開了筆記就是畫布，多了 AI 按鈕。⌘W 或關閉按鈕關掉筆記回首頁；在首頁再關就結束 App。</p>
+      <p>中間的大區塊。沒開筆記時是首頁：新增（⌘N）、打開（⌘O）和最近的筆記，「View all (N)」在原地展開；開了筆記就是畫布，多了 AI 按鈕。⌘W 或關閉按鈕：設定或 Setup check 開著時先關掉面板；沒有面板時關掉筆記回首頁；在首頁再關就結束 App。啟動時自己出現的 Setup check 關不掉，⌘W 這時照沒有面板處理。啟動時打開上次結束時開著的筆記；那時在首頁、或筆記不見了，就開在首頁。</p>
     </div>
     <div class="note" id="note-statusbar" style="--c:#868e96">
       <h3>Status bar</h3>
@@ -813,14 +813,14 @@
   </div>
 
   <div class="rows">
-    <div class="row"><b>怎麼做</b><span>這些畫面全部用 React 做在 <code>web/</code> 裡，和畫布在同一個 WKWebView；AppKit 寫的首頁和設定視窗已經拿掉。一套 CSS，整個 App 一種樣式；雲端的 agent 也能在 headless Chromium 裡打開畫面和 Figma 比對。畫面要的資料（最近的筆記、設定、Claude Code 狀態）全部經過外殼，用網頁和外殼之間已經有的訊息管道；網頁不直接連伺服器。</span></div>
+    <div class="row"><b>怎麼做</b><span>這些畫面全部用 React 做在 <code>web/</code> 裡，和畫布在同一個 WKWebView；AppKit 寫的首頁和設定視窗已經拿掉。一套 CSS，整個 App 一種樣式；雲端的 agent 也能在 headless Chromium 裡打開畫面和 Figma 比對。畫面要的資料（最近的筆記、設定、Claude Code 狀態、素材庫）全部經過外殼，網頁不直接連伺服器：啟動資料在網頁執行前由外殼放好（<code>window.__invicSession</code>），素材庫等 Excalidraw 好了再向 App 的 <code>__native__/library</code> 拿（和 <code>__native__/session</code> 並排）；之後的變化用網頁和外殼之間的訊息管道。啟動時第一個畫面先由 <code>index.html</code> 照同樣的樣子畫出來，React 好了再接手，所以不會閃。</span></div>
     <div class="row"><b>面板的規則</b><span>所有面板一樣大（設計稿 800×584），寬比高大，置中。四邊留白一樣（24），每個灰色區塊的內距一樣（16），寬鬆不擠。放不下時內容上下捲，標題不動。</span></div>
-    <div class="row"><b>設定</b><span>外觀（Theme：跟系統、淺色、深色；深色的樣式先不做）、Claude Code（狀態、位置和 Choose Location…、模型：Haiku／Sonnet／Opus 三段切換，預設 Sonnet）、語音輸入（API base URL、API key、Model、Test）。有關閉按鈕。金鑰存在鑰匙圈，網頁看不到，欄位永遠是空的（顯示圓點或「Not set」）。Test 送半秒靜音給 STT 服務，算一筆很小的計費請求。改了語音的設定，外殼幾秒後重啟伺服器；改模型不用。沒有「AI agent」那一區：外面的 agent 不能用。</span></div>
-    <div class="row"><b>啟動檢查</b><span>三項檢查（找到、登入、版本夠不夠）、安裝指令、「Check Again」。登入用 <code>claude auth status --json</code> 查；版本太舊時登入那一項顯示「Not checked yet」。啟動時有問題就自動打開，沒有關閉按鈕，檢查通過才關得掉。</span></div>
+    <div class="row"><b>設定</b><span>外觀（Theme：跟系統、淺色、深色；整個 App 和畫布一起換）、Claude Code（狀態、位置和 Choose Location…、模型：Haiku／Sonnet／Opus 三段切換，預設 Sonnet）、語音輸入（API base URL、API key、Model、Test）。有關閉按鈕。金鑰存在鑰匙圈，網頁看不到，欄位永遠是空的（顯示圓點或「Not set」）。Test 送半秒靜音給 STT 服務，算一筆很小的計費請求。改了語音的設定，外殼幾秒後重啟伺服器；改模型不用。沒有「AI agent」那一區：外面的 agent 不能用。</span></div>
+    <div class="row"><b>啟動檢查</b><span>三項檢查（找到、登入、版本夠不夠）、安裝指令、「Check Again」。登入用 <code>claude auth status --json</code> 查；版本太舊時登入那一項顯示「Not checked yet」。啟動時有問題就自動打開，沒有關閉按鈕，檢查通過才關得掉。有問題時，每次回到 Invic 會再檢查一次（最多每 30 秒）。</span></div>
     <div class="row"><b>畫布上的 AI</b><span>AI 按鈕在工具列最右邊；選了東西，選取框右上角也有一個小的，輸入框打開就消失。輸入框（文字、麥克風、送出）在選取的下面，沒選就在下方中間。</span></div>
-    <div class="row"><b>AI 做事時</b><span>交出去的東西變淡、加鎖；下方中間顯示「AI is working…」和取消。做完顯示訊息和 Undo（就是畫板的 ⌘Z，不另外做）；失敗顯示訊息和 Try Again，Claude Code 有問題時是 Open Setup。原本右下角的「AI agent connected」拿掉了。</span></div>
+    <div class="row"><b>AI 做事時</b><span>交出去的東西變淡、加鎖；下方中間顯示「AI is working…」和取消。做完顯示訊息和 Undo（就是畫板的 ⌘Z，不另外做）；失敗顯示一句原因（由伺服器或外殼給的原因代碼決定，不顯示原始錯誤）和 Try Again；超過 12 步、額度用完、工具不對、請求格式錯沒有 Try Again（再試也一樣）；Claude Code 有問題時是 Open Setup。原本右下角的「AI agent connected」拿掉了。</span></div>
     <div class="row"><b>語音</b><span>輸入框的麥克風：外殼錄音（第一次會跳 macOS 的權限視窗），麥克風真的開了才顯示錄音中；按停止就送去轉文字，文字放進輸入框，使用者看過按 Send 才送。最長 5 分鐘。錄音中按 Esc 會取消並關掉輸入框。沒設金鑰時一按就提示，不先錄音。<b>沒用真的麥克風和 STT 服務試過。</b></span></div>
-    <div class="row"><b>一套樣式</b><span>整個 App 一種字型、一組字級、一組圓角、一種線色、一種陰影、一種強調色（藍色 <code>#3C69FD</code>；icon 本身是 <code>#3D6BFF</code>，介面的藍深一點點，白字的對比才夠），存成 Figma 變數。只畫了淺色。</span></div>
+    <div class="row"><b>一套樣式</b><span>整個 App 一種字型、一組字級、一組圓角、一種線色、一種陰影、一種強調色（藍色 <code>#3C69FD</code>；icon 本身是 <code>#3D6BFF</code>，介面的藍深一點點，白字的對比才夠），存成 Figma 變數，淺色和深色兩個 mode（強調色 <code>#3C69FD</code> 不變，深色當文字時用 <code>#8FAEFF</code>）。</span></div>
     <div class="row"><b>文字和名字</b><span>介面文字用英文。App 的名字是 Invic（2026-11-27 定的）；設計稿 2026-11-28 也改成 Invic 了。</span></div>
     <div class="row"><b>不做</b><span>帳號和登入畫面、筆記資料庫、用量畫面。筆記就是電腦上的檔案。</span></div>
     <div class="row"><b>Figma</b><span><a href="https://www.figma.com/design/5DfsHafSo4iqhnIUUlmVWN/Untitled?node-id=0-1">設計稿</a>，看「App」頁；舊版本在 archive 頁。設計沒畫到的 14 個狀態，agent 畫在「缺少的畫面」那一頁（匯出在 <code>docs/figma/missing/</code>），使用者還沒同意。匯出的尺寸和元件在 <code>docs/figma/README.md</code>。</span></div>
@@ -843,7 +843,7 @@
     <li>記憶用 Agent SDK 內建的對話紀錄，透過轉接器存在筆記的資料夾裡；每次請求接續這段對話。記憶的程式是伺服器裡自己一個模組 <code>server/src/memory/</code>，和 <code>generate/</code> 並排（2026-11-28 搬好）。壓縮不交給 SDK，由我們的 Memory 模組自己做：記憶永遠是一段摘要加最新幾輪；滿 15 輪時最舊 10 輪和舊摘要交給 Haiku 寫成新摘要，留最新 5 輪；一輪做完後超過 25 萬 token 也壓縮；在回答完之後馬上背景做，不在一輪中間做；25 萬先觸發時留最新 5 輪、超過就少留、最少 3 輪；壓縮還在跑時來了新請求，請求等它跑完（AI 的工作中提示寫「Organizing memory…」）；失敗就每一輪再試，請求照常不受影響（2026-11-28 做好；SDK 的自動壓縮和「在壓縮點裁檔」都拿掉了）。</li>
     <li>AI 可以照記憶把東西還回來。</li>
     <li>語音輸入一開始就做，用 OpenAI 相容格式的 STT API 和使用者自己的金鑰。</li>
-    <li>先不做深色的樣式（2026-11-28）。</li>
+    <li>深色照 Figma「Dark mode」頁做了（2026-11-29）。</li>
     <li>記憶檔只放 AI 下次會讀到的內容，不是流水紀錄：壓縮時舊的幾輪換成摘要，從檔案拿掉。摘要一定留使用者的偏好、筆記的主題、還沒做完的事。不另外設保留期限。看不懂格式的記憶檔永遠不清空，請求改成失敗。</li>
     <li>React 的畫面要的資料（最近的筆記、設定、Claude Code 狀態）全部經過 Swift 外殼，用網頁和外殼之間已經有的訊息管道；網頁不直接連伺服器（2026-11-28）。</li>
     <li>AI 的修改全部做完才一次放上畫布：處理中只有載入動畫；失敗或取消就整份丟掉，畫布不變；成功的話整次修改按一次 ⌘Z 就退回。做法是網頁裡的草稿（<code>web/src/draft.ts</code>，實驗 <code>experiments/draft-apply.mjs</code>）。</li>
