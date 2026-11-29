@@ -11,7 +11,11 @@
 - 兩個 HTML 頁面原本是用不在 repo 裡的腳本產生的：要改就直接改 HTML，圖的原始檔在 `docs/excalidraw/`。2026-11-28 直接在 HTML 裡改了幾個圖上的字，原始檔沒跟著改（頁尾有寫是哪幾個）。
 - Figma（畫面的唯一來源）：<https://www.figma.com/design/5DfsHafSo4iqhnIUUlmVWN/Untitled?node-id=0-1>，file key `5DfsHafSo4iqhnIUUlmVWN`，`App` 頁，22 個畫面：Home 2、Canvas 側邊欄關 10、Canvas 側邊欄開 2、Settings 3、Setup check 5，加元件和設計變數。兩個 Archive 頁是舊版，不要照它們做。另有 agent 畫的「缺少的畫面」頁（見「要使用者決定的事」）。匯出的尺寸、元件、圖示在 `docs/figma/`。
 
-- Biome（2026-11-28）：`web/`、`server/` 用 Biome 排版和檢查（根目錄 `biome.json`，4 空白縮排）；`bun run check`。改縮排的那次 commit 記在 `.git-blame-ignore-revs`，要在 blame 裡略過它：`git config blame.ignoreRevsFile .git-blame-ignore-revs`。要人判斷的 lint 規則（`useBlockStatements`、`noExplicitAny` 等）設成 warn。2026-11-29 清到 0：能讓程式更清楚的直接改（大括號、`type="button"`、`const`、型別、拿掉 `!`），其他在 `biome.json` 放窄的設定（`biome.json` 不能寫註解，理由寫在這裡）：`useNamingConvention` 關掉 `strictCase`（`sttBaseURL`、Excalidraw 的 `excalidrawAPI`），物件和型別的屬性名稱可以是 snake_case／CONSTANT_CASE（物件還可以 PascalCase），因為它們照外面定的名字（MCP 工具和 bridge 訊息名、SDK／API 的 JSON 欄位、和 Mac 共用的錯誤代碼、環境變數、HTTP 標頭）；`noExcessiveCognitiveComplexity` 上限 25（原本 15，被抓的大多 16–21、從上讀到下就懂；遠超過的 5 個（34–254）和 `polishShortcuts`（把 `forEach` 改成迴圈後 28）用 `biome-ignore` 寫理由）；CSS 關掉 `noImportantStyles`（每個 `!important` 都是蓋 Excalidraw 自己的 `!important`）和 `noDescendingSpecificity`（被抓的是設不同屬性的規則，改順序會改到 cascade）；測試（`server/test`、`web/test`）關掉 `noNonNullAssertion` 和 `useDomNodeTextContent`（UI 測試要的是畫面上看到的字，`innerText`）。hook 的 dependency 一個都沒改，刻意不完整的都加了 `biome-ignore` 和理由。
+- Biome（2026-11-28）：`web/`、`server/` 用 Biome 排版和檢查（根目錄 `biome.json`，4 空白縮排）；`bun run check`。改縮排的那次 commit 記在 `.git-blame-ignore-revs`，要在 blame 裡略過它：`git config blame.ignoreRevsFile .git-blame-ignore-revs`。要人判斷的 lint 規則（`useBlockStatements`、`noExplicitAny` 等）設成 warn。2026-11-29 清到 0：能讓程式更清楚的直接改（大括號、`type="button"`、`const`、型別、拿掉 `!`），其他在 `biome.json` 放窄的設定（`biome.json` 不能寫註解，理由寫在這裡）：`useNamingConvention` 關掉 `strictCase`（`sttBaseURL`、Excalidraw 的 `excalidrawAPI`），物件和型別的屬性名稱可以是 snake_case／CONSTANT_CASE（物件還可以 PascalCase），因為它們照外面定的名字（MCP 工具和 bridge 訊息名、SDK／API 的 JSON 欄位、和 Mac 共用的錯誤代碼、環境變數、HTTP 標頭）；`noExcessiveCognitiveComplexity` 上限 25（原本 15，被抓的大多 16–21、從上讀到下就懂；遠超過的 5 個（34–254）和 `polishShortcuts`（把 `forEach` 改成迴圈後 28）用 `biome-ignore` 寫理由）；CSS 關掉 `noImportantStyles`（每個 `!important` 都是蓋 Excalidraw 的 `!important`，或蓋我們自己的動畫：換主題、Reduce Motion）和 `noDescendingSpecificity`（被抓的是寫在更具體的 `:active` 規則後面的基本規則；更具體的那條不管順序都贏）；測試（`server/test`、`web/test`）關掉 `noNonNullAssertion` 和 `useDomNodeTextContent`（UI 測試要的是畫面上看到的字，`innerText`）。hook 的 dependency 一個都沒改，刻意不完整的都加了 `biome-ignore` 和理由。
+
+## 關閉視窗像 Cursor（2026-11-29，使用者要的）
+
+開著筆記時按紅色關閉按鈕（或 File → Close／⌘W）會存好、關掉筆記並收起視窗，一下就好；在首頁按也只收起視窗，App 不再結束，留在 Dock，點 Dock 圖示回到首頁。設定／Setup check 開著時還是先關面板；存不了時照舊跳提示，按 Cancel 留在筆記、視窗不收。結束（Dock → Quit、⌘Q）時開著的筆記下次啟動會再打開；關過視窗再結束就開在首頁（網頁當掉後才按關閉也一樣：那份筆記不會再自己打開）。視窗用 `window.close()` 收起（`isReleasedWhenClosed` 是 false，視窗和 WKWebView 都留著；全螢幕時也照 AppKit 自己的路離開），而且等網頁畫好首頁（兩個 animation frame，最多等 5 秒）才收，為的是回來時不要閃一下舊筆記（有沒有用還沒在 App 裡看過）。視窗收著時從 Finder 或 Open Recent 打開筆記，一開始就顯示視窗。程式：`CanvasController.swift` 的 `windowShouldClose`、`closeWindowOnceHomeShows`、`closeNote(then:)`、`forgetShownNote`、`show()`、`WindowCloseTarget.window`；`AppDelegate.swift` 的 `applicationShouldHandleReopen`。**沒在真的 App 裡點過。**
 
 ## 畫布選單和側邊欄：做好了（2026-11-29，照 Figma「Canvas menu (round 2)」頁，使用者核准）
 
@@ -170,7 +174,7 @@
 - **選單**：Edit 多「Ask AI…」⌘J、「Stop AI Request」（沒有快捷鍵，只在請求進行中可按；按了一定取消，不管網頁怎麼回）；File 多「Show in Finder」；View 多「Show/Hide Sidebar」⌃⌘S，「Dark Mode」換成「Theme」子選單（System／Light／Dark，和 Settings 一樣，打勾跟著存的設定）；Window 多「Bring All to Front」；App 選單多 Services；Open Recent 沒有筆記時「Clear Menu」是灰的。
 - **⌘. 交給網頁**：選單項目就算灰掉也會吃掉快捷鍵（NSMenu 回 true），所以拿掉 ⌘.，讓它照舊取消提示框、在網頁裡等於 Esc；請求進行中網頁自己用 ⌘. 取消（main 的 `ai.tsx`）。
 - **快捷鍵先給選單**：⌃⌘F、⌃⌘S、⌘N、⌘O、⌘,、⌘J 不再先給網頁（以前 ⌃⌘F 被 Excalidraw 拿去開搜尋、⌃⌘S 會觸發它的存檔）。⌘Z、⌘C 這些編輯鍵照舊給網頁。
-- **⌘W／關閉鈕**：網頁在可以關的 Settings／Setup 面板出現、消失時送 `{ type: "panel", open }`（啟動時關不掉的那個 Setup check 算 `false`）。外殼照這個馬上決定：有面板就叫 `close_panel`，沒有就關筆記，在首頁就結束 App。不再等網頁回答，所以網頁卡住也不會誤關筆記。網頁重新載入時當作沒有面板。
+- **⌘W／關閉鈕**：網頁在可以關的 Settings／Setup 面板出現、消失時送 `{ type: "panel", open }`（啟動時關不掉的那個 Setup check 算 `false`）。外殼照這個馬上決定：有面板就叫 `close_panel`，沒有就存好、關掉筆記並收起視窗，在首頁只收起視窗（App 不結束，見「關閉視窗像 Cursor」）。不再等網頁回答，所以網頁卡住也不會誤關筆記。網頁重新載入時當作沒有面板。
 - **Setup check**：App 回到前景時，如果正顯示問題，就安靜地再檢查一次（不閃「checking」），最多 30 秒一次（每次可能跑 `zsh -i -l`）。
 - **全螢幕**：動畫一開始就告訴網頁要去的狀態，標題列的空位不會在動畫後才跳。
 - **換筆記**：先在背景讀新畫布檔（`load_scene_json` 的 JSON 也在背景編），讀完才存目前的筆記，只存一次（以前讀檔前後各存一次，存失敗按 Don't Save 會再問一次）。新筆記：先存、再寫空白畫布、再載入。讀檔時舊筆記還能用、自動存檔照做；這時再開別的筆記、⌘W、⌘Q（登出、關機也是）都會蓋過這次打開。
@@ -249,7 +253,7 @@
 
 還沒做的：
 
-- **在真的 App 裡看畫面、對照 Figma。** 需要螢幕解鎖。到現在所有的 Figma 對照都是無頭 Chrome 的畫面（`docs/figma/built/`）。沒在 App 裡做過的操作：新筆記的存檔視窗、⌘W 回首頁、自動存檔（切換筆記、⌘W、結束時不再問；資料夾不見時的提示）、從 Finder 點兩下開啟、語音、STT 的 Test。
+- **在真的 App 裡看畫面、對照 Figma。** 需要螢幕解鎖。到現在所有的 Figma 對照都是無頭 Chrome 的畫面（`docs/figma/built/`）。沒在 App 裡做過的操作：新筆記的存檔視窗、關閉鈕／⌘W 收起視窗再從 Dock 回到首頁、自動存檔（切換筆記、⌘W、結束時不再問；資料夾不見時的提示）、從 Finder 點兩下開啟、語音、STT 的 Test。
 - `web/test/` 的 `*-mac*` 測試（只能在 CI 跑）標了 `// TODO: rewrite` 的地方還沒改寫。
 - CI（見「環境」）；`docs/excalidraw/` 裡三張圖的原始檔還是舊的標籤（`backend-components`、`backend-generate-flow`、`request-flow`）。
 
@@ -272,7 +276,6 @@
 - **Figma「缺少的畫面」那一頁 14 個 agent 畫的提案**（`docs/figma/missing/`：A1–A4、H1、N1、S1、T1–T3、V1–V4），和沒有設計的狀態自己寫的字串（例如 Claude Code 沒回應、鑰匙圈讀不到金鑰、STT Test 成功、錄音失敗）：都照提案做了。
 - **單獨的 `.excalidraw` 檔**：要先「Move into New Folder」（搬進旁邊一個同名的新資料夾）才能打開。
 - **拿掉 Save As**：另存會把畫布和記憶分開。
-- **在首頁按關閉（⌘W）就結束 App。**
 - **伺服器當掉只自動重啟一次**；因為改設定而重啟之後重新算。
 - **淡化用 35% 白**（設計沒有給數值）。
 - **衝突時以使用者的修改為準**：同一個東西兩邊都改了，AI 對它和綁在它身上的東西的修改都丟掉。
@@ -344,7 +347,7 @@
 - 一個視窗，一次開一份筆記。上面細的標題列（側邊欄開關、標題、設定齒輪），下面細的狀態列（筆記的資料夾、Claude Code 狀態），底色和中間一樣白，只用很淡的線隔開。
 - **啟動不閃**（2026-11-28）：`web/index.html` 裡有一份「啟動外殼」，是第一個畫面的框（標題列、狀態列、首頁固定的部分；從筆記啟動時是那份筆記的畫布框和標題），用和 React 一樣的元素和 class、同一份 CSS，在 JS 跑之前就畫出來；React 掛上時同一次 commit 換掉它。首頁的最近筆記（前 5 列、「View all (N)」、沒有筆記時那一行）外殼也照 `shell.tsx` 畫好，所以首頁第一個畫面就完整；側邊欄的列要用使用者的日期格式，React 掛上時才出現。外殼用 WKUserScript 在文件開始前放進 `window.__invicSession`（`JSON.parse` 一個字串，裡面的東西只是資料，不會被執行；和 `__native__/session` 同樣的內容，fetch 留著給沒有它的時候；網頁讀完就刪掉），同一段也設好紅綠燈結束的位置。素材庫不在 session 裡（大的素材庫不拖慢第一個畫面）：Excalidraw 要的時候網頁才拿 `GET __native__/library`，存檔前它也再拿一次來套上改動（以前每次都給它啟動時那一份，同一次開 App 裡第二次加進素材庫會把第一次加的弄丟；測試「two library adds in a row」）。從筆記啟動時，畫布那塊在 Excalidraw 準備好之前維持外殼的顏色（深色主題是 `<html data-theme="dark">` 下的 `#121212`），Excalidraw 的「Loading scene…」藏起來，Excalidraw 一開始就用那個主題（`theme` prop，`toggleTheme: true` 讓主題開關還在）。從 Finder 打開筆記啟動時，ShellState 的 `opening` 讓網頁先顯示那份筆記的畫布，不經過首頁；打不開就回首頁。`web/test/web.test.mjs` 的「startup shell and session」在外殼和 React 的畫面不一樣時（包括首頁的列）、或從開始到 ready 有任何一格畫布變色、出現 Loading、主題不對時會失敗。
 - 視窗一開始用存好的主題的外觀：d6c383a 收回過（那時首頁只有淺色），做深色模式時重做了（見「深色模式」）。「啟動時打開上次的筆記」做好了：那份筆記傳給 `CanvasController(opening:)`，再像 Finder 那樣打開（見「Swift 外殼的使用體驗」）。
-- 筆記是資料夾：New Note 先用系統的存檔視窗選名字和位置；Open 可以選資料夾或裡面的畫布檔。⌘W 關掉筆記回首頁，在首頁再關就結束 App。
+- 筆記是資料夾：New Note 先用系統的存檔視窗選名字和位置；Open 可以選資料夾或裡面的畫布檔。關閉鈕或 ⌘W 存好、關掉筆記並收起視窗，在首頁也只收起視窗；App 留在 Dock，點圖示回到首頁，結束用 Dock 的 Quit 或 ⌘Q。
 - 側邊欄開著筆記時預設打開（2026-11-29 起，見最上面「畫布選單和側邊欄」），首頁沒有；放最近的筆記（最多 50 個），上面「Notes」旁有 ＋（New Note…）和資料夾（Open…）。側邊欄和首頁的最近筆記都照最後編輯（存檔）的時間排，像 Apple Notes：點一列切換筆記不會讓列跳動，改過（自動存檔）後那份才排到最上面；側邊欄的時間也是最後編輯的時間。（這個排序只有單元測試驗證過，沒有在真的 App 裡檢查。）首頁是置中的窄欄。
 - 設定和 Setup check 是跳出的面板：同一個大小（800×584）、置中、四邊留白一樣、放不下就上下捲。Claude Code 有問題時 Setup check 啟動就打開，檢查通過之前關不掉。
 - 介面文字用英文。使用者很在意風格統一、不要大色塊、要簡約。

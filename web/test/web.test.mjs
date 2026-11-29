@@ -7711,7 +7711,7 @@ test("the Setup check at launch is no panel ⌘W closes", async () => {
         const { panel, setState } = panelHelpers(h);
         const panelUp = () => h.messages.filter((m) => m.type === "panel").at(-1)?.open;
         await waitFor(async () => (await panel()) === "setup", 3000, "Setup at launch");
-        assert.equal(panelUp(), false, "it may not be closed: ⌘W closes the note or quits");
+        assert.equal(panelUp(), false, "it may not be closed: ⌘W closes the note or the window");
         await setState(panelShellState(panelClaudeCode("found")));
         await waitFor(() => panelUp() === true, 3000, "found: now it may be closed");
     } finally {

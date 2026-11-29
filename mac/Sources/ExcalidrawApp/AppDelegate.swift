@@ -362,7 +362,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// Clicking the Dock icon with the window hidden (closed with its close button or ⌘W): Home,
     /// since closing closed the note too.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { canvas?.show() }
+        // The window itself: an alert shown without it counts as a visible window
+        if canvas?.window.isVisible == false { canvas?.show() }
         return true
     }
 

@@ -259,7 +259,7 @@
 //   { type: "panel"; open: boolean }  A Settings or Setup check panel that may be closed came up
 //                                     (true) or is gone, or may no longer be closed (false); once
 //                                     at start. ⌘W and the close button close it (close_panel)
-//                                     while it is up, else the note, at Home Invic. The launch
+//                                     while it is up, else the note and the window. The launch
 //                                     Setup check that stays until Claude Code is found counts as
 //                                     false. A page that loads anew counts as false until it says.
 //   ready, library, appearance, themePreference, editState, aiSend, aiCancel: as in
@@ -506,8 +506,15 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     func show() {
+        let wasClosed = !window.isVisible
         window.makeKeyAndOrderFront(nil)
         repositionTrafficLights()
+        // Back after the close button: a close in full screen may have ended without its
+        // did-exit call, and the page still lays out its title bar for full screen
+        if wasClosed {
+            fullScreenTarget = nil
+            sendDocumentInfo()
+        }
     }
 
     /// The traffic lights, found anew each time: AppKit may replace them (the zoom button, with
@@ -1070,6 +1077,10 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         // An earlier open still reading its drawing is overtaken
         guard let thisOpen = switching.startOpen() else { return completion(nil) }
 
+        // From Finder or Open Recent with the window closed: shown now, not only once loaded, so
+        // a slow load is not invisible
+        show()
+
         let finish = { (error: BridgeError?) in
             // Overtaken: the newer open, Close or Quit ends the switch
             guard self.switching.isCurrent(thisOpen) else { return completion(nil) }
@@ -1245,21 +1256,32 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 // waited for this switch (reopenAfterReload), so `opening` ends here, with Home
                 self.endOpening()
             }
-            guard ok, let file = self.file else { return }
+            guard ok else { return }
 
-            // Otherwise the agent keeps running, and its canvas tools act on the next note
-            self.aiRequest?.cancel()
-            self.voiceInput.cancel()
-            self.store.documentClosed(file)
-            self.store.noteShown(nil)
-            self.reopen = .none
-            self.call("new_scene") { _ in }
-            self.file = nil
-            self.dirty = false
-            self.updateTitle()
-            self.pushShellState()
+            // Also when the page's process ended during the save: it took the note (Don't Save
+            // kept its changes in the recovery copy), and the reloaded page would open it again
+            self.forgetShownNote()
+            if let file = self.file {
+                // Otherwise the agent keeps running, and its canvas tools act on the next note
+                self.aiRequest?.cancel()
+                self.voiceInput.cancel()
+                self.store.documentClosed(file)
+                self.call("new_scene") { _ in }
+                self.file = nil
+                self.dirty = false
+                self.updateTitle()
+                self.pushShellState()
+            }
             closed()
         }
+    }
+
+    /// A close the user asked for forgets the note shown: neither a page reloading after its
+    /// process ended nor the next launch opens it again.
+    private func forgetShownNote() {
+        noteToReopen = nil
+        reopen = .none
+        store.noteShown(nil)
     }
 
     /// Before closing the note or replacing it with another one: save it, without asking. Only a
@@ -1636,21 +1658,69 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             return false
         }
 
+        // false never beeps: performClose only beeps for a window without a close button
         switch windowCloseTarget(panelOpen: panelOpen, noteOpen: hasDocument) {
         case .panel:
             call("close_panel") { _ in }
-            return false
         case .note:
             // Hidden only once closed: a failed save asks in a sheet, and its Cancel keeps the note
-            closeNote { self.window.close() }
-            return false
+            closeNote { self.closeWindowOnceHomeShows() }
         case .window:
-            // An open still reading its drawing would show the window again with that note
+            // An open still reading its drawing, or a note the page's process ended with, would
+            // show the window again with that note
             _ = switching.dropOpenBeingRead()
+            forgetShownNote()
             endOpening()
-            return true
+            closeWindowOnceHomeShows()
+        }
+        return false
+    }
+
+    /// Closes the window once the page has painted Home (two animation frames after the calls
+    /// sent before), so the Dock brings back no frame of the note. Later, never inside a sheet's
+    /// completion. A page that hangs gets pageAnswerTimeout; one loading anew has nothing to paint.
+    private func closeWindowOnceHomeShows() {
+        let twoFrames = "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        answerWithin(Self.pageAnswerTimeout, else: ()) { done in
+            guard self.ready else {
+                return DispatchQueue.main.async { done(()) }
+            }
+
+            self.webView.callAsyncJavaScript(twoFrames, arguments: [:], in: nil, in: .page) { _ in done(()) }
+        } then: { _ in
+            self.closeWindowIfStillHome()
         }
     }
+
+    private func closeWindowIfStillHome() {
+        // The alert whose Don't Save closed the note may still be going away: once it is gone
+        if window.attachedSheet != nil {
+            // Already waiting: one observer only, or a stale one would close the window at Home
+            // after every later sheet
+            guard sheetEndObserver == nil else { return }
+
+            sheetEndObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didEndSheetNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let observer = self.sheetEndObserver else { return }
+
+                    NotificationCenter.default.removeObserver(observer)
+                    self.sheetEndObserver = nil
+                    self.closeWindowIfStillHome()
+                }
+            }
+            return
+        }
+
+        // A note opened meanwhile: the window stays
+        guard !hasDocument, !isSwitching, window.isVisible else { return }
+
+        window.close()
+    }
+
+    /// Waits for the sheet up when the window was to close (closeWindowIfStillHome).
+    private var sheetEndObserver: NSObjectProtocol?
 
     /// The page shows a Settings or Setup check panel that may be closed (its "panel" message).
     private var panelOpen = false
