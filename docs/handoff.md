@@ -2,6 +2,37 @@
 
 更新：2026-11-28（第 1–8 部分寫完之後）；2026-11-29 加了 AI 失敗的原因代碼，同一天改成照 Claude Code 自己的 `api_error` 判斷用量上限，之後又照審查修正了這個規則、加了 `needs_credits`、log 每一行加了 Claude Code 的版本；之後 `needs_credits` 會馬上壓縮記憶，所以又有 Try Again。給接手的人（或壓縮後的 Claude）看：現在做到哪、還沒驗證什麼、要使用者決定什麼、設計文件裡沒有的東西。
 
+## 先看這裡：2026-11-30 早上的進度
+
+main 在 `a0bb97f`，CI 在 macOS 26 和 27 全綠（run 46301608353）。`build/Invic.app` 是這一版，使用者的 Mac 上跑的就是它。
+
+**這一晚做完、推上 main 的**（細節在下面各自的段落）：
+- CI：real-app 和 web 的紅燈修好；開機閃 Home、字型（打開筆記用備用字、AI 量錯字寬）兩個真 bug 修好。
+- STT 網址：基礎網址、完整端點、帶 `?api-version=` 的都接受。
+- 語音轉換中：麥克風變轉圈、提示字掃光、文字淡入（Figma「缺少的畫面」V1b）。
+- 提示詞：問題答在畫布上，回覆只說放在哪；每個請求最後附 `prompts/reminder.txt`；取消的請求不接著做、不再提起。
+- AI 的虛線框：請求開始時不猜位置，AI 畫下第一筆才出現並跟著長大；做完沒完整露出就最少量地移過去（Figma 頁「AI placeholder follows the result」）。
+- 設定的 API base URL、Model 欄位：單行，太長時可以橫向捲動。
+- AI 輸入框：會換行、最多長到 5 行再捲動；有選東西時往下長，沒選時往上長；Enter／⌘Enter 送出，Shift／⌥Enter 換行（Figma 頁「AI input grows」）。
+- `diagnostics` 多了 `devicePixelRatio`、`canvasBackingRatio`、`visibilityState`（查字糊用）。
+
+**等使用者回來一起做（要用全螢幕操作，需要他按允許）：**
+- 在真的 App 裡看：輸入框長高（含 ⌥Return 在 WKWebView 裡有沒有被 macOS 先攔走）、設定欄位貼長網址時的捲軸、語音轉換中的轉圈和掃光。
+- 用一個真的 AI 請求確認取消過的請求不會被拿出來講（花一次額度，先問他）。
+- 重新 build 的 App 第一次讀鑰匙圈時 macOS 會跳 SecurityAgent，要他按允許。
+
+**還沒解決：畫布上的字靜止時變糊。** 使用者說打開筆記、加東西之後，或放著一陣子不碰，字會變糊（移動時糊是刻意的）。Codex 讀程式碼推的原因（沒證實）：
+1. 雙指縮放用的 `shouldCacheIgnoreZoom` 被讀進來的筆記寫回 `true`，或 `gesturestart` 後沒有 `gesturechange` 時計時器沒啟動（`bridge.ts` 的 `loadSceneJson`、`pinchZoom.ts`）。
+2. 打開時自動縮放到比較小。
+3. 字型超過 3 秒才載好，沒觸發重畫。
+4. 換螢幕倍率時 Excalidraw 的文字快取沒更新。
+
+2026-11-30 讀到的當下狀態是 `zoomFromCache: false`，所以「放著就變糊」可能是 WebKit 在視窗不在前景時丟掉了畫布的清晰版本。下一步：使用者看到糊時，用 `node web/test/bridge-call.mjs "$HOME/Library/Application Support/Invic/bridge.sock" diagnostics` 讀 `canvasBackingRatio` 對 `devicePixelRatio`、`zoomFromCache`、`visibilityState`，確定是哪一種再修（多半是視窗重新看得到時叫畫布重畫或清文字快取）。這是機制性的修改，這週可以交給 Codex。
+
+**使用者決定不做的（不要再提）：** 多視窗；File 選單裡 macOS 自己加的「Close All」。
+
+**這週的分工（只到 2026-12-06）：** 見記憶 `codex-task-routing`。
+
 設計在這幾份，這份筆記不重複細節：
 
 - [architecture.html](architecture.html)：整體、畫面、已經決定和還沒決定的、實測過的。
