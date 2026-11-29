@@ -31,7 +31,9 @@
          classes, styled by the page's own stylesheet), painted before the page's script has run.
          React replaces it when it mounts. web/test/web.test.mjs fails if the two drift apart. -->
     <div id="root">
-      <div class="shell" aria-hidden="true" inert>
+      <!-- Unseen until the script below has picked the first screen: on a busy Mac the browser
+           can paint while it is still reading this markup, which is Home titled "Invic". -->
+      <div class="shell" aria-hidden="true" inert style="visibility: hidden">
         <header class="titlebar">
           <div class="titlebar-left">
             <button type="button" class="titlebar-button titlebar-sidebar-toggle" id="startup-toggle"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M4 2.75H12C13.2426 2.75 14.25 3.75736 14.25 5V11C14.25 12.2426 13.2426 13.25 12 13.25H4C2.75736 13.25 1.75 12.2426 1.75 11V5C1.75 3.75736 2.75736 2.75 4 2.75Z"/><path d="M6 3V13"/></svg></button>
@@ -63,6 +65,10 @@
       // The shell's first screen, from the startup data the app sets before this page runs
       // (window.__invicSession, see native.ts). Without it (the page opened outside the app): Home.
       (() => {
+        // First, so the shell still shows if a step below fails: nothing is painted before this
+        // script ends anyway.
+        document.querySelector("#root > .shell").style.removeProperty("visibility");
+
         const shell = window.__invicSession?.shellState || {};
         const note = shell.note || shell.opening;
         let sidebarOpen = true;

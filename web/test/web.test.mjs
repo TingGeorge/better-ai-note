@@ -2042,12 +2042,17 @@ test("startup shell and session", async (t) => {
         );
     });
 
-    /** Counts the frames that showed Home, from before the first paint on. */
-    const countHomeFrames = () => {
-        window.__homeFrames = 0;
+    /**
+     * Records the frames that showed Home, from before the first paint on: whose Home (the startup
+     * shell's has an id) and whether the page was still being read. Shown, not just there: the
+     * startup shell's markup has Home, unseen until its script has removed it.
+     */
+    const recordHomeFrames = () => {
+        window.__homeFrames = [];
         const tick = () => {
-            if (document.querySelector(".home")) {
-                window.__homeFrames++;
+            const shown = document.querySelector(".home");
+            if (shown?.checkVisibility({ visibilityProperty: true })) {
+                window.__homeFrames.push({ id: shown.id, readyState: document.readyState });
             }
             requestAnimationFrame(tick);
         };
@@ -2059,7 +2064,7 @@ test("startup shell and session", async (t) => {
         const h = await startHarness({
             session: { shellState: launching },
             inject: true,
-            init: countHomeFrames,
+            init: recordHomeFrames,
         });
         t.after(() => h.close());
         const scene = { type: "excalidraw", version: 2, elements: [], appState: {}, files: {} };
@@ -2069,7 +2074,7 @@ test("startup shell and session", async (t) => {
         ok(await h.call("set_shell_state", { ...home, note: opening, opening: null }));
         await frames();
 
-        assert.equal(await h.page.evaluate(() => window.__homeFrames), 0);
+        assert.deepEqual(await h.page.evaluate(() => window.__homeFrames), []);
         assert.equal(
             await h.page.evaluate(() => document.querySelector(".titlebar-title").textContent),
             "Trip plan",
@@ -2953,8 +2958,13 @@ test("the project sidebar: header, order, paging, fixed header, long names", asy
                     () =>
                         getComputedStyle(document.querySelector(".shell-sidebar-label")).boxShadow,
                 );
+            // The second click scrolled the list to reach Show more (the hairline then comes with
+            // the next frame's scroll event): back at the top, it goes again.
+            await p.evaluate(() => {
+                document.querySelector(".shell-sidebar-list").scrollTop = 0;
+            });
+            await waitFor(async () => (await hairline()) === "none", 3000, "no hairline at first");
             const header = await box(".shell-sidebar-label");
-            assert.equal(await hairline(), "none");
             assert.equal((await box(".shell-sidebar-list")).y, 40 + 38, "the list starts at 38");
 
             await p.evaluate(() => {
@@ -3027,7 +3037,12 @@ test("the project sidebar: header, order, paging, fixed header, long names", asy
             await wait(300);
             assert.equal(await nameX(), 0, "still during the first 500 ms");
             await waitFor(async () => (await nameX()) < 0, 1500, "scrolling");
-            assert.equal(await nameClass(), "shell-sidebar-project fade-both");
+            // The slide starts at once, the fade with React's next render
+            await waitFor(
+                async () => (await nameClass()).endsWith("fade-both"),
+                1000,
+                "both faded",
+            );
             // ~30 px/s to the end, which then shows, faded only at the start
             await waitFor(
                 async () => (await nameClass()).includes("fade-start"),
@@ -3044,8 +3059,9 @@ test("the project sidebar: header, order, paging, fixed header, long names", asy
             await p.hover(".shell-sidebar-project");
             await waitFor(async () => (await nameX()) < -5, 2500, "scrolling again");
             await p.mouse.move(640, 400);
-            await waitFor(async () => (await nameX()) === 0, 1000, "eased back");
-            assert.equal(await nameClass(), "shell-sidebar-project fade-end");
+            // The fade changes once the slide has finished, a moment after it reaches 0
+            await waitFor(async () => (await nameClass()).endsWith("fade-end"), 2000, "eased back");
+            assert.equal(await nameX(), 0);
         },
     );
 
@@ -5325,12 +5341,16 @@ test("AI requests", async (t) => {
         await openInput();
         await p.keyboard.type("Never mind");
         const before = sends().length;
-        // Enter starts the request; Cancel is pressed before the screenshot is ready
-        await p.evaluate(() => {
+        // Enter starts the request; Cancel is pressed before the screenshot is ready. In one
+        // evaluate: between two round trips the screenshot can be done and aiSend gone, and then
+        // the Cancel is the app's to answer.
+        await p.evaluate(async () => {
             const input = document.querySelector(".ai-input input");
             input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            // React draws the pill in a microtask; the screenshot needs tasks
+            await Promise.resolve();
+            document.querySelector(".ai-pill-cancel").click();
         });
-        await p.evaluate(() => document.querySelector(".ai-pill-cancel").click());
         await waitFor(() => exists(".ai-toast"), 3000, "toast");
         assert.deepEqual(await toast(), {
             message: "Cancelled. Nothing on the canvas was changed.",
