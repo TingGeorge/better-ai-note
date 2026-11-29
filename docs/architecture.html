@@ -742,7 +742,7 @@
         <rect x="34" y="114" width="190" height="292" rx="10" fill="#ffffff" stroke="#868e96" stroke-width="2" stroke-dasharray="8 6"/>
         <text x="129" y="234" font-size="18" font-weight="700" text-anchor="middle">Sidebar</text>
         <text x="129" y="258" font-size="15" text-anchor="middle">open by default</text>
-        <text x="129" y="280" font-size="15" text-anchor="middle">recent notes</text>
+        <text x="129" y="280" font-size="15" text-anchor="middle">project notes</text>
       </a>
 
       <a href="#note-main">
@@ -781,7 +781,7 @@
     </div>
     <div class="note" id="note-sidebar" style="--c:#868e96">
       <h3>Sidebar</h3>
-      <p>開著筆記時預設打開（關掉後會記得），首頁沒有。左邊一條窄清單：最上面「Notes」右邊有兩個小按鈕，＋（New Note…）和資料夾（Open…），下面是最近的筆記。一次只開一份筆記，從這裡切換。</p>
+      <p>開著筆記時預設打開（關掉後會記得），首頁沒有。列的是開著的筆記所在的「專案」：筆記資料夾的上一層資料夾，像 Cursor。最上面是那個資料夾的名字，右邊有兩個小按鈕，＋（New Note…，新筆記放進同一個資料夾）和資料夾（Open…）；名字太長時尾巴淡出，滑過時慢慢捲到看得到結尾再回來。下面是那個資料夾裡的每一份筆記（不含更深的資料夾），照最後編輯的時間排，一次 10 份，「Show more」再多 10 份；清單捲動時標頭不動。一次只開一份筆記，從這裡切換。</p>
     </div>
     <div class="note" id="note-dialog" style="--c:#8b5cf6">
       <h3>Dialog</h3>
@@ -799,8 +799,8 @@
       <figcaption>畫布：選了東西，角落出現小 AI 按鈕。</figcaption>
     </figure>
     <figure>
-      <a href="images/screen-sidebar.png"><img src="images/screen-sidebar.png" width="1728" height="989" loading="lazy" alt="Canvas with the sidebar open, showing recent notes"></a>
-      <figcaption>側欄打開：最近的筆記。</figcaption>
+      <a href="figma/project-sidebar/P1-project-sidebar-light.png"><img src="figma/project-sidebar/P1-project-sidebar-light.png" width="1728" height="989" loading="lazy" alt="Canvas with the sidebar open, listing the notes of the open note's project folder"></a>
+      <figcaption>側欄打開：開著的筆記所在資料夾（專案）的筆記。</figcaption>
     </figure>
     <figure>
       <a href="images/screen-settings.png"><img src="images/screen-settings.png" width="1728" height="989" loading="lazy" alt="Settings dialog over the dimmed window"></a>
@@ -979,7 +979,7 @@
     <a href="excalidraw/agent-sdk.excalidraw">excalidraw/agent-sdk.excalidraw</a>、
     <a href="excalidraw/request-flow.excalidraw">excalidraw/request-flow.excalidraw</a>、
     <a href="excalidraw/app-screens.excalidraw">excalidraw/app-screens.excalidraw</a>。
-    2026-11-28 直接在這頁改了「一次 AI 請求」第 5 步的字（<code>on a draft</code>）和第 6 步的字（<code>compact if long</code>），2026-11-29 改了「畫面」圖上側邊欄的字（<code>open by default</code>），原始檔還是舊的字。
+    2026-11-28 直接在這頁改了「一次 AI 請求」第 5 步的字（<code>on a draft</code>）和第 6 步的字（<code>compact if long</code>），2026-11-29 改了「畫面」圖上側邊欄的字（<code>open by default</code>、<code>project notes</code>），原始檔還是舊的字。
   </footer>
 
 </main>
