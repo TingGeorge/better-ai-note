@@ -3878,6 +3878,22 @@ test("macOS polish", async (t) => {
                     .map((row) => getComputedStyle(row).display),
             );
             assert.deepEqual(themeRows, ["none"], "no ⌥⇧D row: the theme is the app's");
+            const links = await p.evaluate(() =>
+                [...document.querySelectorAll(".HelpDialog__header a")]
+                    .filter((a) => getComputedStyle(a).display !== "none")
+                    .map((a) => [a.textContent, a.href, !!a.querySelector("svg")]),
+            );
+            assert.deepEqual(
+                links,
+                [
+                    [
+                        "Found an issue? Submit",
+                        "https://github.com/TingGeorge/better-ai-note/issues",
+                        true,
+                    ],
+                ],
+                "only our issues link: no Documentation, blog or YouTube",
+            );
             assert.ok(help.top >= 60, `dialog top ${help.top}`);
             assert.ok(
                 help.keys.every((k) => !/^(Ctrl|Cmd|Shift|Alt|Option)$/.test(k)),

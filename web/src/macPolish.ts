@@ -235,6 +235,10 @@ function onPointerOver(e: PointerEvent) {
 /** Excalidraw's English label for its theme shortcut in the Help dialog. */
 const HELP_THEME_LABEL = "Toggle light/dark theme";
 
+/** Help's "Found an issue? Submit" link: Excalidraw's issues, pointed at ours. */
+const EXCALIDRAW_ISSUES_URL = "https://github.com/excalidraw/excalidraw/issues";
+const INVIC_ISSUES_URL = "https://github.com/TingGeorge/better-ai-note/issues";
+
 const CLOSE_ICON =
     '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
@@ -275,6 +279,15 @@ function polishDialogs(root: ParentNode) {
         const isThemeRow = row.firstElementChild?.textContent === HELP_THEME_LABEL;
         if (isThemeRow && row.style.display !== "none") {
             row.style.display = "none";
+        }
+    }
+    // Help's links: only "Found an issue? Submit", to our issues; Documentation, the blog and YouTube
+    // are Excalidraw's own. Hidden and re-pointed, not removed: React owns them.
+    for (const link of root.querySelectorAll<HTMLAnchorElement>(".HelpDialog__header a")) {
+        if (link.href === EXCALIDRAW_ISSUES_URL) {
+            link.href = INVIC_ISSUES_URL;
+        } else if (link.href !== INVIC_ISSUES_URL && link.style.display !== "none") {
+            link.style.display = "none";
         }
     }
     // Mermaid dialog: keep the commas out of the links ("Flowchart, Sequence, Class").
