@@ -409,7 +409,10 @@ function ProjectName(props: { name: string }) {
     const [phase, setPhase] = useState<MarqueePhase>("rest");
     const reducedMotion = useReducedMotion();
 
-    // Measured before the paint, and again when the name or its font changes its width
+    // Measured before the paint, and again when the name or its font changes its width. A new name
+    // is measured before its first paint too: the observer's answer would come a frame late, with
+    // the last name's fade (and tooltip) on it.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: props.name re-runs it: see the comment above
     useLayoutEffect(() => {
         const clipped = clip.current;
         const name = text.current;
@@ -422,7 +425,7 @@ function ProjectName(props: { name: string }) {
         observer.observe(clipped);
         observer.observe(name);
         return () => observer.disconnect();
-    }, []);
+    }, [props.name]);
 
     // Nothing outlives the header: a cancelled slide's promise fails, so it sets no state
     useEffect(() => {
