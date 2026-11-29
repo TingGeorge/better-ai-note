@@ -3,15 +3,18 @@
 // the app and its WebKit processes while nobody touches it, while the mouse just moves over
 // the canvas, while panning, on a small and on a big drawing; and whether the app keeps
 // putting the traffic lights back. Prints a report; it doesn't fail the build.
-//   INVIC_HOME=… node test/energy-mac.mjs
+// The big drawing is a note of its own, opened in the app and left again at the end.
+//   INVIC_HOME=… EXCALIDRAW_APP_PATH=…/Invic.app node test/energy-mac.mjs
 import { execFile, execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const HOME = process.env.INVIC_HOME;
+const APP = process.env.EXCALIDRAW_APP_PATH;
 const SECONDS = Number(process.env.SAMPLE_SECONDS ?? 10);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const run = promisify(execFile);
@@ -153,41 +156,123 @@ console.log(
 );
 await scenarios("small drawing");
 
-// A big drawing: 600 elements, shapes with labels, arrows and wavy lines.
+/** Opens a note folder in the app, as Finder does, and waits until its drawing shows. */
+async function openNote(folder, elementCount) {
+    execFileSync("open", ["-a", APP, folder]);
+    const drawing = `/${basename(folder)}.excalidraw`;
+    for (let i = 0; i < 200; i++) {
+        const isShown = (await bridge("window_info")).files[0]?.endsWith(drawing);
+        if (isShown && (await bridge("status")).elementCount === elementCount) {
+            return;
+        }
+        await sleep(100);
+    }
+    throw new Error(`${folder} did not open with ${elementCount} elements`);
+}
+
+/** The fields every element of a saved drawing has, besides its own. */
+const saved = (fields) => ({
+    angle: 0,
+    strokeColor: "#1e1e1e",
+    backgroundColor: "transparent",
+    fillStyle: "solid",
+    strokeWidth: 2,
+    strokeStyle: "solid",
+    roughness: 1,
+    opacity: 100,
+    groupIds: [],
+    frameId: null,
+    roundness: null,
+    seed: 1,
+    version: 1,
+    versionNonce: 1,
+    isDeleted: false,
+    boundElements: [],
+    updated: 1,
+    link: null,
+    locked: false,
+    ...fields,
+});
+
+// A big drawing: 1000 elements, 400 shapes with labels, arrows and wavy lines. The canvas tools
+// only work during an AI request, so it is a note of its own, written as a file.
 const elements = [];
 for (let i = 0; i < 400; i++) {
-    const x = (i % 25) * 160,
-        y = Math.floor(i / 25) * 120;
-    elements.push({
-        type: ["rectangle", "ellipse", "diamond"][i % 3],
-        x,
-        y,
-        width: 120,
-        height: 70,
-        label: { text: `node ${i}` },
-    });
+    const x = (i % 25) * 160;
+    const y = Math.floor(i / 25) * 120;
+    const text = `node ${i}`;
+    elements.push(
+        saved({
+            id: `energy-${i}`,
+            type: ["rectangle", "ellipse", "diamond"][i % 3],
+            x,
+            y,
+            width: 120,
+            height: 70,
+            boundElements: [{ type: "text", id: `energy-${i}-label` }],
+        }),
+        saved({
+            id: `energy-${i}-label`,
+            type: "text",
+            x: x + 30,
+            y: y + 22.5,
+            width: 60,
+            height: 25,
+            text,
+            originalText: text,
+            fontSize: 20,
+            fontFamily: 5,
+            lineHeight: 1.25,
+            autoResize: true,
+            textAlign: "center",
+            verticalAlign: "middle",
+            containerId: `energy-${i}`,
+        }),
+    );
 }
+const line = (fields) =>
+    saved({ lastCommittedPoint: null, startBinding: null, endBinding: null, ...fields });
 for (let i = 0; i < 150; i++) {
-    elements.push({
-        type: "arrow",
-        x: (i % 25) * 160 + 120,
-        y: Math.floor(i / 25) * 120 + 35,
-        points: [
-            [0, 0],
-            [40, 0],
-        ],
-    });
+    elements.push(
+        line({
+            id: `energy-arrow-${i}`,
+            type: "arrow",
+            x: (i % 25) * 160 + 120,
+            y: Math.floor(i / 25) * 120 + 35,
+            width: 40,
+            height: 0,
+            points: [
+                [0, 0],
+                [40, 0],
+            ],
+            startArrowhead: null,
+            endArrowhead: "arrow",
+        }),
+    );
 }
 for (let i = 0; i < 50; i++) {
     const points = Array.from({ length: 40 }, (_, k) => [k * 3, Math.sin(k / 4) * 20]);
-    elements.push({ type: "line", x: (i % 10) * 150, y: 2000 + Math.floor(i / 10) * 80, points });
+    elements.push(
+        line({
+            id: `energy-line-${i}`,
+            type: "line",
+            x: (i % 10) * 150,
+            y: 2000 + Math.floor(i / 10) * 80,
+            width: 117,
+            height: 40,
+            points,
+            startArrowhead: null,
+            endArrowhead: null,
+        }),
+    );
 }
-for (const [i, e] of elements.entries()) {
-    e.id = `energy-${i}`;
-}
-// TODO: rewrite: add_elements fails outside an AI request now (see the header of ui-mac.test.mjs).
-await bridge("add_elements", { elements });
-await bridge("zoom_to_fit");
+const firstNote = dirname(win.files[0]);
+const firstCount = (await bridge("status")).elementCount;
+const bigNote = join(process.env.RUNNER_TEMP ?? tmpdir(), "notes", "energy-big");
+mkdirSync(bigNote, { recursive: true });
+const scene = { type: "excalidraw", version: 2, source: "energy-mac.mjs", elements, appState: {} };
+writeFileSync(join(bigNote, "energy-big.excalidraw"), JSON.stringify({ ...scene, files: {} }));
+await openNote(bigNote, elements.length);
 await sleep(2000);
 console.log("\nelements:", (await bridge("status")).elementCount);
 await scenarios("big drawing");
@@ -197,8 +282,8 @@ await sleep(2000);
 await measure("big drawing: window behind Finder, idle");
 await measure("big drawing: behind Finder, mouse moving over where the canvas shows", hover);
 osa('tell application "Invic" to activate');
-// Leave the drawing as the next steps expect it.
-await bridge("delete_elements", { ids: elements.map((e) => e.id) });
-await bridge("zoom_to_fit");
+
+// Leave the app as the next steps expect it
+await openNote(firstNote, firstCount);
 await sleep(1000);
 console.log("\nelements:", (await bridge("status")).elementCount);

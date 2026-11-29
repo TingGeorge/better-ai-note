@@ -20,7 +20,8 @@ defaults:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Only pull requests: every commit pushed to main gets its own result, even pushed in a row
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   BUN_VERSION: "1.4.0"
@@ -34,12 +35,12 @@ jobs:
       matrix:
         os: [macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Runner
         run: sw_vers && swift --version
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@v7
@@ -82,26 +83,28 @@ jobs:
       matrix:
         os: [macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
         working-directory: web
     steps:
       - uses: actions/checkout@v7
-      - name: Runner
-        run: sw_vers && node --version
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
+      # After setup-node, so it prints the Node the tests run on
+      - name: Runner
+        run: sw_vers && node --version
+      # Only web/'s packages are installed here
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ matrix.os }}-${{ hashFiles('web/bun.lock', 'server/bun.lock') }}
-          restore-keys: bun-${{ matrix.os }}-
+          key: bun-web-${{ matrix.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: bun-web-${{ matrix.os }}-
       - uses: actions/cache@v6
         with:
           path: ~/Library/Caches/ms-playwright
@@ -135,7 +138,7 @@ jobs:
       matrix:
         os: [macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash
@@ -156,12 +159,12 @@ jobs:
       matrix:
         os: [macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Runner
         run: sw_vers && swift --version
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@v7
@@ -190,7 +193,7 @@ jobs:
       matrix:
         os: [macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       APP: ${{ github.workspace }}/build/Invic.app
       # Short: the bridge socket's path must stay under macOS's 104-byte limit
@@ -218,6 +221,11 @@ jobs:
           sw_vers
           cat > "$RUNNER_TEMP/trusted.swift" <<'SWIFT'
           import ApplicationServices
+          import CoreGraphics
+          import Foundation
+          // To stderr: only the Accessibility answer goes into $trusted. A report, not a check:
+          // the screenshots on xcode-27 come out blank (docs/handoff.md, "CI").
+          fputs("CGPreflightScreenCaptureAccess: \(CGPreflightScreenCaptureAccess())\n", stderr)
           print(AXIsProcessTrusted())
           SWIFT
           trusted="$(swift "$RUNNER_TEMP/trusted.swift")"
@@ -279,7 +287,8 @@ jobs:
         if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
         run: node --test test/ui-mac.test.mjs
 
-      - name: Emoji sharp on a zoomed-in canvas (emoji-mac.mjs)
+      # Takes a screenshot to look at (emoji-zoom.png); nothing measures the sharpness
+      - name: Emoji on a zoomed-in canvas, screenshot only (emoji-mac.mjs)
         if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
         run: node test/emoji-mac.mjs
 
@@ -299,6 +308,8 @@ jobs:
       - name: The app quits on SIGTERM
         if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
         run: |
+          # Else the check below that it stopped would pass without it ever running
+          pgrep -x invic-server > /dev/null || { echo "::error::invic-server is not running"; exit 1; }
           pkill -TERM -x Invic
           for i in $(seq 1 50); do pgrep -x Invic > /dev/null || break; sleep 0.2; done
           if pgrep -x Invic > /dev/null; then
@@ -320,6 +331,6 @@ jobs:
             ${{ runner.temp }}/*.png
             ${{ runner.temp }}/*.json
             ${{ runner.temp }}/ax-tree.txt
-            ${{ env.INVIC_HOME }}/**/*.log
+            ${{ env.INVIC_HOME }}/Logs/*.jsonl
           if-no-files-found: ignore
           retention-days: 7

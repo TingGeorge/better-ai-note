@@ -4,17 +4,14 @@
 // title bar row drag the window.
 // Needs a note open in the app, with a few shapes on its canvas: write a note folder whose
 // drawing (`<folder>/<folder name>.excalidraw`) has some elements, then `open -a …/Invic.app
-// <folder>`. The bridge's canvas tools (add_elements, …) only work during an AI request now, so
-// the shapes must be in the file. The Swift excalidraw-mcp test that used to leave a drawing open
-// is gone.
-// TODO: rewrite: the add_elements bridge calls below and in energy-mac.mjs and emoji-mac.mjs fail
-// outside an AI request ("No AI request is running", web/src/draft.ts; so do get_scene,
-// update_elements, delete_elements, export_image). zoom_to_fit, status and diagnostics still work.
+// <folder>`. The bridge's canvas tools (add_elements, get_scene, …) only work during an AI
+// request (web/src/draft.ts), so the shapes must be in the file and the tests edit with the Edit
+// menu; status, diagnostics, window_info and zoom_to_fit work at any time.
 //   INVIC_HOME=… EXCALIDRAW_APP_PATH=…/Invic.app node --test test/ui-mac.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -80,10 +77,6 @@ test("title bar row of the drawing window", {
 }, async (t) => {
     execFileSync("open", ["-a", APP]); // bring it to the front
     await sleep(1500);
-    // TODO: rewrite: this dismissed the "unsaved changes restored" notice the removed mcp.test.mjs
-    // left open; with a note opened as above there is none, and Return may hit the canvas.
-    execFileSync("osascript", ["-e", 'tell application "System Events" to key code 36']);
-    await sleep(800);
     const win = await bridge("window_info");
     const d = await bridge("diagnostics");
     assert.ok(win.visible, "drawing window is showing");
@@ -146,15 +139,31 @@ test("title bar row of the drawing window", {
         const x =
             win.x + (d.rects.sidebarToggle.x + d.rects.sidebarToggle.width + d.rects.title.x) / 2;
         const y = win.y + 20;
+        const putBack = async () => {
+            inApp(`set position of front window to {${win.x}, ${win.y}}`);
+            await sleep(500);
+        };
+
+        // TEMPORARY experiment (remove once CI has run it): a drag that pushes the window past
+        // the runner's 1024 pt wide screen, to see whether the screen edge holds it back
         mouse("drag", x, y, x + 120, y + 60);
         await sleep(700);
+        const far = await bridge("window_info");
+        console.log(
+            `drag (120, 60) past the screen edge moved (${far.x - win.x}, ${far.y - win.y})`,
+        );
+        await putBack();
+
+        // Small enough that the window stays on the screen and above the Dock
+        mouse("drag", x, y, x + 30, y + 50);
+        await sleep(700);
         const moved = await bridge("window_info");
+        console.log(`drag (30, 50) moved (${moved.x - win.x}, ${moved.y - win.y})`);
         assert.ok(
-            Math.abs(moved.x - win.x - 120) <= 6 && Math.abs(moved.y - win.y - 60) <= 6,
+            Math.abs(moved.x - win.x - 30) <= 6 && Math.abs(moved.y - win.y - 50) <= 6,
             `window moved to ${moved.x},${moved.y} from ${win.x},${win.y}`,
         );
-        mouse("drag", x + 120, y + 60, x, y); // put it back for the screenshot
-        await sleep(500);
+        await putBack();
     });
 
     await t.test("Edit menu works on the canvas (H3)", async () => {
@@ -208,9 +217,8 @@ test("title bar row of the drawing window", {
             "export dialog",
         );
         const d = await bridge("diagnostics");
-        // TODO: rewrite: "diagram" was the drawing mcp.test.mjs made; exports are now named after
-        // the note folder (set_document_info name), so compare with the folder opened in the header.
-        assert.equal(d.exportName, "diagram", "exports are named after the file");
+        const noteFolder = basename(dirname(win.files[0]));
+        assert.equal(d.exportName, noteFolder, "exports are named after the note folder");
         assert.match(d.dialogText, /Dark mode/, "WebKit gets the Dark mode switch too (L4)");
         shot("export-dialog");
         osa('tell application "System Events" to key code 53');
@@ -254,11 +262,25 @@ test("title bar row of the drawing window", {
         async () => {
             console.log(`traffic light views:\n${(await bridge("window_info")).trafficLightViews}`);
             await assertLightsInRow("start");
-            await bridge("add_elements", {
-                elements: [{ type: "rectangle", x: -400, y: -300, width: 80, height: 60 }],
-            });
-            await waitUntil(async () => (await bridge("status")).dirty, 4000, "drawing edited");
+
+            // The edit: one more copy of the shapes, through the Edit menu (subtest 5 checks it)
+            const before = await count();
+            clickMenu("Edit", "Select All");
+            await sleep(500);
+            clickMenu("Edit", "Copy");
+            await sleep(500);
+            clickMenu("Edit", "Paste");
+            await waitUntil(
+                async () => {
+                    const status = await bridge("status");
+                    return status.dirty && status.elementCount === 2 * before;
+                },
+                4000,
+                "drawing edited",
+            );
             await assertLightsInRow("edited");
+
+            // Autosave may save before ⌘S does (2 s after the edit): either way it ends saved
             osa('tell application "System Events" to keystroke "s" using command down');
             await waitUntil(async () => !(await bridge("status")).dirty, 4000, "saved with ⌘S");
             await assertLightsInRow("saved");
@@ -271,7 +293,11 @@ test("title bar row of the drawing window", {
 
     await t.test("traffic lights stay put: dark mode, light mode, resizing (H2, M5)", async () => {
         await assertLightsInRow("start");
-        clickMenu("View", "Dark Mode");
+        const chooseTheme = (choice) =>
+            inApp(
+                `click menu item "${choice}" of menu "Theme" of menu item "Theme" of menu "View" of menu bar item "View" of menu bar 1`,
+            );
+        chooseTheme("Dark");
         await waitUntil(
             async () => (await bridge("window_info")).appearance === "dark",
             4000,
@@ -279,13 +305,14 @@ test("title bar row of the drawing window", {
         );
         await assertLightsInRow("dark mode");
         shot("canvas-dark");
-        clickMenu("View", "Dark Mode");
+        chooseTheme("Light");
         await waitUntil(
             async () => (await bridge("window_info")).appearance === "light",
             4000,
             "light window",
         );
         await assertLightsInRow("light mode");
+        chooseTheme("System"); // as it was: the runner's macOS is light
         const before = await bridge("window_info");
         inApp(`set size of front window to {1100, 720}`);
         await assertLightsInRow("resized");
@@ -302,16 +329,41 @@ test("title bar row of the drawing window", {
         await sleep(500);
     });
 
-    // TODO: rewrite: Settings is no longer a window but a React panel inside the one window
-    // (open_settings, CanvasController.swift), so there is no window "Settings" to find and ⌘W
-    // closes the note, not the panel. Check the panel through diagnostics or the page instead.
-    await t.test("Settings… (⌘,) opens the settings window (L2)", async () => {
-        clickMenu("Invic", "Settings…");
-        await sleep(800);
-        assert.equal(inApp(`exists window "Settings"`), "true");
-        shot("settings");
-        osa('tell application "System Events" to keystroke "w" using command down');
-        await sleep(500);
-        assert.equal(inApp(`exists window "Settings"`), "false");
-    });
+    // Settings is a panel in the page, not a window. Neither the bridge nor the accessibility tree
+    // shows it, so it is seen by what it does: Export Image… does not open behind it, and ⌘W
+    // closes it rather than the note.
+    await t.test(
+        "Settings… opens the settings panel; ⌘W closes it, not the note (L2)",
+        async () => {
+            clickMenu("Invic", "Settings…");
+            await sleep(800);
+            shot("settings");
+            clickMenu("File", "Export Image…");
+            await sleep(1000);
+            assert.equal(
+                (await bridge("diagnostics")).openDialog,
+                null,
+                "the export dialog stays shut while the Settings panel is up",
+            );
+
+            osa('tell application "System Events" to keystroke "w" using command down');
+            await sleep(800);
+            const after = await bridge("window_info");
+            assert.ok(after.visible, "⌘W left the window showing");
+            assert.deepEqual(after.files, win.files, "⌘W left the note open");
+
+            clickMenu("File", "Export Image…");
+            await waitUntil(
+                async () => (await bridge("diagnostics")).openDialog === "imageExport",
+                4000,
+                "the export dialog opens once the panel is closed",
+            );
+            osa('tell application "System Events" to key code 53');
+            await waitUntil(
+                async () => (await bridge("diagnostics")).openDialog === null,
+                4000,
+                "export dialog closed",
+            );
+        },
+    );
 });
