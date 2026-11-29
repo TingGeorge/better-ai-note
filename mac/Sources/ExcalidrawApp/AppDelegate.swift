@@ -359,7 +359,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// Clicking the Dock icon with the window hidden.
+    /// Clicking the Dock icon with the window hidden (closed with its close button or ⌘W): Home,
+    /// since closing closed the note too.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { canvas?.show() }
         return true
@@ -511,7 +512,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             item("Open…", #selector(openDocument(_:)), "o", target: self),
             openRecent,
             .separator(),
-            // A note open: closes it (Home shows); at Home: quits (CanvasController.windowShouldClose)
+            // Closes the open note and hides the window; the app stays in the Dock
+            // (CanvasController.windowShouldClose)
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
             item("Save", #selector(saveDocument(_:)), "s", target: self),
             .separator(),

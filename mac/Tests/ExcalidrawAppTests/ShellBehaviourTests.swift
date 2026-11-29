@@ -190,11 +190,11 @@ private func stepsTaken(
     #expect(switching.isSwitching)
 }
 
-@Test func windowCloseClosesAPanelFirstThenTheNoteThenTheApp() {
+@Test func windowCloseClosesAPanelFirstThenTheNoteThenTheWindow() {
     #expect(windowCloseTarget(panelOpen: true, noteOpen: true) == .panel)
     #expect(windowCloseTarget(panelOpen: true, noteOpen: false) == .panel)
     #expect(windowCloseTarget(panelOpen: false, noteOpen: true) == .note)
-    #expect(windowCloseTarget(panelOpen: false, noteOpen: false) == .app)
+    #expect(windowCloseTarget(panelOpen: false, noteOpen: false) == .window)
 }
 
 @Test func theWindowFollowsTheThemePreferenceAndUnderSystemTheMac() {

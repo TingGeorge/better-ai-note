@@ -119,7 +119,7 @@
 //     ⌘W or the close button reaching the window while the page's last "panel" message said a
 //     panel that may be closed is up: close it, as Escape does. The shell decides from that
 //     message alone, without waiting for an answer, so a page that hangs or answers late never
-//     closes the note or quits in its place.
+//     closes the note or the window in its place.
 //
 //   view  { action: "toggleSidebar" }  (with the other view actions)
 //     View > Show / Hide Sidebar (⌃⌘S), only while a note is open: the title bar's toggle.
@@ -230,7 +230,8 @@
 //                                     of recentNotes[].path, anything else is ignored. A folder that
 //                                     is gone: the shell says so and drops it from the list.
 //   Opening a note replaces the one shown. There is no "close note" message: ⌘W and the close
-//   button close the note (Home shows), and at Home they quit; an open Settings or Setup check
+//   button close the note and hide the window (the app stays in the Dock, which shows Home again);
+//   at Home they hide the window; an open Settings or Setup check
 //   panel closes first (close_panel, decided from the "panel" message). While a note is being
 //   opened or closed, or a sheet (panel, alert) is up, "menu" and "openRecentNote" are ignored;
 //   except while the next note's drawing is still being read from disk: a new open, ⌘W or quitting
@@ -1231,8 +1232,9 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// drawings with many MB of images.
     private static let openingLoadTimeout: TimeInterval = 30
 
-    /// Closes the note (after saving it); the window shows Home.
-    func closeNote() {
+    /// Closes the note (after saving it); the window shows Home. `closed` runs once it is closed,
+    /// not after Cancel on a failed save (the note then stays).
+    func closeNote(then closed: @escaping () -> Void = {}) {
         // An open still reading the next drawing gives way; past its read, nothing happens
         guard hasDocument, switching.startClose() else { return }
 
@@ -1256,6 +1258,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             self.dirty = false
             self.updateTitle()
             self.pushShellState()
+            closed()
         }
     }
 
@@ -1623,9 +1626,11 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     // MARK: NSWindowDelegate
 
-    /// The close button and ⌘W close the note (Home shows); at Home they quit, as the start
-    /// window did: there is nothing else to show. A Settings or Setup check panel in the page
-    /// closes first, the way a sheet keeps its window open (windowCloseTarget).
+    /// The close button and ⌘W close the note and hide the window in one click, as Cursor does:
+    /// the app stays in the Dock, and clicking it shows Home. At Home they just hide the window.
+    /// A Settings or Setup check panel in the page closes first, the way a sheet keeps its window
+    /// open (windowCloseTarget). Hidden by close(), not orderOut: the window is kept
+    /// (isReleasedWhenClosed is false), and close() also leaves a full-screen Space properly.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if isBusy {
             return false
@@ -1634,12 +1639,17 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         switch windowCloseTarget(panelOpen: panelOpen, noteOpen: hasDocument) {
         case .panel:
             call("close_panel") { _ in }
+            return false
         case .note:
-            closeNote()
-        case .app:
-            NSApp.terminate(nil)
+            // Hidden only once closed: a failed save asks in a sheet, and its Cancel keeps the note
+            closeNote { self.window.close() }
+            return false
+        case .window:
+            // An open still reading its drawing would show the window again with that note
+            _ = switching.dropOpenBeingRead()
+            endOpening()
+            return true
         }
-        return false
     }
 
     /// The page shows a Settings or Setup check panel that may be closed (its "panel" message).
@@ -1990,10 +2000,11 @@ struct NoteSwitch {
 enum WindowCloseTarget {
     case panel
     case note
-    case app
+    case window
 }
 
-/// The page's Settings or Setup check panel first, then the note (Home shows), at Home the app.
+/// The page's Settings or Setup check panel first, then the note (it closes and the window
+/// hides), at Home the window (it hides; the app stays in the Dock).
 /// `panelOpen`: the page's last "panel" message, so the decision never waits for a page that
 /// hangs.
 func windowCloseTarget(panelOpen: Bool, noteOpen: Bool) -> WindowCloseTarget {
@@ -2001,7 +2012,7 @@ func windowCloseTarget(panelOpen: Bool, noteOpen: Bool) -> WindowCloseTarget {
         return .panel
     }
 
-    return noteOpen ? .note : .app
+    return noteOpen ? .note : .window
 }
 
 /// Menu shortcuts the page would otherwise take for its own: Excalidraw opens its search on ⌃⌘F
