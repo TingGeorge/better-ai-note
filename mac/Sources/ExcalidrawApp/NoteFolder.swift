@@ -164,6 +164,51 @@ func lastEditedFirst(
     }
 }
 
+/// A note in the open note's project (the folder its note folder is in), as the sidebar lists it.
+struct ProjectNote: Equatable {
+    var folder: URL
+    /// When its drawing was last written.
+    var editedAt: Date
+}
+
+/// The notes directly inside `project`, last edited first (equal times by path, as
+/// lastEditedFirst). A note is a child folder whose drawing noteCanvas finds (`.existing`);
+/// hidden folders, packages (an .app, a .photoslibrary), symlinks, files and folders without a
+/// drawing are left out, and nothing below the children is looked at. Each child folder is listed
+/// by name only: no drawing is read.
+// ponytail: one directory listing per child folder on the main thread, so a project such as
+// ~/Desktop with many big non-note folders costs a few ms per listing, and a slow volume (a network
+// share) blocks the window while it answers. Upgrade: list off the main thread and push when done.
+func projectNotes(in project: URL) -> [ProjectNote] {
+    let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
+    let fileManager = FileManager.default
+    guard
+        let children = try? fileManager.contentsOfDirectory(
+            at: project, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])
+    else { return [] }
+
+    var notes: [ProjectNote] = []
+    for child in children {
+        // isDirectory is false for a symlink, which is not followed
+        let values = try? child.resourceValues(forKeys: Set(keys))
+        guard values?.isDirectory == true, values?.isPackage != true else { continue }
+        guard let names = try? fileManager.contentsOfDirectory(atPath: child.path) else { continue }
+        guard case .existing(let drawing) = noteCanvas(in: child, fileNames: names) else { continue }
+
+        let drawingValues = try? drawing.resourceValues(forKeys: [.contentModificationDateKey])
+        guard let editedAt = drawingValues?.contentModificationDate else { continue }
+
+        notes.append(ProjectNote(folder: child, editedAt: editedAt))
+    }
+
+    return notes.sorted { a, b in
+        if a.editedAt != b.editedAt {
+            return a.editedAt > b.editedAt
+        }
+        return a.folder.path < b.folder.path
+    }
+}
+
 /// Whether a save at `now` needs a new shell state (which reads the drawing dates of up to 50
 /// notes): the first save since the note opened puts it first in the sidebar and on Home; after
 /// that only its time changes there, and the page shows it to the minute. `last`: the previous

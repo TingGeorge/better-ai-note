@@ -126,8 +126,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         panel.message = "A note is a folder on your Mac. Choose its name and where to keep it."
         panel.prompt = "Create"
         panel.nameFieldLabel = "Note name:"
-        // A name nothing there has yet, so the panel does not start by asking to replace it
-        let parent = newNoteParentFolder()
+        // With a note open, in its project, so the new note lands beside it in the sidebar. A
+        // name nothing there has yet, so the panel does not start by asking to replace it
+        let project = canvas.hasDocument ? canvas.projectFolder : nil
+        let parent = project ?? newNoteParentFolder()
         let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
         panel.directoryURL = parent
         panel.nameFieldStringValue = uniqueNoteName("Untitled note", notIn: names)
