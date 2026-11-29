@@ -8,6 +8,7 @@ import { transcribe } from "../../src/transcribe/index.ts";
 
 type ReceivedUpload = {
     pathname: string;
+    query: string;
     authorization: string | null;
     fileName: string;
     fileBytes: string;
@@ -35,6 +36,7 @@ const fakeStt = Bun.serve({
         const file = form.get("file");
         received.push({
             pathname: new URL(request.url).pathname,
+            query: new URL(request.url).search,
             authorization: request.headers.get("Authorization"),
             fileName: file instanceof File ? file.name : "",
             fileBytes: file instanceof File ? await file.text() : "",
@@ -83,6 +85,7 @@ test("answers_the_text_and_sends_file_model_and_key_to_the_stt_service", async (
     expect(received).toEqual([
         {
             pathname: "/v1/audio/transcriptions",
+            query: "",
             authorization: `Bearer ${API_KEY}`,
             fileName: "recording.m4a",
             fileBytes: AUDIO_BYTES,
@@ -100,17 +103,20 @@ test("accepts_a_base_url_with_a_trailing_slash", async () => {
     expect(received[0]?.pathname).toBe("/v1/audio/transcriptions");
 });
 
-test.each(["/v1/audio/transcriptions", "/v1/audio/transcriptions/"])(
-    "accepts_the_full_endpoint_as_the_base_url_%s",
-    async (path) => {
-        Bun.env.STT_BASE_URL = `http://127.0.0.1:${fakeStt.port}${path}`;
+test.each([
+    ["/v1/audio/transcriptions", ""],
+    ["/v1/audio/transcriptions/", ""],
+    ["/v1/audio/transcriptions?api-version=x", "?api-version=x"],
+    ["/v1?api-version=x", "?api-version=x"],
+])("accepts_the_full_endpoint_or_a_query_in_the_base_url_%s", async (path, query) => {
+    Bun.env.STT_BASE_URL = `http://127.0.0.1:${fakeStt.port}${path}`;
 
-        const response = await transcribe(postAudio(audioForm()));
+    const response = await transcribe(postAudio(audioForm()));
 
-        expect(response.status).toBe(200);
-        expect(received[0]?.pathname).toBe("/v1/audio/transcriptions");
-    },
-);
+    expect(response.status).toBe(200);
+    expect(received[0]?.pathname).toBe("/v1/audio/transcriptions");
+    expect(received[0]?.query).toBe(query);
+});
 
 test("logs_one_line_with_the_words_but_never_the_audio_or_the_key", async () => {
     await transcribe(postAudio(audioForm()));

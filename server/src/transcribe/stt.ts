@@ -32,12 +32,7 @@ export async function speechToText(
     form.set("file", audio, audio.name);
     form.set("model", settings.model);
 
-    // Accepts the base ("https://api.openai.com/v1", with or without a trailing slash) and the
-    // full endpoint a provider's docs show, which users paste as it is
-    const trimmedBaseUrl = settings.baseUrl.replace(/\/+$/, "");
-    const url = trimmedBaseUrl.endsWith("/audio/transcriptions")
-        ? trimmedBaseUrl
-        : `${trimmedBaseUrl}/audio/transcriptions`;
+    const url = buildTranscriptionsUrl(settings.baseUrl);
     // Only the host goes into messages: a base URL may carry a user name and password
     const service = `The speech-to-text service at ${URL.parse(url)?.host ?? "STT_BASE_URL"}`;
 
@@ -89,4 +84,22 @@ export async function speechToText(
 
 function withoutKey(text: string, apiKey: string): string {
     return text.replaceAll(apiKey, "<STT_API_KEY>");
+}
+
+// Accepts the base ("https://api.openai.com/v1", with or without a trailing slash) and the full
+// endpoint a provider's docs show, which users paste as it is. Only the path is touched, so a
+// query such as Azure's "?api-version=..." stays at the end.
+function buildTranscriptionsUrl(baseUrl: string): string {
+    const parsed = URL.parse(baseUrl);
+
+    // Not a URL: build the request URL as before and let fetch report it
+    if (!parsed) {
+        return `${baseUrl.replace(/\/+$/, "")}/audio/transcriptions`;
+    }
+
+    const path = parsed.pathname.replace(/\/+$/, "");
+    const hasEndpoint = path.endsWith("/audio/transcriptions");
+    parsed.pathname = hasEndpoint ? path : `${path}/audio/transcriptions`;
+
+    return parsed.href;
 }
