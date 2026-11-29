@@ -548,9 +548,10 @@
     background: var(--color-bg-active);
     transition: none;
 }
-/* The header's icon buttons also show it on hover (S1c), and their keyboard focus as the panels' buttons do. */
+/* The header's icon buttons hover like every other control (Figma S1c has bg/active; the owner
+   chose bg/hover for consistency), and show their keyboard focus as the panels' buttons do. */
 .shell-sidebar .shell-sidebar-action:hover {
-    background: var(--color-bg-active);
+    background: var(--color-bg-hover);
 }
 .shell-sidebar .shell-sidebar-action:focus-visible {
     outline: 2px solid var(--color-accent);
