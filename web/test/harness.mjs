@@ -94,6 +94,13 @@ export async function startHarness({
             (process.env.PLAYWRIGHT_BROWSERS_PATH ? "/opt/pw-browsers/chromium" : undefined),
     });
     const page = await browser.newPage({ viewport, locale });
+    // PW_CPU_THROTTLE=4: the page's CPU that many times slower, like a busy CI runner, to shake
+    // out timing-sensitive tests on a fast Mac
+    if (process.env.PW_CPU_THROTTLE) {
+        const cdp = await page.context().newCDPSession(page);
+        const rate = Number(process.env.PW_CPU_THROTTLE);
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+    }
     const external = [];
     await page.route("**/*", (route) => {
         const url = route.request().url();

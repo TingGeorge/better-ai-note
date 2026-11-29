@@ -4855,13 +4855,18 @@ test("AI requests", async (t) => {
             const firstFrames = async () => {
                 await ask("Say hi");
                 await answer({ status: "done", message: "Hi." });
-                await p.keyboard.press("Escape");
-                await waitFor(
-                    async () => !(await exists(".ai-input")),
-                    3000,
-                    "input closed, the toast stays",
-                );
+                // Escape in the same evaluate as the reading: on a slow machine the toast's enter
+                // animation could be over (and gone) by the next round trip
                 return p.evaluate(async () => {
+                    const escapeKey = new KeyboardEvent("keydown", {
+                        key: "Escape",
+                        bubbles: true,
+                    });
+                    document.querySelector(".ai-input input").dispatchEvent(escapeKey);
+                    await new Promise((r) => requestAnimationFrame(r));
+                    if (document.querySelector(".ai-input")) {
+                        throw new Error("Escape did not close the input");
+                    }
                     const firstFrame = (el) => {
                         const animations = el.getAnimations();
                         for (const a of animations) {
