@@ -6,7 +6,7 @@ import { CaptureUpdateAction, getCommonBounds } from "@excalidraw/excalidraw";
 import type { BinaryFileData, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 type Api = ExcalidrawImperativeAPI;
-// Elements are handled structurally, as in bridge.ts.
+// biome-ignore lint/suspicious/noExplicitAny: elements are handled structurally, as in bridge.ts
 type El = any;
 
 export type Draft = {
@@ -173,7 +173,11 @@ function dropPartners(accepted: Map<string, El>, dropped: Set<string>, versions:
     while (more) {
         more = false;
         for (const id of accepted.keys()) {
-            const pointsAtDropped = pointersById.get(id)!.some((target) => dropped.has(target));
+            const pointers = pointersById.get(id);
+            if (!pointers) {
+                throw new Error(`accepted element "${id}" is not among the versions`);
+            }
+            const pointsAtDropped = pointers.some((target) => dropped.has(target));
             const droppedPointsAtIt = [...dropped].some((d) => pointersById.get(d)?.includes(id));
             if (pointsAtDropped || droppedPointsAtIt) {
                 accepted.delete(id);

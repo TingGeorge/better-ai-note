@@ -9,6 +9,9 @@
 // Library:       GET __native__/library, once Excalidraw is there (not in the startup data, so a
 //                big library does not delay the first paint).
 
+import type { ImportedDataState } from "@excalidraw/excalidraw/data/types";
+import type { LibraryItems_anyVersion } from "@excalidraw/excalidraw/types";
+
 export type NativeMessage =
     | { type: "ready" }
     | { type: "dirty"; value: boolean }
@@ -114,7 +117,7 @@ export type AiResult =
 
 export type Session = {
     /** Parsed .excalidraw JSON of the last autosave, or null. */
-    scene: any | null;
+    scene: ImportedDataState | null;
     /** "system", "light" or "dark" (null: follow the system). */
     theme: "light" | "dark" | "system" | null;
     /** True when the restored scene has changes not yet saved to its file. */
@@ -169,7 +172,7 @@ export async function loadSession(): Promise<Session> {
  * The library the app keeps. Excalidraw also reads it before each save, to apply its change to.
  * Outside the app there is none (the page's own server has no such path).
  */
-export async function loadLibrary(): Promise<{ libraryItems: any[] } | null> {
+export async function loadLibrary(): Promise<{ libraryItems: LibraryItems_anyVersion } | null> {
     const res = await fetch(new URL("__native__/library", location.href), { cache: "no-store" });
     if (!res.ok) {
         return null;

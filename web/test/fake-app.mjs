@@ -105,8 +105,7 @@ export async function startFakeApp(home) {
         sock.setEncoding("utf8");
         sock.on("data", async (chunk) => {
             buf += chunk;
-            let nl;
-            while ((nl = buf.indexOf("\n")) >= 0) {
+            for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
                 const line = buf.slice(0, nl);
                 buf = buf.slice(nl + 1);
                 const { id, method, params } = JSON.parse(line);

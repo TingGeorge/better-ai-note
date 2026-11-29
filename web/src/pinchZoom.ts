@@ -26,7 +26,7 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
     // still hold the previous value when a gesture event follows right after.
     let cached = false;
 
-    const useCachedBitmaps = (value: boolean) => {
+    const setCachedBitmaps = (value: boolean) => {
         if (cached === value) {
             return;
         }
@@ -49,12 +49,12 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
         latestScale = null;
         passed.add(step);
         if (!final) {
-            useCachedBitmaps(true);
+            setCachedBitmaps(true);
         }
         document.dispatchEvent(step);
         clearTimeout(restTimer);
         if (!final) {
-            restTimer = setTimeout(() => useCachedBitmaps(false), REST_MS);
+            restTimer = setTimeout(() => setCachedBitmaps(false), REST_MS);
         }
     };
 
@@ -67,7 +67,7 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
                 return;
             }
             latestScale = null;
-            useCachedBitmaps(true);
+            setCachedBitmaps(true);
         },
         true,
     );
@@ -94,7 +94,7 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
         "gestureend",
         () => {
             clearTimeout(restTimer);
-            useCachedBitmaps(false);
+            setCachedBitmaps(false);
             zoomStep(true);
         },
         true,

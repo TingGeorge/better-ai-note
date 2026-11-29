@@ -427,6 +427,7 @@ function SettingsGroup(props: {
                 {props.label}
                 {props.note && <span className="settings-group-note">· {props.note}</span>}
             </div>
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: a press between the fields keeps their focus */}
             <div className="settings-block" onMouseDown={props.onBlockMouseDown}>
                 {props.children}
             </div>
@@ -462,6 +463,7 @@ function Segmented(props: {
     onChange: (value: string) => void;
 }) {
     return (
+        // biome-ignore lint/a11y/useSemanticElements: one row of buttons; a <fieldset> brings its own box
         <div className="segmented" role="group" aria-label={props.label}>
             {props.options.map(([value, text]) => (
                 <button
@@ -609,6 +611,7 @@ function useVoiceInputDrafts(settings: Settings, onSent: () => void) {
     const closed = useRef(false);
 
     // A new state from the shell answers what was sent.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a new settings object from the shell is the trigger
     useEffect(() => {
         sent.current = {};
         rerender();
@@ -660,7 +663,11 @@ function useVoiceInputDrafts(settings: Settings, onSent: () => void) {
         }
         if (key) {
             message.sttApiKey = key;
-            keyInput.current!.value = "";
+            const input = keyInput.current;
+            if (!input) {
+                throw new Error("Settings: the API key field is not mounted");
+            }
+            input.value = "";
         }
         typing.current = {};
         rerender();
@@ -852,8 +859,10 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter
             <p className="setup-explanation" role="status">
                 {screen.explanation}
             </p>
+            {/* biome-ignore lint/a11y/useSemanticElements: flex rows; <ul> and <li> bring list styles */}
             <div className="setup-checks" role="list">
                 {rows.map((row) => (
+                    // biome-ignore lint/a11y/useSemanticElements: flex rows; <ul> and <li> bring list styles
                     <div key={row.label} className={`setup-row ${row.status}`} role="listitem">
                         <span className="setup-row-left">
                             <span className="setup-icon">{CHECK_ICONS[row.status]}</span>
@@ -997,7 +1006,10 @@ function Dialog(props: {
     const [enter] = useState(props.enter);
 
     useLayoutEffect(() => {
-        const dialog = overlay.current!;
+        const dialog = overlay.current;
+        if (!dialog) {
+            throw new Error("Panel: its <dialog> is not mounted when it opens");
+        }
         dialog.showModal();
         cancelOpenPanel = () => {
             const cancel = onCancel.current;
@@ -1042,7 +1054,10 @@ function Dialog(props: {
         // The canvas listens on document; keys typed in the panel stop here.
         e.stopPropagation();
         if (e.key === "Tab" && !isComposing(e)) {
-            keepTabInside(e, panel.current!);
+            if (!panel.current) {
+                throw new Error(`panel "${props.name}": its panel element is not mounted`);
+            }
+            keepTabInside(e, panel.current);
         }
     };
 

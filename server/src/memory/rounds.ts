@@ -236,9 +236,15 @@ function keptTokens(perRound: Call[][], keep: number): number {
     const callsBefore = perRound.slice(0, -keep).flat().length;
     const calls = perRound.flat().slice(callsBefore - 1);
     let total = 0;
-    for (let index = 1; index < calls.length; index += 1) {
-        const growth = calls[index]!.tokens - calls[index - 1]!.tokens;
-        const isSameMeasure = calls[index]!.isFresh === calls[index - 1]!.isFresh;
+    for (const [index, call] of calls.entries()) {
+        // The first call is where the counting starts
+        const previous = calls[index - 1];
+        if (previous === undefined) {
+            continue;
+        }
+
+        const growth = call.tokens - previous.tokens;
+        const isSameMeasure = call.isFresh === previous.isFresh;
         if (isSameMeasure && growth > 0) {
             total += growth;
         }

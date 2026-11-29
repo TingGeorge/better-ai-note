@@ -258,6 +258,7 @@ const SCREENSHOT_FAILED: Toast = {
     message: "Couldn’t take a picture of the canvas.",
 };
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the request and voice state live in one component
 export function AiPanel({ api }: { api: Api }) {
     const [phase, setPhase] = useState<Phase>({ name: "idle" });
     const [draft, setDraft] = useState("");
@@ -305,6 +306,7 @@ export function AiPanel({ api }: { api: Api }) {
     };
 
     // The shell's answer (see the AI messages in native.ts). Only a running request takes it.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: per request; phase and lastRequest stay fixed in it
     useEffect(() => {
         if (!isWorking) {
             return;
@@ -400,6 +402,7 @@ export function AiPanel({ api }: { api: Api }) {
     // The shell's voice messages, for the panel's whole life: a recording the page has left must
     // still be stopped.
     useEffect(() => {
+        // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: early returns, one per voice message
         const onVoice = (e: Event) => {
             const { kind, params } = (e as CustomEvent<VoiceMessage>).detail;
             const id = params.id;
@@ -462,6 +465,7 @@ export function AiPanel({ api }: { api: Api }) {
 
     // The input closing (Escape, the AI button, another note, the panel going away) ends the
     // recording, also before voice_started: an Allow in the permission dialog would record unseen.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: dropRecording only uses refs and state setters
     useEffect(() => {
         if (!isInputOpen) {
             return;
@@ -476,6 +480,7 @@ export function AiPanel({ api }: { api: Api }) {
 
     // Settings or the Setup check covering the window: no recording goes on under it. The input
     // stays open.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: dropRecording only uses refs and state setters
     useEffect(() => {
         window.addEventListener(OPEN_PANEL_EVENT, dropRecording);
         return () => window.removeEventListener(OPEN_PANEL_EVENT, dropRecording);
@@ -569,6 +574,7 @@ export function AiPanel({ api }: { api: Api }) {
     // ⌘. stops the running request, as in other Mac apps. Escape is left to Excalidraw. Caught on
     // window, ahead of the canvas: it is not the user acting on the canvas (phaseAfterRequest), and
     // the shell's menu item for it does not fire as well.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: per request; cancel only uses a ref
     useEffect(() => {
         if (!isWorking) {
             return;
@@ -640,6 +646,7 @@ export function AiPanel({ api }: { api: Api }) {
     const isUntouched = restoredDraft !== null && draft.trim() === restoredDraft;
     const isNothingTyped = draft === "" || isUntouched;
     const closesOnCanvasClick = isInputOpen && isNothingTyped && voice.name === "off";
+    // biome-ignore lint/correctness/useExhaustiveDependencies: re-registered when resultToast changes (closeInput)
     useEffect(() => {
         if (!closesOnCanvasClick) {
             return;
@@ -1009,6 +1016,7 @@ function AiInput(props: {
     // caret at the end of the dictated text (Figma Canvas 6). Only from inside the input or from
     // nowhere: a user who moved on (editing text on the canvas) keeps their place.
     const previousVoice = useRef<Voice["name"] | null>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: selectAllOnOpen counts only when the input opens
     useEffect(() => {
         const before = previousVoice.current;
         previousVoice.current = voice.name;
@@ -1086,6 +1094,7 @@ function AiInput(props: {
         .join(" ");
 
     return (
+        // biome-ignore lint/a11y/noStaticElementInteractions: it handles keys and presses for the controls inside it
         <div
             ref={container}
             className={inputClasses}
@@ -1185,6 +1194,7 @@ function Waveform({ levels }: { levels: number[] }) {
         <div className="ai-waveform" ref={box} aria-hidden="true">
             {recorded.map((level, i) => (
                 <span
+                    // biome-ignore lint/suspicious/noArrayIndexKey: a bar has no identity but its place
                     key={i}
                     style={{
                         height: Math.round(
@@ -1194,7 +1204,11 @@ function Waveform({ levels }: { levels: number[] }) {
                 />
             ))}
             {Array.from({ length: idleCount }, (_, i) => (
-                <span key={`idle-${i}`} className="idle" />
+                <span
+                    // biome-ignore lint/suspicious/noArrayIndexKey: a bar has no identity but its place
+                    key={`idle-${i}`}
+                    className="idle"
+                />
             ))}
         </div>
     );
@@ -1571,6 +1585,7 @@ function useCanvasView(api: Api, handedOverIds: string[]): CanvasView {
     const [view, setView] = useState(() => readCanvasView(api, handedOverIds));
     const handedOverKey = handedOverIds.join(",");
 
+    // biome-ignore lint/correctness/useExhaustiveDependencies: handedOverKey stands for handedOverIds
     useEffect(() => {
         const update = () => {
             const next = readCanvasView(api, handedOverIds);
@@ -1654,7 +1669,7 @@ async function takeScreenshot(api: Api, ids: string[]): Promise<string> {
     const wanted = new Set(ids);
     const selected = elements.filter((e) => wanted.has(e.id));
 
-    let area;
+    let area: { x: number; y: number; width: number; height: number };
     if (selected.length) {
         const [x1, y1, x2, y2] = getCommonBounds(selected);
         area = {

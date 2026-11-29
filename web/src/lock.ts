@@ -11,7 +11,7 @@ import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 type Api = ExcalidrawImperativeAPI;
-// Elements are handled structurally, as in bridge.ts.
+// biome-ignore lint/suspicious/noExplicitAny: elements are handled structurally, as in bridge.ts
 type El = any;
 
 /**
@@ -80,7 +80,7 @@ export function withoutRequestLock(elements: readonly El[]): El[] {
 
 /** Excalidraw's clipboard text (⌘C, ⌘X) without the request's lock; any other text as it is. */
 export function clipboardWithoutRequestLock(text: string): string {
-    let data;
+    let data: { type?: unknown; elements?: unknown } | null;
     try {
         data = JSON.parse(text);
     } catch {

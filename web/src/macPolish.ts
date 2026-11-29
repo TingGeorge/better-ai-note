@@ -78,6 +78,7 @@ const SHORTCUT_SELECTORS = [".dropdown-menu-item__shortcut", ".context-menu-item
     ",",
 );
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: three flat passes over the shortcut labels
 function polishShortcuts(root: ParentNode) {
     for (const el of root.querySelectorAll<HTMLElement>(SHORTCUT_SELECTORS)) {
         if (el.children.length) {
@@ -94,7 +95,11 @@ function polishShortcuts(root: ParentNode) {
         const caps = [...el.querySelectorAll<HTMLElement>(".shortcut-key")];
         const keys = macKeys(caps.map((c) => c.textContent ?? ""));
         if (keys?.length === caps.length) {
-            caps.forEach((c, i) => c.textContent !== keys[i] && (c.textContent = keys[i]));
+            for (const [i, cap] of caps.entries()) {
+                if (cap.textContent !== keys[i]) {
+                    cap.textContent = keys[i];
+                }
+            }
         } else if (caps.length === 1) {
             const cap = macKeyCap(caps[0].textContent ?? "");
             if (cap !== caps[0].textContent) {

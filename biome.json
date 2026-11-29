@@ -108,11 +108,14 @@
             }
         },
         {
-            "includes": ["server/test/**"],
+            "includes": ["server/test/**", "web/test/**"],
             "linter": {
                 "rules": {
                     "style": {
                         "noNonNullAssertion": "off"
+                    },
+                    "performance": {
+                        "useDomNodeTextContent": "off"
                     }
                 }
             }

@@ -142,8 +142,7 @@ function collectPackages(moduleIds) {
     }
     // one entry per name@version, sorted
     const unique = new Map([...packages.values()].map((p) => [`${p.name}@${p.version}`, p]));
-    const key = (p) => `${p.name}@${p.version}`;
-    return [...unique.values()].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    return [...unique.keys()].sort().map((key) => unique.get(key));
 }
 
 function fonts() {

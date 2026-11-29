@@ -33,8 +33,9 @@ import {
 } from "./panels";
 
 type Api = ExcalidrawImperativeAPI;
-// Elements are handled structurally here; Excalidraw validates them on updateScene.
+// biome-ignore lint/suspicious/noExplicitAny: elements are handled structurally; updateScene validates them
 type El = any;
+// biome-ignore lint/suspicious/noExplicitAny: a tool call's JSON params, each op checks the fields it reads
 type Params = Record<string, any>;
 
 // ---------------------------------------------------------------------------
@@ -404,7 +405,12 @@ function layoutBoundText(text: El, container: El): { text: El; container: El } {
         const [mx, my] = linearMidpoint(container);
         return { text: { ...text, x: mx - text.width / 2, y: my - text.height / 2 }, container };
     }
-    const factor = container.type === "ellipse" ? Math.SQRT2 : container.type === "diamond" ? 2 : 1;
+    let factor = 1;
+    if (container.type === "ellipse") {
+        factor = Math.SQRT2;
+    } else if (container.type === "diamond") {
+        factor = 2;
+    }
     const needed = text.height * factor + 10;
     if (container.height < needed) {
         container = { ...container, height: needed };
@@ -575,7 +581,7 @@ function getScene(api: Api, p: Params) {
     };
 }
 
-function isReference(end: any) {
+function isReference(end: El) {
     return end && typeof end === "object" && typeof end.id === "string" && end.type === undefined;
 }
 
@@ -585,6 +591,7 @@ function handDrawnFont(fontFamily: unknown) {
     return fontFamily === 1 ? FONT_FAMILY.Excalifont : fontFamily;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: checks and converts skeletons top to bottom
 function addElements(_api: Api, p: Params) {
     const skeletons: El[] = p.elements;
     if (!Array.isArray(skeletons) || skeletons.length === 0) {
@@ -815,8 +822,9 @@ function addElements(_api: Api, p: Params) {
 
     const existing = sceneAll.map((e) => {
         const patch: Params = {};
-        if (extraBound.has(e.id)) {
-            patch.boundElements = [...(e.boundElements ?? []), ...extraBound.get(e.id)!];
+        const bound = extraBound.get(e.id);
+        if (bound) {
+            patch.boundElements = [...(e.boundElements ?? []), ...bound];
         }
         if (framed.has(e.id)) {
             patch.frameId = framed.get(e.id);
@@ -840,15 +848,15 @@ async function addMermaid(_api: Api, p: Params) {
     }
     const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
     const fontSize = typeof p.font_size === "number" ? p.font_size : 16;
-    let parsed;
+    let parsed: Awaited<ReturnType<typeof parseMermaidToExcalidraw>>;
     try {
         parsed = await parseMermaidToExcalidraw(p.definition, {
             themeVariables: { fontSize: `${fontSize}px` },
         });
-    } catch (e: any) {
-        throw new Error(`Mermaid parse error: ${e?.message ?? e}`);
+    } catch (e) {
+        throw new Error(`Mermaid parse error: ${e instanceof Error ? e.message : e}`);
     }
-    let els: El[] = convertToExcalidrawElements(parsed.elements as any, { regenerateIds: true });
+    let els: El[] = convertToExcalidrawElements(parsed.elements, { regenerateIds: true });
     const live = draftElements(draft);
     if (live.length && els.length) {
         // Put the new diagram to the right of whatever is already on the canvas.
@@ -892,6 +900,7 @@ const UPDATABLE = [
     "groupIds",
 ];
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: applies the updates field by field, top to bottom
 function updateElements(_api: Api, p: Params) {
     const updates: Params[] = p.updates;
     if (!Array.isArray(updates) || updates.length === 0) {
@@ -1169,6 +1178,7 @@ function updateElements(_api: Api, p: Params) {
 
     // Arrows follow the shapes they are attached to (shape id -> how far it moved). Returns the
     // arrows that changed.
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: one pass over the moved shapes and their arrows
     const followShapes = (shifts: Map<string, [number, number]>) => {
         const arrowShift = new Map<string, { start?: [number, number]; end?: [number, number] }>();
         for (const [id, [dx, dy]] of shifts) {
@@ -1201,13 +1211,15 @@ function updateElements(_api: Api, p: Params) {
                 put(id, route(startEl, endEl));
             } else if (sdx || sdy || edx || edy) {
                 const last = a.points.length - 1;
-                const points = a.points.map((pt: number[], i: number) =>
-                    i === 0
-                        ? [0, 0]
-                        : i === last
-                          ? [pt[0] + edx - sdx, pt[1] + edy - sdy]
-                          : [pt[0] - sdx, pt[1] - sdy],
-                );
+                const points = a.points.map((pt: number[], i: number) => {
+                    if (i === 0) {
+                        return [0, 0];
+                    }
+                    if (i === last) {
+                        return [pt[0] + edx - sdx, pt[1] + edy - sdy];
+                    }
+                    return [pt[0] - sdx, pt[1] - sdy];
+                });
                 put(id, { x: a.x + sdx, y: a.y + sdy, points, ...sizeFromPoints(points) });
             } else {
                 continue;
@@ -1466,7 +1478,7 @@ async function loadSceneJson(api: Api, p: Params) {
     forgetRequestLock();
     api.updateScene({
         elements: data.elements,
-        appState: data.appState as any,
+        appState: data.appState,
         captureUpdate: CaptureUpdateAction.NEVER,
     });
     api.addFiles(Object.values(data.files));
@@ -1497,7 +1509,7 @@ function newScene(api: Api) {
 }
 
 function diagnostics(api: Api) {
-    const faces = [...(document.fonts as any)] as FontFace[];
+    const faces = [...document.fonts];
     return {
         isSecureContext: window.isSecureContext,
         userAgent: navigator.userAgent,
@@ -1515,6 +1527,7 @@ function diagnostics(api: Api) {
         exportWithDarkMode: api.getAppState().exportWithDarkMode,
         openDialog: api.getAppState().openDialog?.name ?? null,
         dialogText:
+            // biome-ignore lint/performance/useDomNodeTextContent: tests read the dialog's text as shown
             (document.querySelector(".Modal") as HTMLElement | null)?.innerText.slice(0, 400) ??
             null,
         sidebarOpen: !!document.querySelector(".default-sidebar"),
@@ -1813,7 +1826,7 @@ async function runEditCommand(p: Params) {
                 await tick(60); // Excalidraw fills the clipboard asynchronously
             } finally {
                 if (clipboard) {
-                    delete (clipboard as any).writeText;
+                    Reflect.deleteProperty(clipboard, "writeText");
                 }
             }
             // The request's lock is not part of what the user copies.
@@ -1962,12 +1975,10 @@ export function setThemePreference(api: Api | null, preference: string) {
         // The Mac may change while the window is pinned: the shell says again when it un-pins
         themeState.macAppearance = null;
     }
-    const theme =
-        themeState.preference === "system"
-            ? systemDark()
-                ? "dark"
-                : "light"
-            : themeState.preference;
+    let theme = themeState.preference;
+    if (theme === "system") {
+        theme = systemDark() ? "dark" : "light";
+    }
     setPageTheme(theme);
     if (api && api.getAppState().theme !== theme) {
         api.updateScene({
@@ -2042,8 +2053,9 @@ export function installBridge(api: Api) {
                 }
                 const result = await op(api, params ? JSON.parse(params) : {});
                 return JSON.stringify({ ok: true, result: result ?? {} });
-            } catch (e: any) {
-                return JSON.stringify({ ok: false, error: String(e?.message ?? e) });
+            } catch (e) {
+                const error = e instanceof Error ? e.message : String(e);
+                return JSON.stringify({ ok: false, error });
             }
         },
     };

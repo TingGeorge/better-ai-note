@@ -1535,7 +1535,7 @@ test("startup shell and session", async (t) => {
         t.after(() => mounted.close());
         return [shell, mounted];
     };
-    const BARS = [
+    const barParts = [
         ".titlebar",
         ".titlebar-sidebar-toggle",
         ".titlebar-title",
@@ -1569,7 +1569,7 @@ test("startup shell and session", async (t) => {
                     session: { shellState: { ...home, recentNotes: notes }, theme },
                 });
                 const parts = [
-                    ...BARS,
+                    ...barParts,
                     ".home",
                     ".home-column",
                     ".home-brand",
@@ -1653,7 +1653,7 @@ test("startup shell and session", async (t) => {
                     init: sidebarRemembered,
                 });
                 const parts = [
-                    ...BARS,
+                    ...barParts,
                     ".home",
                     ".shell-sidebar-label",
                     ".shell-sidebar-action",
@@ -1772,17 +1772,17 @@ test("startup shell and session", async (t) => {
             // Before the stylesheet applies nothing is painted (it blocks rendering)
             const styled = getComputedStyle(document.querySelector(".shell")).display === "flex";
             const excalidraw = document.querySelector(".excalidraw");
+            let theme = null;
+            if (excalidraw) {
+                theme = excalidraw.classList.contains("theme--dark") ? "dark" : "light";
+            }
             if (styled) {
                 window.__canvasFrames.push({
                     dark: looksDark(),
                     loading: [...document.querySelectorAll(".LoadingMessage")].some(
                         (e) => e.getClientRects().length > 0,
                     ),
-                    theme: excalidraw
-                        ? excalidraw.classList.contains("theme--dark")
-                            ? "dark"
-                            : "light"
-                        : null,
+                    theme,
                 });
             }
             requestAnimationFrame(tick);
@@ -5410,7 +5410,7 @@ test("Voice input", async (t) => {
 
 // The AI's draft (draft.ts) and the lock on the handed-over elements (lock.ts). The user's edits are
 // real mouse and keyboard input; at 100% zoom with no scroll, screen = canvas coordinates moved down by
-// the 40 pt title bar (TOP).
+// the 40 pt title bar (titlebarHeight).
 // The experiment behind it: docs/experiments/draft-apply.mjs.
 test("AI draft and lock", async (t) => {
     const h = await startHarness();
@@ -5447,8 +5447,8 @@ test("AI draft and lock", async (t) => {
             await p.press(".ai-input input", "Escape");
         }
     };
-    const TOP = 40;
-    const click = (x, y, options) => p.mouse.click(x, y + TOP, options);
+    const titlebarHeight = 40;
+    const click = (x, y, options) => p.mouse.click(x, y + titlebarHeight, options);
     /** A selection shows the floating AI button, or the chip in the input the last result left open. */
     const showsSelection = async () =>
         (await exists(".ai-floating-button")) || (await exists(".ai-chip"));
@@ -5457,9 +5457,9 @@ test("AI draft and lock", async (t) => {
         await waitFor(showsSelection, 3000, `selected at ${x},${y}`);
     };
     const drag = async ([x1, y1], [x2, y2]) => {
-        await p.mouse.move(x1, y1 + TOP);
+        await p.mouse.move(x1, y1 + titlebarHeight);
         await p.mouse.down();
-        await p.mouse.move(x2, y2 + TOP, { steps: 8 });
+        await p.mouse.move(x2, y2 + titlebarHeight, { steps: 8 });
         await p.mouse.up();
     };
     const box = (id, x, y) => ({
@@ -5648,7 +5648,7 @@ test("AI draft and lock", async (t) => {
             );
             assert.deepEqual(
                 [locked.x, locked.y, locked.width, locked.height],
-                [96, 96 + TOP, 108, 88],
+                [96, 96 + titlebarHeight, 108, 88],
                 "4 px outside the element",
             );
             // nothing about the lock in what is saved, the version, the dirty flag or an autosave
@@ -5799,12 +5799,12 @@ test("AI draft and lock", async (t) => {
             await ask("add while dragging");
             ok(await h.call("add_elements", { elements: [box("m", 700, 500)] }));
             const uY = (await saved()).byId.u.y;
-            await p.mouse.move(350, TOP + uY + 40);
+            await p.mouse.move(350, titlebarHeight + uY + 40);
             await p.mouse.down();
-            await p.mouse.move(350, TOP + uY + 140, { steps: 5 });
+            await p.mouse.move(350, titlebarHeight + uY + 140, { steps: 5 });
             ok(await h.call("ai_result", { status: "done", message: "Added m." }));
             assert.equal(await exists(".ai-pill"), true, "still working until the drag ends");
-            await p.mouse.move(350, TOP + uY + 190, { steps: 3 });
+            await p.mouse.move(350, titlebarHeight + uY + 190, { steps: 3 });
             await p.mouse.up();
             await waitFor(() => exists(".ai-toast"), 3000, "toast");
             assert.equal(
@@ -6164,7 +6164,7 @@ test("AI draft and lock", async (t) => {
                 width: innerWidth,
                 height: innerHeight,
             }));
-            await p.mouse.click(width / 2, (height + TOP) / 2);
+            await p.mouse.click(width / 2, (height + titlebarHeight) / 2);
             await waitFor(() => exists(".ai-floating-button"), 3000, "the far box is in view");
         },
     );
@@ -6372,7 +6372,10 @@ test("smooth and light", async (t) => {
                 new Promise((resolve) => {
                     const raf = window.requestAnimationFrame;
                     let n = 0;
-                    window.requestAnimationFrame = (cb) => (n++, raf(cb));
+                    window.requestAnimationFrame = (cb) => {
+                        n++;
+                        return raf(cb);
+                    };
                     setTimeout(() => {
                         window.requestAnimationFrame = raf;
                         resolve(n);

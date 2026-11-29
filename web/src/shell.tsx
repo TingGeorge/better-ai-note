@@ -219,6 +219,7 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
     const markedPath = pendingPath ?? props.openPath;
 
     // Ordered by last edit, the open note's row can be below the fold
+    // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls again whenever the open note changes
     useEffect(() => {
         document.querySelector(".shell-sidebar-row.selected")?.scrollIntoView({ block: "nearest" });
     }, [props.openPath]);

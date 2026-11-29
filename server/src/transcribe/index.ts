@@ -28,8 +28,8 @@ export async function transcribe(request: Request): Promise<Response> {
         return logAndAnswer({ ...failed, outcome: "stt_not_configured", message });
     }
 
-    // No type written: formData() returns undici's FormData, which tsc will not take as the global one
-    let form;
+    // formData()'s own type: undici's FormData, which tsc will not take as the global one
+    let form: Awaited<ReturnType<Request["formData"]>>;
     try {
         form = await request.formData();
     } catch (error) {

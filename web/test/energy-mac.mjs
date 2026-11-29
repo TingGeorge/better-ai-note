@@ -182,7 +182,9 @@ for (let i = 0; i < 50; i++) {
     const points = Array.from({ length: 40 }, (_, k) => [k * 3, Math.sin(k / 4) * 20]);
     elements.push({ type: "line", x: (i % 10) * 150, y: 2000 + Math.floor(i / 10) * 80, points });
 }
-elements.forEach((e, i) => (e.id = `energy-${i}`));
+for (const [i, e] of elements.entries()) {
+    e.id = `energy-${i}`;
+}
 // TODO: rewrite: add_elements fails outside an AI request now (see the header of ui-mac.test.mjs).
 await bridge("add_elements", { elements });
 await bridge("zoom_to_fit");

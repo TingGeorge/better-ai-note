@@ -134,6 +134,7 @@ export function App({ session }: { session: Session }) {
     // Also once Excalidraw is there (api): launched into a note, its container does not exist yet
     // on the first render. And on every note switch: the sidebar row just clicked has the keyboard.
     const shownPath = shownNote?.path;
+    // biome-ignore lint/correctness/useExhaustiveDependencies: api and shownPath re-run it: see the comment above
     useEffect(() => {
         const target = atHome ? ".home" : ".excalidraw-container";
         document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
@@ -171,6 +172,7 @@ export function App({ session }: { session: Session }) {
             : displayedBackground(appState.viewBackgroundColor, appState.theme);
         postNative({ type: "appearance", theme: appState.theme, background });
     };
+    // biome-ignore lint/correctness/useExhaustiveDependencies: re-runs when Home toggles; syncAppearance reads refs
     useEffect(() => {
         if (api && !api.getAppState().isLoading) {
             syncAppearance(api.getAppState());
@@ -182,7 +184,8 @@ export function App({ session }: { session: Session }) {
         const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
         const preference =
             session.theme === "light" || session.theme === "dark" ? session.theme : "system";
-        const theme = preference === "system" ? (systemDark ? "dark" : "light") : preference;
+        const systemTheme = systemDark ? "dark" : "light";
+        const theme = preference === "system" ? systemTheme : preference;
         themeState.preference = preference;
         setPageTheme(theme);
         return {
@@ -202,6 +205,7 @@ export function App({ session }: { session: Session }) {
         },
     });
 
+    // biome-ignore lint/correctness/useExhaustiveDependencies: installs once per api; syncAppearance reads refs
     useEffect(() => {
         if (!api) {
             return;
@@ -256,7 +260,7 @@ export function App({ session }: { session: Session }) {
                     <div className="shell-canvas" inert={atHome}>
                         <Excalidraw
                             excalidrawAPI={setApi}
-                            initialData={initialData as any}
+                            initialData={initialData}
                             // Its first frame in the theme (initialData applies only after it has started).
                             // Excalidraw reads this again only when it changes, so it never undoes a later
                             // switch.

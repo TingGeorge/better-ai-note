@@ -135,8 +135,9 @@ export async function rewriteMemoryFile(
 ): Promise<void> {
     const path = `${noteFolder}/${MEMORY_FILE}`;
     const kept = rewrite.keptRounds.flat().filter((entry) => entry.uuid !== undefined);
+    const [firstKept, ...restKept] = kept;
     const sessionId = kept.findLast((entry) => typeof entry.sessionId === "string")?.sessionId;
-    if (kept.length === 0 || sessionId === undefined) {
+    if (firstKept === undefined || sessionId === undefined) {
         throw new Error(`${path}: the rounds to keep have no conversation entries`);
     }
 
@@ -151,8 +152,7 @@ export async function rewriteMemoryFile(
         },
         ...rewrite.mark,
     };
-    const [firstKept, ...restKept] = kept;
-    const entries = [summary, { ...firstKept!, parentUuid: summary.uuid }, ...restKept];
+    const entries = [summary, { ...firstKept, parentUuid: summary.uuid }, ...restKept];
 
     // Nothing else writes the file during a compaction (a request waits for it); this makes sure
     if ((await readText(path)) !== rewrite.before.text) {

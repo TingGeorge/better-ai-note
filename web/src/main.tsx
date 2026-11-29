@@ -8,5 +8,10 @@ import { App } from "./App";
 import { loadSession } from "./native";
 
 const session = await loadSession();
+const root = document.getElementById("root");
+if (!root) {
+    throw new Error("index.html has no #root element to render the app into");
+}
+
 // Replaces index.html's startup shell in the same commit (React clears the container).
-createRoot(document.getElementById("root")!).render(<App session={session} />);
+createRoot(root).render(<App session={session} />);
