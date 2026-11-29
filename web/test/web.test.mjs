@@ -5807,6 +5807,103 @@ test("Voice input", async (t) => {
         },
     );
 
+    /** Transcribing up to the result: the spinner, the wait's sweep and the field's fade-in. */
+    const transcribingLooks = async () => {
+        await openInput();
+        const boxes = async () => {
+            await settled(p, ".ai-input");
+            return {
+                field: await rect(".ai-field"),
+                mic: await rect(".ai-input [aria-label='Voice input']"),
+            };
+        };
+        const before = await boxes();
+        const id = await startRecording();
+        await shell("voice_transcribing", { id });
+        await until(async () => (await field())?.readOnly === true, "transcribing");
+        const during = await p.evaluate(() => {
+            const names = (el) => (el?.getAnimations() ?? []).map((a) => a.animationName);
+            const wait = document.querySelector(".ai-transcribing-text");
+            const mic = document.querySelector(".ai-input [aria-label='Voice input']");
+            const input = document.querySelector(".ai-input input");
+            return {
+                spinner: names(mic.querySelector(".ai-mic-spinner")),
+                micGlyph: mic.querySelectorAll("svg").length,
+                waitText: wait?.textContent ?? null,
+                waitHidden: wait?.getAttribute("aria-hidden") ?? null,
+                sweep: names(wait),
+                sweepRunning: wait?.getAnimations()[0]?.playState ?? null,
+                waitBackground: wait ? getComputedStyle(wait).backgroundImage !== "none" : null,
+                fieldOpacity: getComputedStyle(input).opacity,
+            };
+        });
+        const boxesDuring = await boxes();
+        await p.evaluate(() => {
+            window.fadeRan = null;
+            const input = document.querySelector(".ai-input input");
+            input.addEventListener("transitionrun", (e) => {
+                window.fadeRan = e.propertyName;
+            });
+        });
+        await shell("voice_result", { id, text: "Make it blue" });
+        await until(async () => (await field())?.readOnly === false, "result");
+        // transition events are sent with the next frame
+        await settle();
+        const after = await p.evaluate(() => {
+            const input = document.querySelector(".ai-input input");
+            const style = getComputedStyle(input);
+            return {
+                spinner: !!document.querySelector(".ai-mic-spinner"),
+                waitText: !!document.querySelector(".ai-transcribing-text"),
+                fade: `${style.transitionProperty} ${style.transitionDuration}`,
+                fadeRan: window.fadeRan,
+            };
+        });
+        const boxesAfter = await boxes();
+        await p.fill(".ai-input input", "");
+        await closeInput();
+        return { before, during, boxesDuring, after, boxesAfter };
+    };
+
+    await t.test(
+        "transcribing: a spinner in the microphone, the wait sweeps, the text fades in; nothing moves",
+        async () => {
+            const looks = await transcribingLooks();
+            assert.deepEqual(looks.during, {
+                spinner: ["ai-spin"],
+                micGlyph: 1,
+                waitText: "Turning your voice into text…",
+                waitHidden: "true",
+                sweep: ["ai-text-shimmer"],
+                sweepRunning: "running",
+                waitBackground: true,
+                fieldOpacity: "0",
+            });
+            assert.deepEqual(looks.after, {
+                spinner: false,
+                waitText: false,
+                fade: "opacity 0.15s",
+                fadeRan: "opacity",
+            });
+            assert.deepEqual(looks.boxesDuring, looks.before, "the same place while transcribing");
+            assert.deepEqual(looks.boxesAfter, looks.before, "and after");
+        },
+    );
+
+    await t.test("Reduce Motion: the wait is still text, the text appears at once", async () => {
+        await p.emulateMedia({ reducedMotion: "reduce" });
+        try {
+            const looks = await transcribingLooks();
+            assert.deepEqual(looks.during.spinner, ["ai-spin"], "the spinner still turns");
+            assert.deepEqual(looks.during.sweep, [], "no sweep");
+            assert.equal(looks.during.waitBackground, false);
+            assert.equal(looks.after.fade, "none 0s", "no fade");
+            assert.equal(looks.after.fadeRan, null);
+        } finally {
+            await p.emulateMedia({ reducedMotion: null });
+        }
+    });
+
     await t.test(
         "Escape before voice_started, and the AI button while transcribing, post voiceCancel",
         async () => {

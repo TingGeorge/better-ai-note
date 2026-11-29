@@ -1124,16 +1124,25 @@ function AiInput(props: {
             ) : (
                 // Figma Canvas 3, 4 and 6; while transcribing, V1 (the typed text comes back after it)
                 <>
-                    <input
-                        ref={field}
-                        aria-label={TEXT.input}
-                        aria-describedby={props.describedBy}
-                        readOnly={isTranscribing}
-                        value={isTranscribing ? "" : draft}
-                        placeholder={placeholderFor(isTranscribing, selectedCount)}
-                        onChange={(e) => props.onDraft(e.target.value)}
-                        onKeyDown={onKeyDown}
-                    />
+                    <span className="ai-field">
+                        <input
+                            ref={field}
+                            aria-label={TEXT.input}
+                            aria-describedby={props.describedBy}
+                            readOnly={isTranscribing}
+                            value={isTranscribing ? "" : draft}
+                            placeholder={placeholderFor(isTranscribing, selectedCount)}
+                            onChange={(e) => props.onDraft(e.target.value)}
+                            onKeyDown={onKeyDown}
+                        />
+                        {/* The wait shimmers in a copy over the field: WebKit can't reliably clip
+                            a gradient to a placeholder. The placeholder stays for VoiceOver. */}
+                        {isTranscribing && (
+                            <span className="ai-transcribing-text" aria-hidden="true">
+                                {TEXT.transcribing}
+                            </span>
+                        )}
+                    </span>
                     <button
                         type="button"
                         className={`ai-icon-button${voice.name === "starting" ? " starting" : ""}`}
@@ -1141,7 +1150,7 @@ function AiInput(props: {
                         disabled={voice.name !== "off"}
                         onClick={props.onMicrophone}
                     >
-                        {MicIcon}
+                        {isTranscribing ? MicSpinnerIcon : MicIcon}
                     </button>
                     <button
                         type="button"
@@ -1753,6 +1762,24 @@ const MicIcon = (
             <path d="M2.5 13.1667H7.83333" />
             <path d="M5.16667 10.5V13.1667" />
         </g>
+    </svg>
+);
+
+/** The microphone's slot while transcribing: a thin ring with one darker arc, like macOS's spinner. */
+const MicSpinnerIcon = (
+    <svg
+        className="ai-mic-spinner"
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        aria-hidden="true"
+    >
+        <circle cx="8" cy="8" r="6" opacity="0.25" />
+        <path d="M8 2a6 6 0 0 1 6 6" />
     </svg>
 );
 

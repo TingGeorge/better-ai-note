@@ -28,6 +28,8 @@
     --ai-red: #ff3b30;
     --ai-error-icon: #e03131;
     --ai-shimmer: rgba(255, 255, 255, 0.55);
+    /* The band sweeping the transcribing text: the placeholder, a little lighter (not in Figma). */
+    --ai-text-shimmer: color-mix(in srgb, var(--ai-placeholder), var(--color-surface-float) 55%);
     --ai-locked-veil: rgba(255, 255, 255, 0.35);
     --radius-sm: 6px;
     --radius-md: 8px;
@@ -61,6 +63,7 @@
     --ai-error-icon: #ff453a;
     /* Not in the design (as in light): a faint band, and a veil of the dark canvas's colour. */
     --ai-shimmer: rgba(255, 255, 255, 0.06);
+    --ai-text-shimmer: color-mix(in srgb, var(--ai-placeholder), var(--color-text-primary) 45%);
     --ai-locked-veil: rgba(18, 18, 18, 0.35);
 }
 
@@ -210,6 +213,12 @@
     font-weight: 510;
     white-space: nowrap;
 }
+.ai-field {
+    flex: 1;
+    min-width: 1px;
+    position: relative;
+    display: flex;
+}
 .ai-input input {
     flex: 1;
     min-width: 1px;
@@ -223,6 +232,8 @@
     font-size: 13px;
     line-height: 18px;
     font-weight: 400;
+    /* The dictated text fading in where the wait was; never on mount (the input rises then). */
+    transition: opacity 150ms var(--ease-out);
 }
 .ai-input input::placeholder {
     color: var(--ai-placeholder);
@@ -316,6 +327,56 @@
 /* Transcribing (agent-drawn V1): the field shows the wait in the placeholder's colour, no caret. */
 .ai-input.transcribing input {
     caret-color: transparent;
+    opacity: 0;
+    transition: none;
+}
+/* Over the empty field, as wide as its text so the band crosses the words, not the empty space:
+   left to right, the band off the text at both ends. */
+.ai-transcribing-text {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    white-space: nowrap;
+    pointer-events: none;
+    font-size: 13px;
+    line-height: 18px;
+    color: transparent;
+    background:
+        linear-gradient(
+            90deg,
+            var(--ai-placeholder) 40%,
+            var(--ai-text-shimmer) 50%,
+            var(--ai-placeholder) 60%
+        )
+        100% 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation: ai-text-shimmer 1.8s var(--ease-ambient) infinite;
+}
+@keyframes ai-text-shimmer {
+    to {
+        background-position: 0 0;
+    }
+}
+.ai-mic-spinner {
+    animation: ai-spin 1s linear infinite;
+}
+/* Reduce Motion: the wait is still text and the dictated text appears at once; the spinner turns,
+   as macOS's do. */
+@media (prefers-reduced-motion: reduce) {
+    .ai-transcribing-text {
+        animation: none;
+        background: none;
+        color: var(--ai-placeholder);
+    }
+    .ai-input input {
+        transition: none;
+    }
 }
 
 /* AI Working Pill and AI Toast: centred at the bottom of the canvas (--canvas-left: beside the
