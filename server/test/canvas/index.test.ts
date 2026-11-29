@@ -336,7 +336,11 @@ describe("socket layer, against a stub app", () => {
 });
 
 describe("tools, against the fake app", () => {
-    let fake: { openFile: (path: string) => Promise<void>; close: () => Promise<void> };
+    let fake: {
+        openFile: (path: string) => Promise<void>;
+        close: () => Promise<void>;
+        harness: { page: { evaluate: (expression: string) => Promise<unknown> } };
+    };
     let client: Client;
 
     beforeAll(async () => {
@@ -463,6 +467,10 @@ describe("tools, against the fake app", () => {
             },
             { type: "frame", id: "rt-frame", children: ["rt-box", "rt-ring"], name: "Pair" },
         ];
+        // The page measures text in a font nobody has used yet in a fallback font (it loads on first
+        // use), and the copy below would be measured in the real one: the code font is loaded first.
+        // (A string: this file is type-checked without the DOM.)
+        await fake.harness.page.evaluate('document.fonts.load("28px Cascadia")');
         await callTool(client, "add_elements", { elements: originals });
         const listed = (await sceneElements()).filter((drawn) => drawn.id.startsWith("rt-"));
 
