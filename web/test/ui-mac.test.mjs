@@ -139,31 +139,19 @@ test("title bar row of the drawing window", {
         const x =
             win.x + (d.rects.sidebarToggle.x + d.rects.sidebarToggle.width + d.rects.title.x) / 2;
         const y = win.y + 20;
-        const putBack = async () => {
-            inApp(`set position of front window to {${win.x}, ${win.y}}`);
-            await sleep(500);
-        };
 
-        // TEMPORARY experiment (remove once CI has run it): a drag that pushes the window past
-        // the runner's 1024 pt wide screen, to see whether the screen edge holds it back
-        mouse("drag", x, y, x + 120, y + 60);
-        await sleep(700);
-        const far = await bridge("window_info");
-        console.log(
-            `drag (120, 60) past the screen edge moved (${far.x - win.x}, ${far.y - win.y})`,
-        );
-        await putBack();
-
-        // Small enough that the window stays on the screen and above the Dock
+        // Small enough that the window stays on the runner's 1024 × 768 screen and above the
+        // Dock: macOS holds a dragged window back at the screen's edge (a drag of (120, 60) from
+        // here moved it only (84, 60), on both runners)
         mouse("drag", x, y, x + 30, y + 50);
         await sleep(700);
         const moved = await bridge("window_info");
-        console.log(`drag (30, 50) moved (${moved.x - win.x}, ${moved.y - win.y})`);
         assert.ok(
             Math.abs(moved.x - win.x - 30) <= 6 && Math.abs(moved.y - win.y - 50) <= 6,
             `window moved to ${moved.x},${moved.y} from ${win.x},${win.y}`,
         );
-        await putBack();
+        inApp(`set position of front window to {${win.x}, ${win.y}}`); // back for the screenshots
+        await sleep(500);
     });
 
     await t.test("Edit menu works on the canvas (H3)", async () => {
