@@ -2205,7 +2205,11 @@ test("dark mode", async (t) => {
                     ],
                     [row, plus],
                 );
-            const settle = () => new Promise((r) => setTimeout(r, 250));
+            // The fades run to their end (a fixed wait is not always enough on a busy CI runner)
+            const settle = async () => {
+                await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+                await settled(p, ".shell");
+            };
             const hover = rgb("#2b2b2e");
             const active = rgb("#38383c");
             const none = "rgba(0, 0, 0, 0)";
@@ -2701,8 +2705,12 @@ test("sidebar open by default, its header buttons, none at Home", async (t) => {
                 }, name);
             const hoverToken = await tokenColour("--color-bg-hover");
             const transparent = "rgba(0, 0, 0, 0)";
-            // Past --dur-fast, the fade's length
-            const settle = () => new Promise((r) => setTimeout(r, 250));
+            // The fades (--dur-fast) run to their end: a fixed 250 ms was not always enough on a
+            // busy CI runner. A frame first, so a fade the last move starts has started.
+            const settle = async () => {
+                await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+                await settled(p, ".shell");
+            };
             const leave = async () => {
                 await p.mouse.move(640, 500);
                 await settle();
