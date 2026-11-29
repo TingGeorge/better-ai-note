@@ -177,6 +177,7 @@
 .titlebar .titlebar-button.active {
     background: var(--color-bg-active);
     color: var(--color-text-primary);
+    transition: none;
 }
 
 /* App / Status bar: 26 px. */
@@ -515,7 +516,7 @@
    toggles and note switches: a background transition would fade them too. Their hover and press
    are an inset shadow over the background instead (a spread past half the height fills the box),
    so only those fade. A selected row shows no hover; the toggle while on (it turns the sidebar
-   off) a hair stronger fill, and more when pressed. */
+   off) a hair stronger fill, and more when pressed, both at once like its on look. */
 .titlebar .titlebar-button,
 .shell-sidebar .shell-sidebar-row {
     box-shadow: inset 0 0 0 100px transparent;
@@ -550,7 +551,7 @@
 }
 /* The header's icon buttons hover like every other control (Figma S1c has bg/active; the owner
    chose bg/hover for consistency), and show their keyboard focus as the panels' buttons do. */
-.shell-sidebar .shell-sidebar-action:hover {
+.shell-sidebar .shell-sidebar-action:hover:not(:active) {
     background: var(--color-bg-hover);
 }
 .shell-sidebar .shell-sidebar-action:focus-visible {

@@ -2169,6 +2169,62 @@ test("dark mode", async (t) => {
         [".statusbar-dot", "backgroundColor"],
     ];
 
+    await t.test(
+        "hover and press in dark: a note row and ＋, hover a step short of pressed",
+        async () => {
+            const second = {
+                ...NOTE_OPEN.recentNotes[0],
+                name: "second",
+                path: "/Users/me/Desktop/second",
+            };
+            const notes = [...NOTE_OPEN.recentNotes, second];
+            const h = await startHarness({
+                session: {
+                    theme: "dark",
+                    shellState: { ...NOTE_OPEN, project: { ...NOTE_OPEN.project, notes } },
+                },
+                sidebarClosed: false,
+            });
+            t.after(() => h.close());
+            const p = h.page;
+            const row = ".shell-sidebar-row:not(.selected)";
+            const plus = ".shell-sidebar-action";
+            // The row's hover and press are its inset shadow (shell.css); ＋'s are its background
+            const fills = () =>
+                p.evaluate(
+                    ([r, a]) => [
+                        getComputedStyle(document.querySelector(r)).boxShadow.match(
+                            /rgba?\([^)]*\)/,
+                        )[0],
+                        getComputedStyle(document.querySelector(a)).backgroundColor,
+                    ],
+                    [row, plus],
+                );
+            const settle = () => new Promise((r) => setTimeout(r, 250));
+            const hover = rgb("#2b2b2e");
+            const active = rgb("#38383c");
+            const none = "rgba(0, 0, 0, 0)";
+
+            await p.hover(row);
+            await settle();
+            assert.deepEqual(await fills(), [hover, none], "row hovered");
+            await p.mouse.down();
+            assert.deepEqual(await fills(), [active, none], "row pressed");
+            await p.mouse.move(640, 500);
+            await p.mouse.up();
+
+            await p.hover(plus);
+            await settle();
+            assert.deepEqual(await fills(), [none, hover], "＋ hovered");
+            await p.mouse.down();
+            assert.deepEqual(await fills(), [none, active], "＋ pressed");
+            await p.mouse.move(640, 500);
+            await p.mouse.up();
+            await settle();
+            assert.deepEqual(await fills(), [none, none], "left");
+        },
+    );
+
     await t.test("Home in dark: the dark tokens, readable", async () => {
         const h = await home("dark");
         t.after(() => h.close());
@@ -2664,6 +2720,23 @@ test("sidebar open by default, its header buttons, none at Home", async (t) => {
                 transparent,
                 "selected: no hover",
             );
+
+            // ＋: a background, not the layer; pressed it is bg/active, not the hover
+            const background = (sel) =>
+                p.evaluate((s) => getComputedStyle(document.querySelector(s)).backgroundColor, sel);
+            await p.hover(plus);
+            await settle();
+            assert.equal(await background(plus), hoverToken, "＋ hovered");
+            await p.mouse.down();
+            assert.equal(
+                await background(plus),
+                await tokenColour("--color-bg-active"),
+                "＋ pressed",
+            );
+            await p.mouse.move(640, 500);
+            await p.mouse.up();
+            await settle();
+            assert.equal(await background(plus), transparent, "＋ left");
 
             // Settings open: the gear's pressed look and no hover over it; closed: nothing stays
             await p.click(".titlebar-settings");
@@ -7522,18 +7595,25 @@ test("Settings and Setup check panels", async (t) => {
     await t.test(
         "the gear looks pressed exactly while Settings is open, also opened and closed fast",
         async () => {
+            // The class, the background and the hover layer (shell.css's inset shadow)
             const gearLook = () =>
                 p.evaluate(() => {
                     const gear = document.querySelector(".titlebar-settings");
+                    const style = getComputedStyle(gear);
                     return [
                         gear.classList.contains("active"),
-                        getComputedStyle(gear).backgroundColor,
+                        style.backgroundColor,
+                        style.boxShadow,
                     ];
                 });
-            const pressed = [true, "rgb(236, 236, 240)"];
-            const rest = [false, "rgba(0, 0, 0, 0)"];
+            const noLayer = "rgba(0, 0, 0, 0) 0px 0px 0px 100px inset";
+            const pressed = [true, "rgb(236, 236, 240)", noLayer];
+            const rest = [false, "rgba(0, 0, 0, 0)", noLayer];
+            const openSetupButton = '.panel button:text-is("Open Setup")';
 
-            // As fast as the page lets the pointer and keys go: each close lands as soon as the panel is up
+            // Settings has Open Setup (Settings 3) while Claude Code is missing
+            await setState(shellState(claudeCode("not_found", NOT_FOUND)));
+            // As fast as the page lets the pointer and keys go: each step lands as soon as the panel is up
             for (let i = 0; i < 6; i++) {
                 await p.click(".titlebar-settings");
                 await p.click(".panel-close");
@@ -7541,6 +7621,11 @@ test("Settings and Setup check panels", async (t) => {
                 await p.keyboard.press("Escape");
                 await p.click(".titlebar-settings");
                 await p.mouse.click(200, 400);
+                // Invic > Settings… (⌘,), then the swap to the Setup check
+                ok(await h.call("open_settings"));
+                await p.click(openSetupButton);
+                await waitFor(async () => (await panel()) === "setup", 3000, "swapped to Setup");
+                await p.keyboard.press("Escape");
             }
             await p.mouse.move(640, 500);
             await new Promise((r) => setTimeout(r, 250));
@@ -7548,12 +7633,17 @@ test("Settings and Setup check panels", async (t) => {
             assert.deepEqual(await gearLook(), rest, "closed: the gear at rest");
 
             await openSettings();
-            assert.deepEqual(await gearLook(), pressed, "Settings open");
-            await close();
-            await openSetup();
+            assert.deepEqual(await gearLook(), pressed, "Settings open from the gear");
+            await p.click(openSetupButton);
+            await waitFor(async () => (await panel()) === "setup", 3000, "swapped to Setup");
             assert.deepEqual(await gearLook(), rest, "the Setup check is not Settings");
             await close();
+            ok(await h.call("open_settings"));
+            await waitFor(async () => (await panel()) === "settings", 3000, "open_settings");
+            assert.deepEqual(await gearLook(), pressed, "Settings open from the menu");
+            await close();
             assert.deepEqual(await gearLook(), rest);
+            await setState(shellState());
         },
     );
 

@@ -10,9 +10,11 @@
     --color-status-danger: #e5484d;
     /* UI / Button's Default fill and the selected segment: white in light, apart in dark. */
     --color-button-bg: var(--color-bg-window);
-    /* Hover (not in Figma, see shell.css): halfway to the press. In dark the Default button already
-     rests on bg/active, its press colour: a hair lighter instead. */
-    --color-button-hover: var(--color-bg-hover);
+    /* Hover and press (not in Figma, see shell.css). Light: hover halfway from bg/subtle to the
+     press, so it still reads on a Settings block. Dark: the button rests on bg/active, so hover
+     is a step lighter and the press a step past it. */
+    --color-button-hover: color-mix(in srgb, var(--color-bg-subtle), var(--color-bg-active));
+    --color-button-pressed: var(--color-bg-active);
     --color-segment-selected: var(--color-bg-window);
     --shadow-dialog:
         0 0 1px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08), 0 16px 48px rgba(0, 0, 0, 0.16);
@@ -28,6 +30,7 @@
     --color-status-danger: #ff453a;
     --color-button-bg: var(--color-bg-active);
     --color-button-hover: #3e3e42;
+    --color-button-pressed: #45454a;
     --color-segment-selected: #505056;
     --shadow-dialog:
         0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 2px 8px rgba(0, 0, 0, 0.5),
@@ -205,7 +208,7 @@
     filter: brightness(0.96);
 }
 .panel .button:active:not(:disabled) {
-    background: var(--color-bg-active);
+    background: var(--color-button-pressed);
     transform: scale(0.97);
     transition: none;
 }
@@ -333,18 +336,18 @@
     color: var(--color-text-secondary);
     font-size: 12px;
     line-height: 16px;
-    transition: background-color var(--dur-fast) var(--ease-out);
 }
-/* Hover: half the chosen segment's fill. */
-.panel .segmented-option:hover {
+/* Hover: half the chosen segment's fill, fading in. Only there: the selection itself, and leaving
+   the hover, change at once (two segments never look chosen). */
+.panel .segmented-option:hover:not([aria-pressed="true"]) {
     background: color-mix(in srgb, var(--color-segment-selected) 50%, transparent);
+    transition: background-color var(--dur-fast) var(--ease-out);
 }
 .panel .segmented-option[aria-pressed="true"] {
     border-color: var(--color-border);
     background: var(--color-segment-selected);
     color: var(--color-text-primary);
     font-weight: 500;
-    transition: none;
 }
 
 /* UI / Field. */

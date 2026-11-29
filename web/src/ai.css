@@ -17,9 +17,11 @@
     --ai-pill-label: #3a3a3c;
     --ai-divider: rgba(0, 0, 0, 0.1);
     --ai-pill-cancel-bg: rgba(0, 0, 0, 0.05);
-    /* Hover (not in Figma, see shell.css): halfway to the press; in dark Cancel already rests on
-     bg/active, its press colour: a hair lighter instead (as dialogs.css's Default button). */
+    /* Hover and press (not in Figma, see shell.css): hover halfway to the press; in dark Cancel
+     rests on bg/active, so hover is a step lighter and the press a step past it (as dialogs.css's
+     Default button). */
     --ai-pill-cancel-hover: color-mix(in srgb, var(--ai-pill-cancel-bg), var(--color-bg-active));
+    --ai-pill-cancel-pressed: var(--color-bg-active);
     --ai-chip-bg: #d6e3ff;
     --ai-chip-text: #001352;
     --ai-button-hover: #ecf2ff;
@@ -51,6 +53,7 @@
     --ai-divider: var(--color-border);
     --ai-pill-cancel-bg: var(--color-bg-active);
     --ai-pill-cancel-hover: #3e3e42;
+    --ai-pill-cancel-pressed: #45454a;
     --ai-chip-bg: var(--color-bg-selected);
     --ai-chip-text: var(--color-accent-text);
     --ai-button-hover: var(--color-bg-active);
@@ -110,10 +113,13 @@
 }
 .excalidraw .ai-button:active,
 .ai-icon-button:not(.ai-send, .ai-stop):active,
-.ai-pill-cancel:active,
 .ai-toast-action:active,
 .ai-floating-button:active {
     background: var(--color-bg-active);
+    transition: none;
+}
+.ai-pill-cancel:active {
+    background: var(--ai-pill-cancel-pressed);
     transition: none;
 }
 .ai-send:active,
