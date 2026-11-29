@@ -21,7 +21,7 @@ import {
     serializeAsJSON,
 } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { type Draft, discardDrafts, requireDraft } from "./draft";
+import { type Draft, discardDrafts, noteDraftChange, requireDraft } from "./draft";
 import { clipboardWithoutRequestLock, forgetRequestLock, withoutRequestLock } from "./lock";
 import { postNative } from "./native";
 import {
@@ -1621,6 +1621,8 @@ function diagnostics(api: Api) {
         sceneVersion: getSceneVersion(api.getSceneElementsIncludingDeleted()),
         activeTool: api.getAppState().activeTool.type,
         zoom: api.getAppState().zoom.value,
+        scrollX: api.getAppState().scrollX,
+        scrollY: api.getAppState().scrollY,
         // true while zooming draws from cached bitmaps (pinchZoom.ts)
         zoomFromCache: api.getAppState().shouldCacheIgnoreZoom,
         // what exported images are named after, and whether they export dark
@@ -1652,6 +1654,9 @@ function diagnostics(api: Api) {
         ),
     };
 }
+
+/** The tools that write the AI's draft: after each, the loading placeholder follows (ai.tsx). */
+const DRAFT_TOOLS = new Set(["add_elements", "add_mermaid", "update_elements", "delete_elements"]);
 
 const ops: Record<string, (api: Api, p: Params) => unknown> = {
     ping: () => ({ ready: true }),
@@ -2154,6 +2159,9 @@ export function installBridge(api: Api) {
                     throw new Error(`unknown method "${method}"`);
                 }
                 const result = await op(api, params ? JSON.parse(params) : {});
+                if (DRAFT_TOOLS.has(method)) {
+                    noteDraftChange();
+                }
                 return JSON.stringify({ ok: true, result: result ?? {} });
             } catch (e) {
                 const error = e instanceof Error ? e.message : String(e);

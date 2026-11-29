@@ -18,12 +18,41 @@ export type Draft = {
     base: Map<string, { element: El; versionNonce: number }>;
     /** Another drawing replaced the canvas after the request ended: never apply it. */
     discarded: boolean;
+    /** Scene bounds of the result so far (isResult), for the loading placeholder; null: none yet. */
+    resultBounds: Bounds | null;
 };
+
+type Bounds = readonly [number, number, number, number];
+
+/** The UI over the canvas's edges, in px: a result under it is not in sight. */
+export type Insets = {
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+};
+
+/** Sent after each tool call that may have changed the draft (bridge.ts). */
+export const DRAFT_CHANGE_EVENT = "draft-change";
 
 /** Bookkeeping fields that change without the element looking any different. */
 const BOOKKEEPING = new Set(["version", "versionNonce", "updated", "seed"]);
 /** Fields by which an element points at another one: a pair is applied whole or not at all. */
 const POINTERS = ["containerId", "frameId"];
+/**
+ * A change only to these does not make an element part of the result: deleting an element unbinds
+ * its arrows and empties its frame, and a new arrow adds itself to the boxes it binds.
+ */
+const LINKS_AND_BOOKKEEPING = new Set([
+    ...BOOKKEEPING,
+    "boundElements",
+    "startBinding",
+    "endBinding",
+    "frameId",
+    "containerId",
+]);
+/** Screen px kept free around a result scrolled into view. */
+const VIEW_MARGIN = 24;
 
 let current: Draft | null = null;
 /** Closed by a result, but its apply waits for the user's gesture to end (ai.tsx). */
@@ -32,7 +61,27 @@ let waiting: Draft | null = null;
 export function openDraft(api: Api) {
     const elements = [...api.getSceneElementsIncludingDeleted()];
     const base = new Map(elements.map((e) => [e.id, { element: e, versionNonce: e.versionNonce }]));
-    current = { elements, files: {}, base, discarded: false };
+    current = { elements, files: {}, base, discarded: false, resultBounds: null };
+}
+
+/** The tools changed the draft: its result's bounds are measured again, once per tool call. */
+export function noteDraftChange() {
+    if (!current) {
+        return;
+    }
+
+    const draft = current;
+    const result = draft.elements.filter((element) => isResult(draft, element));
+    draft.resultBounds = result.length ? getCommonBounds(result) : null;
+    window.dispatchEvent(new Event(DRAFT_CHANGE_EVENT));
+}
+
+/**
+ * The running request's result bounds; also while its apply waits for the user's gesture to end,
+ * so the placeholder stays on the result until then.
+ */
+export function draftResultBounds(): Bounds | null {
+    return (current ?? waiting)?.resultBounds ?? null;
 }
 
 /**
@@ -81,10 +130,16 @@ export function discardDrafts() {
  *
  * `stillLocked`: elements locked for the whole request (lock.ts). The user could not change them,
  * so their versionNonce is not checked ("Unlock all elements" gives them a new one).
+ * `covered`: the UI over the canvas's edges, which a result must clear to count as in sight.
  *
  * Returns whether anything landed on the canvas.
  */
-export function applyDraft(api: Api, draft: Draft, stillLocked: string[]): boolean {
+export function applyDraft(
+    api: Api,
+    draft: Draft,
+    stillLocked: string[],
+    covered: Insets,
+): boolean {
     if (waiting === draft) {
         waiting = null;
     }
@@ -136,17 +191,27 @@ export function applyDraft(api: Api, draft: Draft, stillLocked: string[]): boole
         elements: [...updated, ...added],
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
-    showIfOffScreen(
+    bringIntoView(
         api,
-        [...accepted.values()].filter((e) => !e.isDeleted),
+        [...accepted.values()].filter((e) => isResult(draft, e)),
+        covered,
     );
     return true;
 }
 
-function sameContent(a: El, b: El): boolean {
+/** Part of what the request made: added or changed, not deleted, and not only re-linked. */
+function isResult(draft: Draft, element: El): boolean {
+    const before = draft.base.get(element.id);
+    if (element.isDeleted || before?.element === element) {
+        return false;
+    }
+    return !before || !sameContent(before.element, element, LINKS_AND_BOOKKEEPING);
+}
+
+function sameContent(a: El, b: El, ignored = BOOKKEEPING): boolean {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
     for (const key of keys) {
-        if (!BOOKKEEPING.has(key) && JSON.stringify(a[key]) !== JSON.stringify(b[key])) {
+        if (!ignored.has(key) && JSON.stringify(a[key]) !== JSON.stringify(b[key])) {
             return false;
         }
     }
@@ -211,27 +276,43 @@ function pointersOf(element: El | undefined): string[] {
 }
 
 /**
- * Leaves the view alone when the user can see any of what changed; otherwise scrolls (at the same
- * zoom) to the changed elements. ponytail: centres them; a result bigger than the view is shown
- * cut off rather than zoomed out.
+ * Leaves the view alone when the whole result is in sight, the UI over the canvas's edges
+ * (`covered`) left out. Otherwise scrolls it into the middle of the rest, with a margin, at the
+ * same zoom; zooms out only when it does not fit, never in. Eased, except under Reduce Motion.
  */
-function showIfOffScreen(api: Api, changed: El[]) {
-    if (!changed.length) {
+function bringIntoView(api: Api, result: El[], covered: Insets) {
+    if (!result.length) {
         return;
     }
 
     const { scrollX, scrollY, width, height, zoom } = api.getAppState();
-    const view = {
-        left: -scrollX,
-        top: -scrollY,
-        right: -scrollX + width / zoom.value,
-        bottom: -scrollY + height / zoom.value,
-    };
-    const anyVisible = changed.some((element) => {
-        const [x1, y1, x2, y2] = getCommonBounds([element]);
-        return x2 >= view.left && x1 <= view.right && y2 >= view.top && y1 <= view.bottom;
-    });
-    if (!anyVisible) {
-        api.scrollToContent(changed, { animate: false });
+    const [x1, y1, x2, y2] = getCommonBounds(result);
+    const toScreenX = (x: number) => (x + scrollX) * zoom.value;
+    const toScreenY = (y: number) => (y + scrollY) * zoom.value;
+    const isInSight =
+        toScreenX(x1) >= covered.left &&
+        toScreenY(y1) >= covered.top &&
+        toScreenX(x2) <= width - covered.right &&
+        toScreenY(y2) <= height - covered.bottom;
+    if (isInSight) {
+        return;
     }
+
+    const offsets = {
+        top: covered.top + VIEW_MARGIN,
+        right: covered.right + VIEW_MARGIN,
+        bottom: covered.bottom + VIEW_MARGIN,
+        left: covered.left + VIEW_MARGIN,
+    };
+    const fitsAtZoom =
+        (x2 - x1) * zoom.value <= width - offsets.left - offsets.right &&
+        (y2 - y1) * zoom.value <= height - offsets.top - offsets.bottom;
+    api.scrollToContent(result, {
+        fitToViewport: true,
+        canvasOffsets: offsets,
+        maxZoom: zoom.value,
+        // The fit rounds the zoom down to a 10% step: a result that fits keeps the zoom exactly.
+        minZoom: fitsAtZoom ? zoom.value : undefined,
+        animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    });
 }

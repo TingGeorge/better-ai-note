@@ -26,7 +26,15 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { bytesToBase64 } from "./bridge";
-import { applyDraft, closeDraft, type Draft, openDraft } from "./draft";
+import {
+    applyDraft,
+    closeDraft,
+    DRAFT_CHANGE_EVENT,
+    type Draft,
+    draftResultBounds,
+    type Insets,
+    openDraft,
+} from "./draft";
 import { lockForRequest, unlockAfterRequest } from "./lock";
 import { type AiErrorKind, postNative, type VoiceError } from "./native";
 import {
@@ -56,6 +64,8 @@ type CanvasView = {
     selection: Box | null;
     /** The bounds on screen of the elements handed to the running request. */
     handedOver: Box | null;
+    /** The bounds on screen of what the running request's draft added or changed so far. */
+    result: Box | null;
     editingText: boolean;
     /** The canvas on screen: the window without the title bar, status bar and sidebar. */
     area: Box;
@@ -99,9 +109,13 @@ type ToastSnapshot = {
     style: CSSProperties | undefined;
 };
 
-/** The handed-over elements' box as it was on screen, the view it was measured in, and their ids. */
+/**
+ * The handed-over elements' box and the result's as they were on screen (either can be missing),
+ * the view they were measured in, and the handed-over ids.
+ */
 type BoxSnapshot = {
-    box: Box;
+    box: Box | null;
+    result: Box | null;
     view: string;
     ids: string[];
 };
@@ -135,8 +149,6 @@ const INPUT_GAP = 12;
 const INPUT_WIDTH = 460;
 const INPUT_HEIGHT = 44;
 const FLOATING_BUTTON_SIZE = 28;
-/** Figma Canvas 7: the loading placeholder starts 33 px under the handed-over elements. */
-const PLACEHOLDER_GAP = 33;
 /** ai.css: the toast's exit (--dur-fast); the placeholder's and the veil's dissolve (--dur-base). */
 const TOAST_EXIT_MS = 120;
 /** A toast without a button goes after this long on screen (Undo, Try Again, Open Setup stay). */
@@ -810,14 +822,16 @@ export function AiPanel({ api }: { api: Api }) {
         TOAST_EXIT_MS,
     );
     const [leavingBox, dropLeavingBox] = useExitCopy<BoxSnapshot>(
-        phase.name === "working" && view.handedOver
-            ? { box: view.handedOver, view: viewKey(api), ids: phase.ids }
+        phase.name === "working" && (view.handedOver || view.result)
+            ? { box: view.handedOver, result: view.result, view: viewKey(api), ids: phase.ids }
             : null,
         DISSOLVE_MS,
     );
-    // The copies don't follow the canvas: any scroll or zoom ends them. The result landing off
-    // screen scrolls to it before the copy is made, hence the view check where it is drawn. Another
-    // drawing loaded under them (a note switch after the result) ends them too: their elements are gone.
+    // The copies don't follow the canvas: any scroll or zoom ends them, the scroll that brings a
+    // result out of sight into view included (without animation it comes before the copy is made,
+    // hence the view check where it is drawn). Another drawing loaded under them (a note switch
+    // after the result) ends them too: the handed-over elements are gone.
+    // ponytail: with nothing handed over there is no id to check; only the scroll ends the copy.
     useEffect(() => {
         if (!leavingBox) {
             return;
@@ -825,7 +839,8 @@ export function AiPanel({ api }: { api: Api }) {
 
         const dropIfGone = () => {
             const existing = new Set(api.getSceneElements().map((e) => e.id));
-            if (!leavingBox.ids.some((id) => existing.has(id))) {
+            const isGone = !leavingBox.ids.some((id) => existing.has(id));
+            if (leavingBox.ids.length && isGone) {
                 dropLeavingBox();
             }
         };
@@ -894,17 +909,18 @@ export function AiPanel({ api }: { api: Api }) {
             {phase.name === "working" && view.handedOver && (
                 <LockedSelection box={view.handedOver} />
             )}
-            {phase.name === "working" && view.handedOver && (
-                <LoadingPlaceholder box={view.handedOver} />
+            {phase.name === "working" && view.result && (
+                <LoadingPlaceholder box={view.result} view={viewKey(api)} />
             )}
-            {showsLeavingBox && leavingBox && (
-                <>
-                    <LockedSelection box={leavingBox.box} leaving={leavingProps(dropLeavingBox)} />
-                    <LoadingPlaceholder
-                        box={leavingBox.box}
-                        leaving={leavingProps(dropLeavingBox)}
-                    />
-                </>
+            {showsLeavingBox && leavingBox?.box && (
+                <LockedSelection box={leavingBox.box} leaving={leavingProps(dropLeavingBox)} />
+            )}
+            {showsLeavingBox && leavingBox?.result && (
+                <LoadingPlaceholder
+                    box={leavingBox.result}
+                    view={leavingBox.view}
+                    leaving={leavingProps(dropLeavingBox)}
+                />
             )}
             {/* Always mounted: screen readers announce what appears in a live region, not a region that
           appears already filled. */}
@@ -1348,20 +1364,45 @@ function viewKey(api: Api) {
     return `${scrollX},${scrollY},${zoom.value}`;
 }
 
-/** AI Loading Placeholder: where the result is expected, 33 px under the handed-over elements. */
+/**
+ * AI Loading Placeholder: over what the request has drawn so far (`box`, the result's bounds on
+ * screen), 4 px outside it like the selection outline. It only appears once the draft holds a
+ * result: a guess made before the AI draws is often in the wrong place. `view`: the scroll and
+ * zoom `box` was measured in.
+ */
 function LoadingPlaceholder({
     box,
+    view,
     leaving,
 }: {
     box: Box;
+    view: string;
     leaving?: ReturnType<typeof leavingProps>;
 }) {
+    const place = {
+        left: box.left - SELECTION_PADDING,
+        top: box.top - SELECTION_PADDING,
+        width: box.right - box.left + SELECTION_PADDING * 2,
+        height: box.bottom - box.top + SELECTION_PADDING * 2,
+    };
+
+    // Only the result changing eases it over (ai.css); a pan or zoom takes it along at once, or it
+    // would trail behind the canvas.
+    const lastView = useRef(view);
+    const viewMoved = lastView.current !== view;
+    useEffect(() => {
+        lastView.current = view;
+    });
+
     return (
         <div
             className="ai-placeholder"
-            style={{ left: box.left, top: box.bottom + PLACEHOLDER_GAP }}
+            style={{ ...place, transition: viewMoved ? "none" : undefined }}
             {...leaving}
         >
+            <svg className="ai-placeholder-outline" aria-hidden="true">
+                <rect width="100%" height="100%" rx="9.25" />
+            </svg>
             {LoadingStatusIcon}
             <div className="ai-placeholder-row" />
             <div className="ai-placeholder-row" />
@@ -1545,7 +1586,7 @@ function endRequest(
 
     const selected = selectedIds(api);
     if (done) {
-        const changed = !!draft && applyDraft(api, draft, stillLocked);
+        const changed = !!draft && applyDraft(api, draft, stillLocked, coveredEdges(api));
         // A finished request shows its result, not the selection it was about (Figma Canvas 8);
         // what the user selected during the request stays selected.
         const kept = selected.filter((id) => !handedOverIds.includes(id));
@@ -1561,6 +1602,21 @@ function endRequest(
         selectElements(api, handedOverIds);
     }
     return false;
+}
+
+/**
+ * The UI over the canvas's edges once a result lands: the toolbar at the top; at the bottom the
+ * input, which opens again, with the result's toast above it (A5).
+ */
+function coveredEdges(api: Api): Insets {
+    const { offsetTop } = api.getAppState();
+    const toolbar = document.querySelector(".App-toolbar")?.getBoundingClientRect();
+    return {
+        top: toolbar ? toolbar.bottom - offsetTop : 0,
+        right: 0,
+        bottom: CENTRED_INPUT_GAP + INPUT_HEIGHT + INPUT_GAP + TOAST_HEIGHT,
+        left: 0,
+    };
 }
 
 function selectedIds(api: Api) {
@@ -1605,9 +1661,11 @@ function useCanvasView(api: Api, handedOverIds: string[]): CanvasView {
         update();
         const stopChange = api.onChange(update);
         const stopScroll = api.onScrollChange(update);
+        window.addEventListener(DRAFT_CHANGE_EVENT, update);
         return () => {
             stopChange();
             stopScroll();
+            window.removeEventListener(DRAFT_CHANGE_EVENT, update);
         };
         // handedOverKey stands for handedOverIds (a new array on every render).
     }, [api, handedOverKey]);
@@ -1623,6 +1681,7 @@ function readCanvasView(api: Api, handedOverIds: string[]): CanvasView {
         selectedIds,
         selection: screenBounds(api, selectedIds),
         handedOver: screenBounds(api, handedOverIds),
+        result: toScreen(api, draftResultBounds()),
         editingText: !!appState.editingTextElement,
         area: {
             left: appState.offsetLeft,
@@ -1640,7 +1699,15 @@ function screenBounds(api: Api, ids: string[]): Box | null {
         return null;
     }
 
-    const [x1, y1, x2, y2] = getCommonBounds(chosen);
+    return toScreen(api, getCommonBounds(chosen));
+}
+
+function toScreen(api: Api, bounds: readonly number[] | null): Box | null {
+    if (!bounds) {
+        return null;
+    }
+
+    const [x1, y1, x2, y2] = bounds;
     const { scrollX, scrollY, offsetLeft, offsetTop } = api.getAppState();
     const zoom = api.getAppState().zoom.value;
     const toScreenX = (x: number) => (x + scrollX) * zoom + offsetLeft;

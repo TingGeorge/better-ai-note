@@ -4736,14 +4736,11 @@ test("AI requests", async (t) => {
     );
 
     await t.test(
-        "working: pill, placeholder under the handed-over box; Cancel waits for the app's answer",
+        "working: the pill, no placeholder before the AI draws; Cancel waits for the app's answer",
         async () => {
             assert.equal(await text(".ai-pill-label"), "AI is working…");
-            const placeholder = await rect(".ai-placeholder");
-            assert.deepEqual(
-                [placeholder.x, placeholder.y, placeholder.width, placeholder.height],
-                [200, 400 + 33, 362, 180],
-            );
+            assert.equal(await exists(".ai-locked"), true, "the veil on the handed-over box");
+            assert.equal(await exists(".ai-placeholder"), false, "no guess where the result goes");
             await p.click(".ai-button");
             await wait(200);
             assert.equal(await exists(".ai-input"), false, "no second request while one runs");
@@ -4755,13 +4752,10 @@ test("AI requests", async (t) => {
                 message: "Cancelled. Nothing on the canvas was changed.",
                 action: null,
             });
-            assert.equal(await exists(".ai-placeholder:not([data-leaving])"), false);
-            // its copy dissolves (ai.css, 180 ms)
-            await waitFor(
-                async () => !(await exists(".ai-placeholder")),
-                1000,
-                "the placeholder gone",
-            );
+            assert.equal(await exists(".ai-locked:not([data-leaving])"), false);
+            assert.equal(await exists(".ai-placeholder"), false, "a request that drew nothing");
+            // the veil's copy dissolves (ai.css, 180 ms)
+            await waitFor(async () => !(await exists(".ai-locked")), 1000, "the veil gone");
         },
     );
 
@@ -6153,12 +6147,13 @@ test("Voice input", async (t) => {
             ({ input, shown } = await failAndMeasure());
             assert.equal(input.top - shown.bottom, 12);
 
-            // a selection low on the screen: the input is held inside the canvas, at the bottom
-            ok(
-                await callAsApp(h, "update_elements", {
-                    updates: [{ id: "box", y: 690, height: 60 }],
-                }),
-            );
+            // a selection low on the screen: the input is held inside the canvas, at the bottom. The
+            // user drags it there: an AI result that low would be scrolled clear of the input.
+            await p.mouse.move(300, 350);
+            await p.mouse.down();
+            await p.mouse.move(300, 740, { steps: 8 });
+            await p.mouse.up();
+            await p.mouse.click(900, 600);
             await p.mouse.click(300, 720);
             await until(() => exists(".ai-floating-button"), "low box selected");
             await p.click(".ai-floating-button");
@@ -6966,6 +6961,117 @@ test("AI draft and lock", async (t) => {
         },
     );
 
+    /** The view once an eased scroll has come to rest: the same twice, 250 ms apart. */
+    const restingView = async () => {
+        const read = async () => {
+            const { scrollX, scrollY, zoom, zoomFromCache } = ok(await h.call("diagnostics"));
+            return { scrollX, scrollY, zoom, zoomFromCache };
+        };
+        let last = await read();
+        for (;;) {
+            await new Promise((r) => setTimeout(r, 250));
+            const now = await read();
+            const isResting = !now.zoomFromCache && JSON.stringify(now) === JSON.stringify(last);
+            if (isResting) {
+                return now;
+            }
+            last = now;
+        }
+    };
+    /** A canvas rectangle on screen at the current view (the sidebar is closed: no left offset). */
+    const onScreen = async ({ x, y, width, height }) => {
+        const { scrollX, scrollY, zoom } = ok(await h.call("diagnostics"));
+        return {
+            left: (x + scrollX) * zoom,
+            top: (y + scrollY) * zoom + titlebarHeight,
+            right: (x + width + scrollX) * zoom,
+            bottom: (y + height + scrollY) * zoom + titlebarHeight,
+        };
+    };
+    const placeholderBox = () =>
+        p.evaluate(() => {
+            const el = document.querySelector(".ai-placeholder:not([data-leaving])");
+            if (!el) {
+                return null;
+            }
+            const { left, top, right, bottom } = el.getBoundingClientRect();
+            return { left, top, right, bottom, pointerEvents: getComputedStyle(el).pointerEvents };
+        });
+
+    await t.test(
+        "the placeholder: none until the AI draws, then over what it drew, never in the way",
+        async () => {
+            ok(await callAsApp(h, "add_elements", { elements: [box("gone", 700, 300)] }));
+            await select(150, 140);
+            await ask("draw below it");
+            assert.equal(await exists(".ai-locked"), true, "the veil is on");
+            assert.equal(await placeholderBox(), null, "no placeholder before the AI draws");
+
+            ok(await h.call("delete_elements", { ids: ["gone"] }));
+            await new Promise((r) => setTimeout(r, 300));
+            assert.equal(await placeholderBox(), null, "a delete alone shows none");
+
+            ok(await h.call("add_elements", { elements: [box("drawn", 100, 420)] }));
+            const expected = await onScreen({ x: 100, y: 420, width: 100, height: 80 });
+            const isOverDrawn = async () => {
+                const shown = await placeholderBox();
+                return (
+                    !!shown &&
+                    ["left", "top", "right", "bottom"].every(
+                        (side, i) =>
+                            Math.abs(shown[side] - expected[side] - [-4, -4, 4, 4][i]) < 0.5,
+                    )
+                );
+            };
+            await waitFor(isOverDrawn, 3000, "the placeholder 4 px outside the drawn box");
+            assert.equal((await placeholderBox()).pointerEvents, "none");
+
+            await answer({ status: "done", message: "Added." });
+            assert.ok((await saved()).byId.drawn, "the result landed");
+            await click(900, 650);
+        },
+    );
+
+    await t.test("a result half out of sight is scrolled wholly into view at the end", async () => {
+        const before = await restingView();
+        const { width, height } = await p.evaluate(() => ({
+            width: innerWidth,
+            height: innerHeight,
+        }));
+        // Half past the right edge of the canvas
+        const x = (width - 50) / before.zoom - before.scrollX;
+        await ask("half out of sight");
+        ok(await h.call("add_elements", { elements: [box("half", x, 300)] }));
+        await answer({ status: "done", message: "Added." });
+        const after = await restingView();
+        assert.equal(after.zoom, before.zoom, "fits: no zoom");
+        assert.notEqual(after.scrollX, before.scrollX, "the view moved");
+        const shown = await onScreen({ x, y: 300, width: 100, height: 80 });
+        const toolbarBottom = await p.evaluate(
+            () => document.querySelector(".App-toolbar").getBoundingClientRect().bottom,
+        );
+        // Clear of the toolbar, and of the input and toast above the 26 px status bar
+        assert.ok(
+            shown.left >= 0 &&
+                shown.right <= width &&
+                shown.top >= toolbarBottom &&
+                shown.bottom <= height - 26 - 104,
+            `wholly in sight: ${JSON.stringify(shown)}`,
+        );
+    });
+
+    await t.test("a result wholly in sight leaves the view where it is", async () => {
+        const before = await restingView();
+        const middle = {
+            x: 640 / before.zoom - before.scrollX,
+            y: 360 / before.zoom - before.scrollY,
+        };
+        await ask("in the middle");
+        ok(await h.call("add_elements", { elements: [box("middle", middle.x, middle.y)] }));
+        await answer({ status: "done", message: "Added." });
+        assert.deepEqual(await restingView(), before);
+    });
+
     await t.test(
         "the view stays when the result is in sight, and moves to it only when it is not",
         async () => {
@@ -6980,7 +7086,7 @@ test("AI draft and lock", async (t) => {
             await ask("far away");
             ok(await h.call("add_elements", { elements: [box("far", 5000, 5000)] }));
             await answer({ status: "done", message: "Added far away." });
-            assert.equal(ok(await h.call("diagnostics")).zoom, zoom, "still no zoom");
+            assert.equal((await restingView()).zoom, zoom, "still no zoom");
             // the view moved to it: it sits in the middle of the canvas
             const { width, height } = await p.evaluate(() => ({
                 width: innerWidth,
@@ -7072,7 +7178,8 @@ test("AI draft and lock", async (t) => {
             ok(await h.call("load_scene_json", { json: one }));
             await select(640, 367);
             await ask("switched during the request");
-            assert.equal(await exists(".ai-placeholder"), true);
+            ok(await h.call("add_elements", { elements: [box("drawn", 300, 300)] }));
+            await waitFor(() => exists(".ai-placeholder"), 3000, "the placeholder");
             ok(await h.call("load_scene_json", { json: one }));
             await p.evaluate(() => {
                 window.leavingCopies = 0;

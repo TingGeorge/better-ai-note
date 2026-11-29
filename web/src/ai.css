@@ -507,12 +507,12 @@
     line-height: 18px;
 }
 
-/* AI Loading Placeholder: where the result is expected (under the handed-over elements). */
+/* AI Loading Placeholder: over what the AI has drawn so far (place and size in ai.tsx). It fades
+   in where the first result is, then eases along as the result grows. Never in the way, and
+   see-through: what is under it stays visible. */
 .ai-placeholder {
     position: fixed;
     z-index: 3;
-    width: 362px;
-    height: 180px;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -520,17 +520,42 @@
     /* 14 + the 1.5 px outline, which Figma's layout counts */
     padding: 15.5px;
     border-radius: var(--radius-lg);
-    /* 1.5 px dashed #3c69fd at 70%. CSS `dashed` draws much shorter dashes than Figma's
-     (6 on, 5 off, measured from the Figma PNG), so the outline is an SVG sized to the box. */
-    background:
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='362' height='180'%3E%3Crect x='0.75' y='0.75' width='360.5' height='178.5' rx='9.25' fill='none' stroke='%233c69fd' stroke-opacity='0.7' stroke-width='1.5' stroke-dasharray='6 5'/%3E%3C/svg%3E"),
-        rgba(60, 105, 253, 0.05);
+    background: rgba(60, 105, 253, 0.05);
     pointer-events: none;
     overflow: hidden;
     animation: invic-fade-in var(--dur-fast) var(--ease-out);
+    /* The owner asked for about 250 ms (fade-in: about 150); --dur-panel and --dur-fast are the
+     nearest tokens. */
+    transition-property: left, top, width, height;
+    transition-duration: var(--dur-panel);
+    transition-timing-function: var(--ease-out);
 }
 .ai-placeholder > svg {
     flex: none;
+}
+/* 1.5 px dashed #3c69fd at 70%. CSS `dashed` draws much shorter dashes than Figma's (6 on, 5 off,
+   measured from the Figma PNG), so the outline is an SVG that stretches with the box: inset by half
+   the stroke, which overflows it. */
+.ai-placeholder > .ai-placeholder-outline {
+    position: absolute;
+    top: 0.75px;
+    left: 0.75px;
+    width: calc(100% - 1.5px);
+    height: calc(100% - 1.5px);
+    overflow: visible;
+}
+.ai-placeholder-outline rect {
+    fill: none;
+    stroke: #3c69fd;
+    stroke-opacity: 0.7;
+    stroke-width: 1.5;
+    stroke-dasharray: 6 5;
+}
+/* Reduce Motion: the placeholder jumps to the result. */
+@media (prefers-reduced-motion: reduce) {
+    .ai-placeholder {
+        transition: none;
+    }
 }
 /* The one sign of work besides the pill's spinner: a soft band runs down the placeholder
    (docs/figma/README.md: the shimmer runs top to bottom; the values are ours). */

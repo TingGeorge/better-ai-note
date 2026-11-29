@@ -13,6 +13,13 @@
 
 - Biome（2026-11-28）：`web/`、`server/` 用 Biome 排版和檢查（根目錄 `biome.json`，4 空白縮排）；`bun run check`。改縮排的那次 commit 記在 `.git-blame-ignore-revs`，要在 blame 裡略過它：`git config blame.ignoreRevsFile .git-blame-ignore-revs`。要人判斷的 lint 規則（`useBlockStatements`、`noExplicitAny` 等）設成 warn。2026-11-29 清到 0：能讓程式更清楚的直接改（大括號、`type="button"`、`const`、型別、拿掉 `!`），其他在 `biome.json` 放窄的設定（`biome.json` 不能寫註解，理由寫在這裡）：`useNamingConvention` 關掉 `strictCase`（`sttBaseURL`、Excalidraw 的 `excalidrawAPI`），物件和型別的屬性名稱可以是 snake_case／CONSTANT_CASE（物件還可以 PascalCase），因為它們照外面定的名字（MCP 工具和 bridge 訊息名、SDK／API 的 JSON 欄位、和 Mac 共用的錯誤代碼、環境變數、HTTP 標頭）；`noExcessiveCognitiveComplexity` 上限 25（原本 15，被抓的大多 16–21、從上讀到下就懂；遠超過的 5 個（34–254）和 `polishShortcuts`（把 `forEach` 改成迴圈後 28）用 `biome-ignore` 寫理由）；CSS 關掉 `noImportantStyles`（每個 `!important` 都是蓋 Excalidraw 的 `!important`，或蓋我們自己的動畫：換主題、Reduce Motion）和 `noDescendingSpecificity`（被抓的是寫在更具體的 `:active` 規則後面的基本規則；更具體的那條不管順序都贏）；測試（`server/test`、`web/test`）關掉 `noNonNullAssertion` 和 `useDomNodeTextContent`（UI 測試要的是畫面上看到的字，`innerText`）。hook 的 dependency 一個都沒改，刻意不完整的都加了 `biome-ignore` 和理由。
 
+## AI 的載入框跟著 AI 畫的東西走（2026-11-30，只改 `web/`，使用者核准）
+
+- **為什麼改**：以前請求一開始就在交給 AI 的元素下面 33 px 畫一個固定 362×180 的虛線框，那是 AI 還沒決定前的猜測。真的 App 測試裡 AI 把一個很大的說明框放在圖的右邊，和下面的小框對不上；結果只有完全在畫面外時才捲過去，一半在畫面裡的會被切掉。使用者看到後核准了下面的做法（Figma 由另一個 agent 同時在畫，這次沒有對照）。
+- **載入框**：請求開始時不再有框（「AI is working…」和交出去元素上的遮罩照舊）。草稿裡第一次有新增或改過的元素時，框在那些元素的畫面範圍（外面 4 px）淡入（`--dur-fast`），之後範圍變大時約 220 ms ease-out 跟過去（`--dur-panel`，要的是約 250 ms，最接近的 token）；拖曳、縮放畫布時直接跟著，不滑。Reduce Motion：直接跳。只刪除（連帶改到鄰居的 `boundElements`、綁定、`frameId`）不算結果，什麼都沒畫的請求不會出現框。框不擋操作（`pointer-events: none`）、半透明。虛線改成跟著框伸縮的 SVG。沒選東西時畫了東西也會出現框（以前沒選東西就沒有框）。
+- **結果落地時**：結果沒有完整在看得見的範圍裡（扣掉上面的工具列、下面重新打開的輸入框和它上面的提示，共 104 px），就捲到那塊範圍的中間，留 24 px；目前的縮放放得下就不縮放，放不下才縮小，絕不放大。已經完整看得見就不動。改的是原本 `draft.ts` 的「完全在畫面外才捲」那段（`bringIntoView`），用 Excalidraw 的 `scrollToContent`（有動畫；Reduce Motion 時沒有）。
+- **程式**：`bridge.ts` 每次寫草稿的工具呼叫後叫 `noteDraftChange()`（`draft.ts` 量一次結果的範圍，送 `draft-change`）；`ai.tsx` 的 `useCanvasView` 收到後換算成畫面座標。`diagnostics` 多了 `scrollX`／`scrollY`（測試用）。測試：`web.test.mjs`「AI draft and lock」的三個新測試（畫之前沒有框、只刪除也沒有、畫了之後框在那個元素外面 4 px、`pointer-events` 是 none；一半在畫面外的結果最後完整捲進來；完整看得見的不動）。「Voice input」裡把框放到畫面最下面的那步改成使用者拖過去（用 AI 放的話，結果會被捲到輸入框上面）。**沒驗證**：WebKit／真的 App 裡的樣子和動畫（框的 transition、SVG 百分比大小的虛線、`scrollToContent` 的動畫），只在無頭 Chromium 跑過。
+
 ## 字型還沒載入就畫、就量：修好了（2026-11-30，只改 `web/`，使用者核准）
 
 - **原因**：Excalidraw 只在畫第一張圖（`initialData`）時載入它用的字型；`load_scene_json` 走 `updateScene`，不載入，字型等畫布第一次用到才開始載。載完後 Excalidraw 只在瀏覽器送 `loadingdone` 時重畫，而它自己的原始碼註解說 Safari 可能不送。所以打開用程式碼字型（Cascadia、Comic Shanns）的筆記，畫布一直是後備字型（Times），要等別的東西讓它重畫。AI 的工具也一樣：字型（或 CJK 那一段字）還沒載入時，`convertToExcalidrawElements`／`restoreElements` 用後備字型量寬度，字比框寬。
@@ -284,6 +291,7 @@
 
 - **在真的 App 裡看畫面、對照 Figma。** 需要螢幕解鎖。到現在所有的 Figma 對照都是無頭 Chrome 的畫面（`docs/figma/built/`）。沒在 App 裡做過的操作：新筆記的存檔視窗、關閉鈕／⌘W 收起視窗再從 Dock 回到首頁、自動存檔（切換筆記、⌘W、結束時不再問；資料夾不見時的提示）、從 Finder 點兩下開啟、語音、STT 的 Test。
 - `docs/excalidraw/` 裡三張圖的原始檔還是舊的標籤（`backend-components`、`backend-generate-flow`、`request-flow`）。
+- **AI 直接畫在畫布上**（2026-11-30 使用者考慮過、先擱著，先用載入框）：(1) AI 不經草稿、直接畫到畫布上：就不需要載入框，但 Undo 會變成每個工具呼叫一步、Cancel 會留下畫到一半的東西、自動存檔會存到一半的結果、和使用者同時的修改會衝突、AI 自己改正時畫面會跳。(2) 折衷：請求進行中把草稿半透明地畫在畫布上，只是預覽，最後才一次套用；Undo、Cancel、存檔都不受影響，但比載入框多很多工。
 
 實測時發現、沒改的：
 
