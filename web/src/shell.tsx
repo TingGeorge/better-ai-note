@@ -1,11 +1,11 @@
 // The screens around the canvas: title bar, status bar, sidebar and Home. Design: Figma
 // "App / Title bar", "App / Status bar", "App / Sidebar", "Home / Action card", "Home / Recent row",
 // Home 1–2, Canvas 1–10 and "Canvas, sidebar open" 1–2, plus the agent-drawn H1 and S1
-// (docs/figma/README.md); the sidebar's header buttons and Home without the sidebar toggle: page
-// "Canvas menu (round 2)", S1c, S2c, S4, S5 (docs/figma/canvas-menu/). The Swift shell owns the data and the files: it sends set_shell_state,
+// (docs/figma/README.md); the sidebar's header buttons and Home without the sidebar toggle:
+// page "Canvas menu (round 2)", S1c, S2c, S4, S5 (docs/figma/canvas-menu/). The Swift shell owns the data and the files: it sends set_shell_state,
 // and the page sends the user's choices back. The contract is the comment at the top of
 // mac/Sources/ExcalidrawApp/CanvasController.swift.
-import { useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useState } from "react";
 import { postNative } from "./native";
 import { openSettings, openSetup } from "./panels";
 import "./shell.css";
@@ -115,11 +115,6 @@ function readShellState(raw: unknown): ShellState {
 /** The sidebar toggle: page state, remembered by this browser (open by default). */
 export function useSidebarOpen(): [boolean, () => void] {
     const [open, setOpen] = useState(readSidebarOpen);
-
-    // The View menu's Show / Hide Sidebar follows it
-    useEffect(() => {
-        postNative({ type: "sidebar", open });
-    }, [open]);
 
     const toggle = () => {
         const next = !open;
@@ -235,6 +230,7 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
                         className="shell-sidebar-action"
                         aria-label="New Note…"
                         data-mac-tip="New Note… (⌘N)"
+                        onMouseDown={keepFocus}
                         onClick={newNote}
                     >
                         {PlusIcon}
@@ -243,6 +239,7 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
                         className="shell-sidebar-action"
                         aria-label="Open…"
                         data-mac-tip="Open… (⌘O)"
+                        onMouseDown={keepFocus}
                         onClick={openNote}
                     >
                         {SidebarFolderIcon}
@@ -389,6 +386,11 @@ function newNote() {
 
 function openNote() {
     postNative({ type: "menu", action: "open" });
+}
+
+/** A click leaves the keyboard where it was (the canvas); Tab and Space or Return still work. */
+function keepFocus(event: MouseEvent) {
+    event.preventDefault();
 }
 
 /**

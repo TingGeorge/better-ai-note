@@ -209,14 +209,14 @@
 // PAGE -> SHELL: window.webkit.messageHandlers.native.postMessage(message). No reply; the page
 // learns the outcome from the next set_shell_state.
 //
-//   { type: "menu"; action: "new" }   New note (Home card "New note", ⌘N): the system save panel
-//                                     asks for a name and a place; the shell makes the empty folder,
+//   { type: "menu"; action: "new" }   New note (Home card "New Note…", sidebar header ＋, ⌘N): the
+//                                     system save panel asks for a name and a place; the shell makes the empty folder,
 //                                     adds it to the recent notes, then opens it, saving the open note
 //                                     at that point and only then writing the blank drawing (if that
 //                                     save fails and the user cancels, the open note stays; the new one
 //                                     stays listed). A name taken by a file or by a folder that is not
 //                                     a note: an alert asks for another name.
-//   { type: "menu"; action: "open" }  Open (Home card "Open…", sidebar "Open Other…", ⌘O): the
+//   { type: "menu"; action: "open" }  Open (Home card "Open…", sidebar header folder, ⌘O): the
 //                                     system open panel, choosing a note folder or the drawing in one.
 //                                     A folder that is not a note (other files, or drawings none of
 //                                     which is the note's), a drawing in iCloud not downloaded yet,

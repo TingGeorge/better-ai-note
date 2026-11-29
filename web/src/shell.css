@@ -303,8 +303,6 @@
     font-size: 13px;
     line-height: 18px;
     white-space: nowrap;
-}
-.shell-sidebar .shell-sidebar-row {
     justify-content: space-between;
     gap: 8px;
 }

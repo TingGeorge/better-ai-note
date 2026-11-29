@@ -127,12 +127,17 @@ export function App({ session }: { session: Session }) {
     // The sidebar lists the notes beside an open note; at Home the recent notes are on Home itself,
     // and the title bar has no toggle (Figma "Canvas menu (round 2)" S4, S5).
     const showSidebar = sidebarOpen && !atHome;
+    // The View menu's Show / Hide Sidebar says what is shown: Show at Home, where there is none
+    useEffect(() => {
+        postNative({ type: "sidebar", open: showSidebar });
+    }, [showSidebar]);
     // Also once Excalidraw is there (api): launched into a note, its container does not exist yet
-    // on the first render
+    // on the first render. And on every note switch: the sidebar row just clicked has the keyboard.
+    const shownPath = shownNote?.path;
     useEffect(() => {
         const target = atHome ? ".home" : ".excalidraw-container";
         document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-    }, [atHome, api]);
+    }, [atHome, api, shownPath]);
 
     // Read by syncAppearance, also when it runs from an earlier render (the ready effect below)
     const atHomeRef = useRef(atHome);

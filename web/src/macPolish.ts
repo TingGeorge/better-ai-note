@@ -202,6 +202,9 @@ function onPointerOver(e: PointerEvent) {
 // ---------------------------------------------------------------------------
 // Dialogs
 
+/** Excalidraw's English label for its theme shortcut in the Help dialog. */
+const HELP_THEME_LABEL = "Toggle light/dark theme";
+
 const CLOSE_ICON =
     '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
@@ -233,6 +236,14 @@ function polishDialogs(root: ParentNode) {
             modal?.classList.contains("HelpDialog")
         ) {
             setTimeout(() => button.focus({ preventScroll: true }), 50);
+        }
+    }
+    // Help: the theme is the app's (Settings, View > Theme), so Excalidraw's ⌥⇧D is off and its row
+    // goes. Hidden, not removed: React still owns the element.
+    for (const row of root.querySelectorAll<HTMLElement>(".HelpDialog__shortcut")) {
+        const isThemeRow = row.firstElementChild?.textContent === HELP_THEME_LABEL;
+        if (isThemeRow && row.style.display !== "none") {
+            row.style.display = "none";
         }
     }
     // Mermaid dialog: keep the commas out of the links ("Flowchart, Sequence, Class").

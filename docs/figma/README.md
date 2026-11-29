@@ -7,6 +7,7 @@ Folders:
 - `screens/` — the 22 screens, 1728x989 PNG.
 - `components/` — the 20 components plus `icon-sources.png` (5:7), PNG at 1x.
 - `icons/` — SVGs of every icon (`icon-<name>.svg`, 49 from 5:7) and the extra assets the components use (traffic lights, status dot, setup row icons, selection box, loading status, toast error icon). Icon strokes are baked in (mostly #1B1B1F); recolour in use. See the inset table under "_Icon sources".
+- `canvas-menu/` — page `Canvas menu (round 2)`, approved 2026-11-29, which overrides the `App` page where they differ: S1c / S2c (168:4989 / 168:5207, sidebar header buttons, light / dark), S4 / S5 (Home without the sidebar toggle), M2 / M3 (the ☰ menu with only canvas items; top right only Library). N*, S1–S3, S1b / S2b are rejected drafts. The app follows these: the sidebar is open by default beside a note and absent at Home, "Open Other…" is gone, the Home card reads "New Note…", and the theme switch is only in Settings and View > Theme.
 - `missing/` — 16 states the design did not cover, drawn by the agent on the Figma page `缺少的畫面`. **Not yet approved by the owner.**
 
 Fonts: SF Pro (variation `"wdth" 100`; Regular 400, Medium 510, Semibold 590) and JetBrains Mono Regular for commands. Canvas sample content uses Excalidraw fonts; it is not UI.
@@ -172,15 +173,15 @@ Description: "Slim status bar. Right: Claude Code state. Left (optional): folder
 No hover state exists in the component. No description given.
 
 #### App / Sidebar — 39:125
-Description: "Collapsed by default. Holds only the note list."
+Description: "Collapsed by default. Holds only the note list." (Round 2: open by default beside a note, none at Home.)
 - Size 220 x 923, column, gap 2, align start, padding 12 all sides. Fill color/bg/window #ffffff. Border: right only, 1px solid color/border/subtle #f0f0f3.
 - Children in order (each width 100%):
-  1. Label (39:126): h 24, row, align center, padding-left 8, padding-bottom 4, overflow clip. Text "Notes": Text/11 Medium (11/14, 510), color/text/tertiary #a0a0aa.
+  1. Label (39:126): h 24, row, align center, padding-left 8, padding-bottom 4, overflow clip. Text "Notes": Text/11 Medium (11/14, 510), color/text/tertiary #a0a0aa. Round 2 (168:5157) makes it justify space-between and adds "Header actions" on the right: row, gap 2, two 20x20 buttons (radius/sm 6, no fill at rest, bg/active on hover), "New Note…" with icon/plus 14 and "Open…" with icon/sfFolder 14, both stroke #6E6E78 1.2; tooltips "New Note… (⌘N)" / "Open… (⌘O)".
   2. Sidebar / Note row instances (28 high, shrink 0, full width), all in Default state in the sample: ("ai-note-test","14:05"), ("Trip plan","Yesterday"), ("Q4 budget","Nov 20"), ("Lecture 7 — sorting","Nov 12"), ("Reading list","Oct 30").
-  3. "Open Other…" (39:143): h 28, row, gap 8, align center, padding-x 8, overflow clip. icon/sfFolder 14x14 (sidebar-folder-14.svg, stroke #6E6E78) + text "Open Other…" Text/13 Regular, color/text/secondary #6e6e78.
+  3. "Open Other…" (39:143): h 28, row, gap 8, align center, padding-x 8, overflow clip. icon/sfFolder 14x14 (sidebar-folder-14.svg, stroke #6E6E78) + text "Open Other…" Text/13 Regular, color/text/secondary #6e6e78. **Removed in round 2**: Open… is the header's folder button.
 
 #### Home / Action card — 40:54
-- Property `emphasis` = "Primary" | "Neutral"; props `label` (default "New note"), `shortcut` (default "⌘N"). Ids: Primary 40:40, Neutral 40:48.
+- Property `emphasis` = "Primary" | "Neutral"; props `label` (default "New note"), `shortcut` (default "⌘N"). Ids: Primary 40:40, Neutral 40:48. The app's card reads "New Note…" (round 2, S4 / S5).
 - Size 194 x 76, column, justify space-between, align start; padding top 14, right 14, bottom 12, left 14. Fill color/bg/subtle #f4f4f6. Radius radius/md 8. No stroke, no shadow.
 - Icon 16x16 top-left. Label row: full width, row, justify space-between, align center, overflow clip. Label: Text/15 Medium (15/20, 510, ls -0.1px), color/text/primary #1b1b1f. Shortcut: Text/11 Regular, color/text/tertiary #a0a0aa.
 
@@ -487,7 +488,7 @@ Canvas drawing content (user sample shapes, not components, just name them): "To
 | Brand (40:137) | row gap 8 centred: App icon 22x22 + "Invic" 20/26 Semibold(590) ls -0.3 color/text/primary |
 | Actions (40:149) | row gap 12; 2 cards 194x76 each (194+12+194=400) |
 | Home / Action card | bg color/bg/subtle #f4f4f6, r radius/md 8, padding top14 bottom12 left/right14, column justify-between. Icon 16x16 top; Label row (full width, space-between): label 15/20 Medium(510) ls -0.1 #1b1b1f, shortcut 11/14 regular #a0a0aa |
-| Card 1 | emphasis=Primary, icon/sfDocPlus, label "New note", shortcut "⌘N" |
+| Card 1 | emphasis=Primary, icon/sfDocPlus, label "New note" (round 2: "New Note…"), shortcut "⌘N" |
 | Card 2 | emphasis=Neutral, icon/sfFolder, label "Open…", shortcut "⌘O" |
 | Recent notes (40:164) | column gap 2, full width 400. Header row pb4: "Recent notes" 12/16 regular #a0a0aa (no right link here). Empty row h28: "No notes yet. Notes you create or open will show up here." 12/16 regular #a0a0aa |
 
@@ -609,7 +610,7 @@ Toolbar AI button appears normal.
 
 #### Canvas, sidebar open — 1 Idle — 42:6865 [F structure, PNG layout]
 Only a Canvas window instance (42:6866) of Canvas / Window — sidebar open (41:315) [F]: Title bar Sidebar=Open (toggle bg color/bg/active #ececf0). App / Sidebar 220x923 at 0,40 (right border 1px #f0f0f3). Menu 236,52; Tool bar 704,52; Zoom 236,911; Undo/Redo 379,911; Library+Export and Help unchanged; canvas sample content To-do +220, chart/table +170.
-Sidebar content [F, see App / Sidebar 39:125]: label "Notes"; rows ("ai-note-test","14:05", State=Selected), ("Trip plan","Yesterday"), ("Q4 budget","Nov 20"), ("Lecture 7 — sorting","Nov 12"), ("Reading list","Oct 30"); then folder icon + "Open Other…". Rows 28 high, column gap 2, padding 12.
+Sidebar content [F, see App / Sidebar 39:125]: label "Notes"; rows ("ai-note-test","14:05", State=Selected), ("Trip plan","Yesterday"), ("Q4 budget","Nov 20"), ("Lecture 7 — sorting","Nov 12"), ("Reading list","Oct 30"); then folder icon + "Open Other…" (removed in round 2; the header has ＋ and folder buttons). Rows 28 high, column gap 2, padding 12.
 
 #### Canvas, sidebar open — 2 Something selected — 42:7072 [F]
 Overlays (all shifted +220 in x vs screen 2): Properties panel (text) **236,100** 200x518; Selection box **445.5,537.6** 348x134; AI Floating Button **801.5,501.6** 28x28. Otherwise identical to the sidebar-open Idle plus those overlays.
@@ -818,7 +819,7 @@ States parts 4–8 need, checked against page `App` (error kinds from `docs/back
 | Voice — microphone permission denied | **No** | drawn: V2 |
 | Voice — STT key not configured | **No** | drawn: V3 (canvas) and T1 (Settings) |
 | Voice — transcription failed | **No** | drawn: V4 |
-| New note flow (choosing a location) | **No** (Home has a "New note" card, nothing after it) | drawn: N1 |
+| New note flow (choosing a location) | **No** (Home has a "New Note…" card, nothing after it) | drawn: N1 |
 | Sidebar with no recent notes | **No** | drawn: S1 (see note) |
 | Settings — STT base URL, key, model fields | Yes | 43:3415 / 71:4230 (fields + Test) |
 | Settings — Claude Code path | Yes | 43:3415 (Location row + "Choose Location…"); 43:3511 for not found |

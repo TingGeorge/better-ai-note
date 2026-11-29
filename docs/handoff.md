@@ -22,8 +22,10 @@
 - **右上只剩 Library**：Export 按鈕、它的圖示和 `t.export` 拿掉。匯出走 ☰ 的 Export image…、⇧⌘E 或 File > Export Image…。
 - **側邊欄**（`shell.tsx`、`shell.css`）：「Open Other…」那列拿掉；「Notes」那行右邊兩個 20×20 的圖示按鈕：＋（New Note…，送 `menu new`，和 ⌘N 一樣）、資料夾（Open…，送 `menu open`）。圖示 14、線 1.2、text/secondary，圓角 6，間隔 2，資料夾的右邊和筆記列的右邊對齊，垂直置中在「Notes」上；滑過和按下是 bg/active；鍵盤焦點用面板按鈕那種 2px 藍框（`:focus-visible`）。提示「New Note… (⌘N)」「Open… (⌘O)」直接放 `data-mac-tip`（`macPolish.ts` 的提示只自動接手 `.excalidraw` 和 `.mac-top-actions` 裡的 `title`）。＋ 的路徑照 Figma 的 icon/plus。
 - **側邊欄預設打開**：沒存過選擇（或存不了）時，開著筆記就有側邊欄；使用者關掉會記得（`invic.sidebarOpen` 存 `"false"`）。`index.html` 的啟動外殼照同一個規則畫。
-- **首頁沒有側邊欄，也沒有開關**：標題列左邊那格寬度不變，標題還是置中。回首頁時側邊欄消失，打開筆記照存的選擇（或預設）再出現。View > Show Sidebar（⌃⌘S）在首頁本來就是灰的（`validateMenuItem` 看 `hasDocument`，首頁是 false），網頁那邊找不到開關也什麼都不做，所以 `mac/` 沒改。那個灰的項目在首頁可能寫「Hide Sidebar」（網頁送的 `sidebar` 是存的選擇，不是看得到的；以前也一樣），沒改。啟動外殼在首頁也拿掉開關。
+- **首頁沒有側邊欄，也沒有開關**：標題列左邊那格寬度不變，標題還是置中。回首頁時側邊欄消失，打開筆記照存的選擇（或預設）再出現。View > Show Sidebar（⌃⌘S）在首頁本來就是灰的（`validateMenuItem` 看 `hasDocument`，首頁是 false），網頁那邊找不到開關也什麼都不做，所以 `mac/` 沒改。網頁送的 `sidebar` 是看得到的（`App.tsx`，首頁是 false），所以那個灰的項目在首頁寫「Show Sidebar」。啟動外殼在首頁也拿掉開關。
 - **首頁的卡片**改成「New Note…」（React 和啟動外殼）。
+- **鍵盤留在畫布上**（審查後）：換筆記（側邊欄的列、＋ 之後開的新筆記）時畫布重新拿到鍵盤（`App.tsx` 的 focus effect 也看筆記的路徑）；頭上兩個按鈕按下時不搶焦點（`onMouseDown` 取消預設），用 Tab 移到上面時 Space／Return 照樣有用。
+- **Help 對話框**不再列「Toggle light/dark theme ⌥⇧D」（`macPolish.ts` 把那列藏起來；不拿掉，因為那個元素是 React 管的）。
 - 測試：`harness.mjs` 預設在沒存過時存 `"false"`（大部分測試量的是整個寬度的畫布；server 的畫布測試也經過它），要預設行為的傳 `sidebarClosed: false`。新的「sidebar open by default, its header buttons, none at Home」查預設打開、兩個按鈕的大小和位置、提示、送出的 `menu`、首頁沒有側邊欄和開關。啟動外殼多查首頁沒有開關、從筆記啟動且沒存過時側邊欄和網頁一樣是開的、標題列按鈕的位置一樣。⌥⇧D 那項反過來：現在查它不改主題、不送 `themePreference`。☰ 選單那項查項目剛好是那五個；指令面板查沒有主題的項目。
 - 和設計對照（建好的頁面在無頭 Chrome 裡開成 1728×989，和 PNG 同一塊放大並排看）：S1c（側邊欄的頭、＋ 滑過的底色和提示、右上只有 Library）、S2c（深色的頭）、S4／S5（首頁沒有開關、標題置中、「New Note…」）、M2／M3（☰ 選單的項目）都一樣。看得到的差別都是本來就有的：我們的筆記列寬 196（Figma 195，側邊欄右邊那條線 Figma 算在裡面），所以兩個按鈕跟著列往右 1 pt；☰ 選單比 Figma 窄幾 pt（沒查是不是本來就這樣）。
 - 沒驗證：真的 App（WKWebView）裡的樣子、滑過的底色和提示、⌃⌘S 在首頁是灰的（程式本來就這樣，沒在 App 裡看）。`ui-mac.test.mjs` 只把一句說明的「Library/Export」改成「Library」，沒跑（會操作滑鼠鍵盤）；它量的是間距和高度，側邊欄預設打開後畫布往右移，應該還過，要在 CI 上跑才確定。

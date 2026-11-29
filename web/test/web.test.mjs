@@ -2442,16 +2442,78 @@ test("sidebar open by default, its header buttons, none at Home", async (t) => {
     });
 
     await t.test(
+        "the canvas keeps the keyboard: after ＋ and a new note, after switching from a row",
+        async () => {
+            const activeTool = async () => ok(await h.call("diagnostics")).activeTool;
+            const second = {
+                name: "second",
+                path: "/Users/me/Desktop/second",
+                location: "~/Desktop",
+                editedAt: Date.now(),
+            };
+            const withSecond = { ...NOTE_OPEN, recentNotes: [...NOTE_OPEN.recentNotes, second] };
+
+            // ＋, then the shell opens the new note
+            await p.click(plus);
+            ok(await h.call("set_shell_state", { ...withSecond, note: second }));
+            const isShown = (name) =>
+                p.evaluate(
+                    (n) =>
+                        document
+                            .querySelector('.shell-sidebar-row[aria-current="page"]')
+                            ?.textContent.startsWith(n),
+                    name,
+                );
+            await waitFor(() => isShown("second"), 3000, "the new note");
+            await p.keyboard.press("r");
+            await waitFor(async () => (await activeTool()) === "rectangle", 3000, "R after ＋");
+            await p.keyboard.press("v");
+            await waitFor(async () => (await activeTool()) === "selection", 3000, "V");
+
+            // a sidebar row, then the shell opens that note
+            await p.click(".shell-sidebar-row:not(.selected)");
+            ok(await h.call("set_shell_state", withSecond));
+            await waitFor(() => isShown("test-note"), 3000, "the row's note");
+            await p.keyboard.press("r");
+            await waitFor(async () => (await activeTool()) === "rectangle", 3000, "R after a row");
+            await p.keyboard.press("v");
+        },
+    );
+
+    await t.test("a keyboard-focused header button still works with Space and Return", async () => {
+        const before = h.messages.filter((m) => m.type === "menu").length;
+
+        await p.focus(plus);
+        await p.keyboard.press("Space");
+        await p.focus(folder);
+        await p.keyboard.press("Enter");
+
+        const menus = h.messages.filter((m) => m.type === "menu").slice(before);
+        assert.deepEqual(
+            menus.map((m) => m.action),
+            ["new", "open"],
+        );
+    });
+
+    await t.test(
         "Home: no sidebar and no toggle; the next note has the sidebar again",
         async () => {
+            const lastSidebar = () => h.messages.filter((m) => m.type === "sidebar").at(-1)?.open;
+
             ok(await h.call("set_shell_state", { ...NOTE_OPEN, note: null }));
             await waitFor(() => exists(".home"), 3000, "Home");
             assert.equal(await exists(".shell-sidebar"), false);
             assert.equal(await exists(".titlebar-sidebar-toggle"), false);
+            await waitFor(
+                () => lastSidebar() === false,
+                3000,
+                "View menu told: none shown at Home",
+            );
 
             ok(await h.call("set_shell_state", NOTE_OPEN));
             await waitFor(() => exists(".shell-sidebar"), 3000, "sidebar back");
             assert.equal(await exists(".titlebar-sidebar-toggle"), true);
+            await waitFor(() => lastSidebar() === true, 3000, "View menu told: shown again");
             assert.deepEqual(h.errors, []);
         },
     );
@@ -3346,6 +3408,12 @@ test("macOS polish", async (t) => {
                 keys: [...document.querySelectorAll(".HelpDialog__key")].map((e) => e.textContent),
             }));
             assert.equal(help.focus, "mac-dialog-close");
+            const themeRows = await p.evaluate(() =>
+                [...document.querySelectorAll(".HelpDialog__shortcut")]
+                    .filter((row) => row.textContent.includes("Toggle light/dark theme"))
+                    .map((row) => getComputedStyle(row).display),
+            );
+            assert.deepEqual(themeRows, ["none"], "no ⌥⇧D row: the theme is the app's");
             assert.ok(help.top >= 60, `dialog top ${help.top}`);
             assert.ok(
                 help.keys.every((k) => !/^(Ctrl|Cmd|Shift|Alt|Option)$/.test(k)),
