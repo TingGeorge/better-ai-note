@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# Named, so steps run with -o pipefail (the default bash runs without it): `tests | tee` fails
+# when the tests do
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
