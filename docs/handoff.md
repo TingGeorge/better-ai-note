@@ -19,7 +19,7 @@
 - **做法**（`bridge.ts` 的 `loadFonts`）：`load_scene_json` 在 `updateScene` 之前、`add_elements`／`add_mermaid`／`update_elements` 在量字之前，`document.fonts.load` 每段字用的字型和它的字（加上 Excalidraw 的後備：手寫字型的中日文在 Xiaolai）。所以第一格就是對的字型，量到的就是真的寬度。打開時不重新量寬度（會改到元素版本，打開就變成「改過」）。載不到的字型照舊用後備，不擋住打開。`App.tsx` 啟動時先載 Excalifont 那段留著（使用者自己打字也靠它）。
 - **等多久**：一個字型一次 `load`（所有字一起）；3 秒還沒載好就不等，用後備字型量（`ponytail:`，之後不會重量）。也載箭頭端點直接寫的字（`start`／`end` 是 text）。
 - **測試**：`web.test.mjs`「an opened note's fonts are loaded before its first frame is drawn」、「update_elements measures a text in a font nothing has used yet in that font」（修之前 157.7，該是 176.3）；`server/test/canvas/index.test.ts` 的 round-trip 拿掉先載 Cascadia 那行，改成檢查 Cascadia 的字量出來是等寬字的寬度（修之前是 82.4，該是 114.8）。
-- **沒驗證**：只在無頭 Chromium 跑過。Chromium 會送 `loadingdone`，所以修之前畫面在 Chromium 也會自己變對，真的 App（WebKit）裡打開筆記時字型對不對沒看過。舊筆記裡已經存下的寬度不會被修正：`docs/excalidraw/agent-sdk.excalidraw`（Comic Shanns）存的寬度比真的字寬約 9%（每個字 0.6 em，真的是 0.55 em），字不會超出框，只是框偏寬。打開 432 個不同中文字的筆記要多等約 50 ms（載 57 個 Xiaolai 分段檔，無頭 Chromium，CPU 慢 4 倍時一樣）。
+- **真的 App 裡看過**（2026-11-30，用全螢幕操作）：修之前打開 Comic Shanns 的筆記先畫成襯線字，點一下畫布才變對；修之後重開 App 直接進筆記、從側欄切到另一份筆記，第一眼就是對的字型。**沒驗證**：AI 在 App 裡用還沒載入的字型寫字的寬度（要真的送 AI 請求，只靠測試）。舊筆記裡已經存下的寬度不會被修正：`docs/excalidraw/agent-sdk.excalidraw`（Comic Shanns）存的寬度比真的字寬約 9%（每個字 0.6 em，真的是 0.55 em），字不會超出框，只是框偏寬。打開 432 個不同中文字的筆記要多等約 50 ms（載 57 個 Xiaolai 分段檔，無頭 Chromium，CPU 慢 4 倍時一樣）。
 
 ## 側邊欄列出筆記所在的專案：做好了（2026-11-29，使用者選的「A」，像 Cursor；照 Figma「Project sidebar」頁）
 
