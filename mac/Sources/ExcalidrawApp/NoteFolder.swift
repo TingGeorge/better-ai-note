@@ -166,19 +166,44 @@ func lastEditedFirst(
 
 /// A note in the open note's project (the folder its note folder is in), as the sidebar lists it.
 struct ProjectNote: Equatable {
-    var folder: URL
+    /// The note folder, as noteKey gives it (the same string as the open note's path).
+    var path: String
     /// When its drawing was last written.
     var editedAt: Date
 }
 
-/// The notes directly inside `project`, last edited first (equal times by path, as
-/// lastEditedFirst). A note is a child folder whose drawing noteCanvas finds (`.existing`);
-/// hidden folders, packages (an .app, a .photoslibrary), symlinks, files and folders without a
-/// drawing are left out, and nothing below the children is looked at. Each child folder is listed
-/// by name only: no drawing is read.
-// ponytail: one directory listing per child folder on the main thread, so a project such as
-// ~/Desktop with many big non-note folders costs a few ms per listing, and a slow volume (a network
-// share) blocks the window while it answers. Upgrade: list off the main thread and push when done.
+/// What the sidebar lists for the note shown in `shown` (a note folder): the notes of its project,
+/// and always the shown note itself, also when the project cannot be listed (gone, access refused)
+/// or the note's folder is one the listing leaves out (hidden, a package, a symlink). Its time is
+/// its drawing's, or now when there is none to read.
+func sidebarNotes(showing shown: URL) -> [ProjectNote] {
+    let notes = projectNotes(in: shown.deletingLastPathComponent())
+    let key = noteKey(shown)
+    if notes.contains(where: { $0.path == key }) {
+        return notes
+    }
+
+    let editedAt = drawingModified(in: shown) ?? Date()
+    return placing(ProjectNote(path: key, editedAt: editedAt), in: notes)
+}
+
+/// `notes` with `note` in it once (replacing the one with its path), last edited first: the shown
+/// note added, or its new time after a save without listing the folder again.
+func placing(_ note: ProjectNote, in notes: [ProjectNote]) -> [ProjectNote] {
+    var updated = notes.filter { $0.path != note.path }
+    updated.append(note)
+    return lastEditedFirst(updated)
+}
+
+/// The notes directly inside `project`, last edited first. A note is a child folder whose drawing
+/// noteCanvas finds (`.existing`, so also a renamed note's only drawing); hidden folders, packages
+/// (an .app, a .photoslibrary), symlinks, files, folders without a drawing and drawings in iCloud
+/// not downloaded are left out, and nothing below the children is looked at. Each child folder is
+/// listed by name only: no drawing is read. Nothing when `project` cannot be listed.
+// ponytail: one directory listing per child folder, so a project such as ~/Desktop with many big
+// non-note folders costs a few ms, and a slow volume (a network share, iCloud folders not
+// downloaded) takes as long as it answers. The shell lists on the main thread only when the shown
+// note changes (CanvasController.updateProjectListing); other refreshes run in the background.
 func projectNotes(in project: URL) -> [ProjectNote] {
     let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
     let fileManager = FileManager.default
@@ -198,15 +223,37 @@ func projectNotes(in project: URL) -> [ProjectNote] {
         let drawingValues = try? drawing.resourceValues(forKeys: [.contentModificationDateKey])
         guard let editedAt = drawingValues?.contentModificationDate else { continue }
 
-        notes.append(ProjectNote(folder: child, editedAt: editedAt))
+        notes.append(ProjectNote(path: noteKey(child), editedAt: editedAt))
     }
 
-    return notes.sorted { a, b in
+    return lastEditedFirst(notes)
+}
+
+/// Newest first; equal times by path, so they stay put (as lastEditedFirst for recent notes).
+private func lastEditedFirst(_ notes: [ProjectNote]) -> [ProjectNote] {
+    notes.sorted { a, b in
         if a.editedAt != b.editedAt {
             return a.editedAt > b.editedAt
         }
-        return a.folder.path < b.folder.path
+        return a.path < b.path
     }
+}
+
+/// When the note's drawing (found as Open finds it, so a renamed note's too) was last written;
+/// nil when there is none to read.
+func drawingModified(in folder: URL) -> Date? {
+    // The usual name first, so the folder is listed only for a renamed note
+    let usual = folder.appendingPathComponent(folder.lastPathComponent + ".excalidraw")
+    let usualValues = try? usual.resourceValues(forKeys: [.contentModificationDateKey])
+    if let modified = usualValues?.contentModificationDate {
+        return modified
+    }
+
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
+    guard case .existing(let drawing) = noteCanvas(in: folder, fileNames: names) else { return nil }
+
+    let attributes = try? FileManager.default.attributesOfItem(atPath: drawing.path)
+    return attributes?[.modificationDate] as? Date
 }
 
 /// Whether a save at `now` needs a new shell state (which reads the drawing dates of up to 50
@@ -221,7 +268,11 @@ func editedMinuteChanged(from last: Date?, to now: Date) -> Bool {
 
 /// What the page shows for a note (see "set_shell_state" in CanvasController.swift).
 func noteJSON(_ folder: URL) -> [String: JSON] {
-    let key = noteKey(folder)
+    noteJSON(key: noteKey(folder))
+}
+
+/// The same for a note folder already spelled as noteKey gives it.
+func noteJSON(key: String) -> [String: JSON] {
     let location = ((key as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath
     return [
         "name": .string((key as NSString).lastPathComponent),

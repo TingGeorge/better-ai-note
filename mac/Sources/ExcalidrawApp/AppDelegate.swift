@@ -126,10 +126,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         panel.message = "A note is a folder on your Mac. Choose its name and where to keep it."
         panel.prompt = "Create"
         panel.nameFieldLabel = "Note name:"
-        // With a note open, in its project, so the new note lands beside it in the sidebar. A
-        // name nothing there has yet, so the panel does not start by asking to replace it
-        let project = canvas.hasDocument ? canvas.projectFolder : nil
-        let parent = project ?? newNoteParentFolder()
+        // With a note open, in its project (while it is there), so the new note lands beside it in
+        // the sidebar. A name nothing there has yet, so the panel does not start by asking to
+        // replace it
+        var parent = newNoteParentFolder()
+        if canvas.hasDocument, let project = canvas.projectFolder,
+            FileManager.default.fileExists(atPath: project.path)
+        {
+            parent = project
+        }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
         panel.directoryURL = parent
         panel.nameFieldStringValue = uniqueNoteName("Untitled note", notIn: names)
@@ -209,6 +214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         guard FileManager.default.fileExists(atPath: url.path) else {
             store.removeRecent(url)
             canvas?.pushShellState()
+            // A sidebar row of the open note's project: the project is listed again without it
+            canvas?.refreshProject()
             // Where it was is what helps find it again
             let place = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
             return showError(

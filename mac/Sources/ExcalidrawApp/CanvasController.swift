@@ -40,14 +40,18 @@
 //       notes: RecentNote[];   // every note folder directly inside it, last edited first
 //     };
 //       - A note here is a child folder holding its drawing (as Open finds it); hidden folders,
-//         packages, symlinks and anything deeper are left out. editedAt is always the drawing's
-//         time. The open note is among them (find it by path) unless its drawing is gone.
+//         packages, symlinks, drawings in iCloud not downloaded and anything deeper are left out.
+//         editedAt is the drawing's time (the open note without one: now). The open note is
+//         always among them (find it by path), also when the project cannot be listed or its own
+//         folder is one left out.
 //       - All of them: the page shows 10 at a time ("Show more").
-//       - Kept current: listed again when another note opens, when an entry of the project folder
-//         is added, removed or renamed (in Finder too; 0.3 s after the last change), after the
-//         first save since the note opened and a save in a new minute, and when Invic becomes
-//         active. A drawing written inside another note folder (another app) shows at the next
-//         of these.
+//       - Kept current: listed when another note opens (before the push naming it); listed again
+//         in the background, the last list staying until then, when an entry of the project
+//         folder is added, removed or renamed (in Finder too; 0.3 s after the last change), when
+//         the project folder itself is renamed, moved or deleted, and when Invic becomes active.
+//         After the first save since the note opened and a save in a new minute only the open
+//         note's editedAt changes (it moves to the top). A drawing written inside another note
+//         folder (another app) shows at the next listing.
 //     type Note = {
 //       name: string;      // the note folder's name, e.g. "ai-note-test". The title bar and the
 //                          // status bar take the title and folder from here, not set_document_info
@@ -832,7 +836,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             guard let path = body["path"] as? String else { return }
 
             let isRecent = store.recentNotes.contains { $0.path == path }
-            let isInProject = projectListing?.notes.contains { noteKey($0.folder) == path } ?? false
+            let isInProject = projectListing?.notes.contains { $0.path == path } ?? false
             guard isRecent || isInProject else { return }
 
             onOpenRecentNote?(URL(fileURLWithPath: path, isDirectory: true))
@@ -981,6 +985,8 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     /// The project's notes as last sent, and the note shown when they were listed.
     private var projectListing: (shownNote: String, notes: [ProjectNote])?
+    /// Counts listings, so a background one that finishes after a newer one is dropped.
+    private var projectGeneration = 0
     /// The project folder being watched, while a note is shown.
     private var watchedProject: URL?
     private var projectWatch: DispatchSourceFileSystemObject?
@@ -988,15 +994,42 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     /// How long the project folder must be quiet before it is listed again.
     private static let projectRefreshDelay: TimeInterval = 0.3
 
-    /// Lists the project again and sends it: its folder changed, Invic became active, or a save
-    /// moved the open note to the top.
+    /// Lists the project again in the background and sends it when done (the project folder
+    /// changed, Invic became active, a note folder was found gone); the sidebar keeps the last
+    /// listing meanwhile. Nothing at Home.
     func refreshProject() {
-        projectListing = nil
+        guard let shown = shownNote else { return }
+
+        projectGeneration += 1
+        let generation = projectGeneration
+        let key = shown.standardizedFileURL.path
+        Task { [weak self] in
+            let notes = await runInBackground { sidebarNotes(showing: shown) }
+            // A newer listing, or another note shown meanwhile: this one is out of date
+            guard let self, generation == self.projectGeneration,
+                self.shownNote?.standardizedFileURL.path == key
+            else { return }
+
+            self.projectListing = (shownNote: key, notes: notes)
+            self.watchProject(self.projectFolder)
+            self.pushShellState()
+        }
+    }
+
+    /// A save of the open note: its new time in the listing, without listing the folder again (the
+    /// note moves to the top), and sent.
+    private func noteSaved(at date: Date) {
+        if let listing = projectListing, let noteFolder {
+            let note = ProjectNote(path: noteKey(noteFolder), editedAt: date)
+            projectListing = (shownNote: listing.shownNote, notes: placing(note, in: listing.notes))
+        }
         pushShellState()
     }
 
     /// Lists the shown note's project when the shown note changed (a note opened or closed, or
     /// Invic launched into one), and watches that folder; at Home nothing is listed or watched.
+    /// On the main thread, so the push (or the session) naming the note already has its project:
+    /// the first frame and a note switch never show another project's list.
     private func updateProjectListing() {
         guard let shown = shownNote, let project = projectFolder else {
             projectListing = nil
@@ -1007,23 +1040,25 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         let key = shown.standardizedFileURL.path
         if projectListing?.shownNote == key { return }
 
-        projectListing = (shownNote: key, notes: projectNotes(in: project))
+        projectGeneration += 1
+        projectListing = (shownNote: key, notes: sidebarNotes(showing: shown))
         watchProject(project)
     }
 
     /// Watches the project folder for notes added, removed or renamed, in Finder too.
     // ponytail: a DispatchSource on the one folder sees only its own entries, never inside the
     // note folders: a drawing written into a child later (a folder copied in, another app saving
-    // another note) shows when Invic becomes active, after the next save that moves the open note,
-    // or when another note opens. A project folder that is itself moved stays watched at its old
-    // place until another note opens. Upgrade: FSEvents on the folder, filtered to two levels.
+    // another note) shows when Invic becomes active or another note opens. When the project folder
+    // itself is renamed, moved or deleted, the watch ends and the folder is listed again at its old
+    // path (the open note, now gone from there, stays listed on its own) and watched again if
+    // something is there. Upgrade: FSEvents on the folder, filtered to two levels.
     private func watchProject(_ folder: URL?) {
         if folder?.standardizedFileURL == watchedProject?.standardizedFileURL { return }
 
         projectWatch?.cancel()
         projectWatch = nil
         projectRefresh?.cancel()
-        watchedProject = folder
+        watchedProject = nil
         guard let folder else { return }
 
         let descriptor = Darwin.open(folder.path, O_EVTONLY)
@@ -1035,11 +1070,26 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: descriptor, eventMask: [.write, .delete, .rename], queue: .main)
         source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.projectChanged() }
+            let event = source.data
+            MainActor.assumeIsolated {
+                // The descriptor follows the folder, not its path: watch the path again after listing
+                let isGone = !event.isDisjoint(with: [.delete, .rename])
+                if isGone {
+                    self?.stopWatchingProject()
+                }
+                self?.projectChanged()
+            }
         }
         source.setCancelHandler { Darwin.close(descriptor) }
         source.resume()
         projectWatch = source
+        watchedProject = folder
+    }
+
+    private func stopWatchingProject() {
+        projectWatch?.cancel()
+        projectWatch = nil
+        watchedProject = nil
     }
 
     /// A burst of changes (a Finder copy, a note being made) lists the folder once, when it settles.
@@ -1054,8 +1104,11 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     private func shellState() -> JSON {
         let existing = store.recentNotes.filter { FileManager.default.fileExists(atPath: $0.path) }
-        // ponytail: no file watching, so edits made outside the app reorder the list only at the
-        // next shell-state push
+        // ponytail: Home's recent notes are not watched, so edits made outside the app reorder them
+        // only at the next shell-state push
+        // ponytail: drawingModified read on the main thread on every push, no cache; a slow volume
+        // (iCloud dataless file, network share) could block. Upgrade: cache by path + mtime, or read
+        // off the main thread.
         let rows = lastEditedFirst(existing) { note in
             drawingModified(in: URL(fileURLWithPath: note.path, isDirectory: true))
         }
@@ -1109,7 +1162,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
         var notes: [JSON] = []
         for note in listing.notes {
-            var json = noteJSON(note.folder)
+            var json = noteJSON(key: note.path)
             json["editedAt"] = .double((note.editedAt.timeIntervalSince1970 * 1000).rounded())
             notes.append(.object(json))
         }
@@ -1119,25 +1172,6 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             "path": .string(key),
             "notes": .array(notes),
         ]
-    }
-
-    /// When the note's drawing (found as Open finds it, so a renamed note's too) was last written;
-    /// nil when there is none to read.
-    private func drawingModified(in folder: URL) -> Date? {
-        // ponytail: read on the main thread on every push, no cache; a slow volume (iCloud dataless
-        // file, network share) could block. Upgrade: cache by path + mtime, or read off the main thread.
-        // The usual name first, so the folder is listed only for a renamed note
-        let usual = folder.appendingPathComponent(folder.lastPathComponent + ".excalidraw")
-        let usualValues = try? usual.resourceValues(forKeys: [.contentModificationDateKey])
-        if let modified = usualValues?.contentModificationDate {
-            return modified
-        }
-
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
-        guard case .existing(let drawing) = noteCanvas(in: folder, fileNames: names) else { return nil }
-
-        let attributes = try? FileManager.default.attributesOfItem(atPath: drawing.path)
-        return attributes?[.modificationDate] as? Date
     }
 
     /// The page draws the title; the window title (hidden) is still set for the Window menu and
@@ -1638,7 +1672,7 @@ final class CanvasController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 // The page's dirty message clears "— Edited". The note goes first in the sidebar and
                 // on Home; after that only its time changes, shown to the minute
                 if editedMinuteChanged(from: self.lastSavedAt, to: savedAt) {
-                    self.refreshProject()
+                    self.noteSaved(at: savedAt)
                 }
                 self.lastSavedAt = savedAt
                 finish(nil)
