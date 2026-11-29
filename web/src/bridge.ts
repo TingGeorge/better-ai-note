@@ -1611,6 +1611,8 @@ function newScene(api: Api) {
 
 function diagnostics(api: Api) {
     const faces = [...document.fonts];
+    const canvas = document.querySelector<HTMLCanvasElement>("canvas.excalidraw__canvas.static");
+    const cssWidth = canvas?.getBoundingClientRect().width;
     return {
         isSecureContext: window.isSecureContext,
         userAgent: navigator.userAgent,
@@ -1625,6 +1627,11 @@ function diagnostics(api: Api) {
         scrollY: api.getAppState().scrollY,
         // true while zooming draws from cached bitmaps (pinchZoom.ts)
         zoomFromCache: api.getAppState().shouldCacheIgnoreZoom,
+        // Compare the canvas backing scale with the screen's to catch blurry text in the act.
+        devicePixelRatio: window.devicePixelRatio,
+        canvasBackingRatio:
+            canvas && cssWidth ? Number((canvas.width / cssWidth).toFixed(3)) : null,
+        visibilityState: document.visibilityState,
         // what exported images are named after, and whether they export dark
         exportName: api.getAppState().name,
         exportWithDarkMode: api.getAppState().exportWithDarkMode,
