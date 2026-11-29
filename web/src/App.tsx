@@ -12,7 +12,6 @@ import {
     displayedBackground,
     installBridge,
     noteSceneChange,
-    noteThemeChange,
     saveLibrary,
     setPageTheme,
     setThemePreference,
@@ -101,10 +100,7 @@ const OpenIcon = icon(
 const SaveIcon = icon(
     "M4 3.5h9.5l3 3V16a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM6.5 3.5v4h6v-4M6.5 16.5v-5h7v5",
 );
-// The title bar row's own buttons use the toolbar's icon style: 16 pt, 20-unit grid, 1.25 stroke.
-const ExportIcon = icon(
-    "M9.5 3.5H5A1.5 1.5 0 0 0 3.5 5v10A1.5 1.5 0 0 0 5 16.5h10a1.5 1.5 0 0 0 1.5-1.5v-4.5M3.5 13l3.5-3.5 3.5 3.5M9.5 11.5l1.5-1.5 5.5 5.5M13 7l3.5-3.5M13 3.5h3.5V7",
-);
+// The canvas row's own button uses the toolbar's icon style: 16 pt, 20-unit grid, 1.25 stroke.
 const LibraryIcon = icon("M3.5 3.5h3v13h-3zM8.5 3.5h3v13h-3zM13.5 4.5l2.8.8-3 11.4-2.8-.8z");
 
 export function App({ session }: { session: Session }) {
@@ -129,7 +125,7 @@ export function App({ session }: { session: Session }) {
     const shownNote = shell.note ?? shell.opening;
     const atHome = !shownNote;
     // The sidebar lists the notes beside an open note; at Home the recent notes are on Home itself,
-    // and the toggle looks closed as in Figma Home 1–2 (it still changes the remembered choice).
+    // and the title bar has no toggle (Figma "Canvas menu (round 2)" S4, S5).
     const showSidebar = sidebarOpen && !atHome;
     // Also once Excalidraw is there (api): launched into a note, its container does not exist yet
     // on the first render
@@ -237,8 +233,7 @@ export function App({ session }: { session: Session }) {
             <TitleBar
                 title={shownNote?.name ?? "Invic"}
                 edited={!atHome && dirty}
-                sidebarActive={showSidebar}
-                onToggleSidebar={toggleSidebar}
+                sidebarToggle={atHome ? null : { active: showSidebar, onClick: toggleSidebar }}
             />
             <div className="shell-main">
                 {shownNote && showSidebar && (
@@ -253,7 +248,7 @@ export function App({ session }: { session: Session }) {
                             initialData={initialData as any}
                             // Its first frame in the theme (initialData applies only after it has started).
                             // Excalidraw reads this again only when it changes, so it never undoes a later
-                            // switch; given it, Excalidraw hides its theme toggle unless toggleTheme says so.
+                            // switch.
                             theme={initialData.appState.theme}
                             langCode="en"
                             aiEnabled={false}
@@ -262,7 +257,9 @@ export function App({ session }: { session: Session }) {
                                     loadScene: false,
                                     saveToActiveFile: false,
                                     export: false,
-                                    toggleTheme: true,
+                                    // The theme is the app's (Settings, View > Theme): off, Excalidraw's
+                                    // menu item, its ⌥⇧D and its command palette item are all gone.
+                                    toggleTheme: false,
                                 },
                             }}
                             renderTopRightUI={() => (
@@ -277,23 +274,10 @@ export function App({ session }: { session: Session }) {
                                     >
                                         {LibraryIcon}
                                     </button>
-                                    <button
-                                        className="mac-export"
-                                        aria-label={t.export}
-                                        title={t.export}
-                                        onClick={() =>
-                                            api?.updateScene({
-                                                appState: { openDialog: { name: "imageExport" } },
-                                            })
-                                        }
-                                    >
-                                        {ExportIcon}
-                                    </button>
                                 </div>
                             )}
                             onChange={(elements, appState) => {
                                 if (!api || appState.isLoading) return;
-                                noteThemeChange(appState.theme);
                                 syncAppearance(appState);
                                 noteSceneChange(api, session.dirty);
                             }}
@@ -326,35 +310,15 @@ export function App({ session }: { session: Session }) {
                                     },
                                 ]}
                             />
+                            {/* Only the canvas's own items: notes are in the sidebar and the File menu, the
+                                theme in Settings and View > Theme. */}
                             <MainMenu>
-                                <MainMenu.Item
-                                    icon={NewFileIcon}
-                                    onSelect={menu("new")}
-                                    shortcut="⌘N"
-                                >
-                                    {t.newNote}
-                                </MainMenu.Item>
-                                <MainMenu.Item
-                                    icon={OpenIcon}
-                                    onSelect={menu("open")}
-                                    shortcut="⌘O"
-                                >
-                                    {t.open}
-                                </MainMenu.Item>
-                                <MainMenu.Item
-                                    icon={SaveIcon}
-                                    onSelect={menu("save")}
-                                    shortcut="⌘S"
-                                >
-                                    {t.save}
-                                </MainMenu.Item>
                                 <MainMenu.DefaultItems.SaveAsImage />
                                 <MainMenu.DefaultItems.CommandPalette />
                                 <MainMenu.DefaultItems.SearchMenu />
                                 <MainMenu.DefaultItems.Help />
                                 <MainMenu.DefaultItems.ClearCanvas />
                                 <MainMenu.Separator />
-                                <MainMenu.DefaultItems.ToggleTheme />
                                 <MainMenu.DefaultItems.ChangeCanvasBackground />
                             </MainMenu>
                         </Excalidraw>

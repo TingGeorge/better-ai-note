@@ -305,7 +305,6 @@ test("bridge operations", async (t) => {
                 [
                     ".main-menu-trigger svg",
                     ".mac-library svg",
-                    ".mac-export svg",
                     ".App-toolbar .ToolIcon__icon svg",
                 ].map((s) => {
                     const svg = document.querySelector(s);
@@ -325,7 +324,6 @@ test("bridge operations", async (t) => {
                     [16, 1],
                     [16, 1],
                     [16, 1],
-                    [16, 1],
                 ],
                 "every icon in the row: 16 pt, 1 pt lines",
             );
@@ -333,6 +331,15 @@ test("bridge operations", async (t) => {
                 1280 - (rects.actions.x + rects.actions.width),
                 16,
                 "16 pt from the right edge",
+            );
+            assert.deepEqual(
+                await h.page.evaluate(() =>
+                    [...document.querySelectorAll(".mac-top-actions button")].map((b) =>
+                        b.getAttribute("aria-label"),
+                    ),
+                ),
+                ["Library"],
+                "only Library at the top right",
             );
             // only the title bar's own buttons are clickable places in its row
             await waitFor(
@@ -1596,6 +1603,13 @@ test("startup shell and session", async (t) => {
                     await layout(shell.page, parts),
                     await layout(mounted.page, parts),
                 );
+                assert.equal(
+                    await shell.page.evaluate(
+                        () => !!document.querySelector(".titlebar-sidebar-toggle"),
+                    ),
+                    false,
+                    "Home has no sidebar toggle from the first frame",
+                );
                 assert.deepEqual(await rows(shell.page), await rows(mounted.page));
                 for (const part of [
                     ".titlebar",
@@ -1635,7 +1649,13 @@ test("startup shell and session", async (t) => {
                     session: { shellState: launching, theme },
                     init: sidebarRemembered,
                 });
-                const parts = [...BARS, ".home", ".shell-sidebar-label"];
+                const parts = [
+                    ...BARS,
+                    ".home",
+                    ".shell-sidebar-label",
+                    ".shell-sidebar-action",
+                    ".shell-sidebar-action + .shell-sidebar-action",
+                ];
                 const frames = [".shell-sidebar", ".shell-content"];
 
                 const shellLayout = await layout(shell.page, parts);
@@ -1671,6 +1691,28 @@ test("startup shell and session", async (t) => {
             },
         );
     }
+
+    await t.test(
+        "launched into a note, no choice stored: the sidebar open from the first frame",
+        async () => {
+            const [shell, mounted] = await both({
+                session: { shellState: launching },
+                sidebarClosed: false,
+            });
+            const frames = [".titlebar-sidebar-toggle", ".shell-sidebar", ".shell-content"];
+
+            assert.deepEqual(
+                await topLeft(shell.page, frames),
+                await topLeft(mounted.page, frames),
+            );
+            const toggleActive = (page) =>
+                page.evaluate(() =>
+                    document.querySelector(".titlebar-sidebar-toggle").classList.contains("active"),
+                );
+            assert.equal(await toggleActive(shell.page), true, "the shell's toggle pressed");
+            assert.equal(await toggleActive(mounted.page), true, "the page's toggle pressed");
+        },
+    );
 
     await t.test(
         "launched into a note with the dark theme: the canvas frame is Excalidraw's dark canvas",
@@ -2308,20 +2350,111 @@ test("dark mode", async (t) => {
         await waitFor(() => lastBackground() === "#1e1e20", 3000, "Home again");
     });
 
-    await t.test("Excalidraw's own Dark mode item turns the whole page dark", async () => {
-        const h = await startHarness({ session: { theme: "light" } });
-        t.after(() => h.close());
+    await t.test(
+        "Excalidraw's own theme switch is gone: ⌥⇧D leaves the app's theme alone",
+        async () => {
+            const h = await startHarness({ session: { theme: "light" } });
+            t.after(() => h.close());
 
-        // Excalidraw's shortcut for its menu's Dark mode item
-        await h.page.mouse.click(640, 420);
-        await h.page.keyboard.press("Alt+Shift+D");
-        await waitFor(
-            () => h.page.evaluate(() => document.documentElement.dataset.theme === "dark"),
-            3000,
-            "page dark",
+            await h.page.mouse.click(640, 420);
+            await h.page.keyboard.press("Alt+Shift+D");
+            await new Promise((r) => setTimeout(r, 300));
+
+            const theme = await h.page.evaluate(() => ({
+                page: document.documentElement.dataset.theme,
+                canvasDark: !!document.querySelector(".excalidraw.theme--dark"),
+            }));
+            assert.deepEqual(theme, { page: "light", canvasDark: false });
+            assert.deepEqual(
+                h.messages.filter((m) => m.type === "themePreference"),
+                [],
+                "no preference sent",
+            );
+            assert.deepEqual(await looks(h.page, [[".titlebar", "backgroundColor"]]), [
+                rgb("#ffffff"),
+            ]);
+        },
+    );
+});
+
+// Figma "Canvas menu (round 2)" S1c–S5: the sidebar is open by default beside a note, its "Notes"
+// header has New Note… and Open…, and Home has neither the sidebar nor its toggle.
+test("sidebar open by default, its header buttons, none at Home", async (t) => {
+    const h = await startHarness({ sidebarClosed: false });
+    t.after(() => h.close());
+    const p = h.page;
+    const exists = (sel) => p.evaluate((s) => !!document.querySelector(s), sel);
+    const box = (sel) =>
+        p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+    const plus = '.shell-sidebar-action[aria-label="New Note…"]';
+    const folder = '.shell-sidebar-action[aria-label="Open…"]';
+
+    await t.test("open with no stored choice; the toggle shows it pressed", async () => {
+        assert.equal(await p.evaluate(() => localStorage.getItem("invic.sidebarOpen")), null);
+        assert.equal(await exists(".shell-sidebar"), true);
+        assert.equal(
+            await p.evaluate(() =>
+                document.querySelector(".titlebar-sidebar-toggle").getAttribute("aria-pressed"),
+            ),
+            "true",
         );
-        assert.deepEqual(await looks(h.page, [[".titlebar", "backgroundColor"]]), [rgb("#1e1e20")]);
     });
+
+    await t.test(
+        "the header's two 20 pt buttons, on the rows' right edge, centred on Notes",
+        async () => {
+            const [plusBox, folderBox, row, label] = await Promise.all(
+                [plus, folder, ".shell-sidebar-row", ".shell-sidebar-label > span"].map(box),
+            );
+
+            assert.deepEqual(
+                [plusBox.width, plusBox.height, folderBox.width, folderBox.height],
+                [20, 20, 20, 20],
+            );
+            assert.equal(folderBox.right, row.right, "the folder ends where the rows end");
+            assert.equal(folderBox.x - plusBox.right, 2, "2 pt apart");
+            assert.equal(plusBox.y + 10, label.y + label.height / 2, "centred on the label");
+            assert.equal(plusBox.y, 40 + 12, "the header keeps its 12 pt top padding");
+        },
+    );
+
+    await t.test("tooltips and what they send", async () => {
+        await p.hover(plus);
+        await waitFor(
+            () => p.evaluate(() => document.querySelector(".mac-tooltip")?.style.opacity === "1"),
+            3000,
+            "tooltip",
+        );
+        assert.equal(
+            await p.evaluate(() => document.querySelector(".mac-tooltip").textContent),
+            "New Note… (⌘N)",
+        );
+        assert.equal(
+            await p.evaluate((s) => document.querySelector(s).dataset.macTip, folder),
+            "Open… (⌘O)",
+        );
+
+        await p.click(plus);
+        await p.click(folder);
+
+        const menus = h.messages.filter((m) => m.type === "menu").map((m) => m.action);
+        assert.deepEqual(menus, ["new", "open"]);
+    });
+
+    await t.test(
+        "Home: no sidebar and no toggle; the next note has the sidebar again",
+        async () => {
+            ok(await h.call("set_shell_state", { ...NOTE_OPEN, note: null }));
+            await waitFor(() => exists(".home"), 3000, "Home");
+            assert.equal(await exists(".shell-sidebar"), false);
+            assert.equal(await exists(".titlebar-sidebar-toggle"), false);
+
+            ok(await h.call("set_shell_state", NOTE_OPEN));
+            await waitFor(() => exists(".shell-sidebar"), 3000, "sidebar back");
+            assert.equal(await exists(".titlebar-sidebar-toggle"), true);
+            assert.deepEqual(h.errors, []);
+        },
+    );
 });
 
 // The screens around the canvas (shell.tsx): Home, title bar, status bar, sidebar, driven by the
@@ -2417,10 +2550,6 @@ test("the screens around the canvas", async (t) => {
             return blue.length ? [blue[0], blue.at(-1)] : null;
         }, png);
     };
-    const pressed = () =>
-        p.evaluate(() =>
-            document.querySelector(".titlebar-sidebar-toggle").getAttribute("aria-pressed"),
-        );
     const holes = () => sent("titlebarHoles").at(-1)?.rects ?? [];
     const setState = async (state) => {
         ok(await h.call("set_shell_state", state));
@@ -2446,7 +2575,7 @@ test("the screens around the canvas", async (t) => {
         assert.equal(await exists(".home"), true);
         assert.deepEqual(await texts(".titlebar-title-group"), ["Invic"]);
         assert.deepEqual(await texts(".home-brand"), ["Invic"]);
-        assert.deepEqual(await texts(".home-card-label"), ["New note⌘N", "Open…⌘O"]);
+        assert.deepEqual(await texts(".home-card-label"), ["New Note…⌘N", "Open…⌘O"]);
         assert.deepEqual(await texts(".home-recent-header"), ["Recent notes"]);
         assert.deepEqual(await texts(".home-recent-empty"), [
             "No notes yet. Notes you create or open will show up here.",
@@ -2467,7 +2596,9 @@ test("the screens around the canvas", async (t) => {
             "no location",
         );
         assert.equal(await exists(".shell-sidebar"), false);
-        assert.equal(await pressed(), "false");
+        assert.equal(await exists(".titlebar-sidebar-toggle"), false, "Home has no sidebar toggle");
+        const title = await rect(".titlebar-title");
+        assert.equal(Math.round(title.x + title.width / 2), 640, "the title still centred");
         assert.equal(
             await p.evaluate(() => document.activeElement.className),
             "home",
@@ -2499,6 +2630,8 @@ test("the screens around the canvas", async (t) => {
     await t.test(
         "title bar holes follow set_document_info alone: traffic lights' end, full screen",
         async () => {
+            // the toggle is only beside a note
+            await setState({ ...atHome, note: recent[0] });
             ok(await h.call("set_document_info", { trafficLightsEnd: 100 }));
             await waitFor(
                 () => holes().some((r) => r.join() === "114,6,28,28"),
@@ -2514,6 +2647,12 @@ test("the screens around the canvas", async (t) => {
             ok(await h.call("set_document_info", { trafficLightsEnd: 66, fullscreen: false }));
             await waitFor(() => holes().some((r) => r.join() === "80,6,28,28"), 3000, "back at 80");
             assert.equal((await rect(".titlebar-sidebar-toggle")).x, 80);
+            await setState(atHome);
+            await waitFor(
+                () => holes().every((r) => r.join() !== "80,6,28,28"),
+                3000,
+                "Home: no toggle among the holes",
+            );
         },
     );
 
@@ -2528,7 +2667,7 @@ test("the screens around the canvas", async (t) => {
         },
     );
 
-    await t.test("the cards send New note and Open", async () => {
+    await t.test("the cards send New Note… and Open…", async () => {
         await p.click(".home-card:nth-child(1)");
         await p.click(".home-card:nth-child(2)");
         assert.deepEqual(
@@ -2733,7 +2872,7 @@ test("the screens around the canvas", async (t) => {
     );
 
     await t.test(
-        "sidebar: closed by default; the toggle opens it beside the canvas and is remembered",
+        "sidebar: closed (the harness's stored choice); the toggle opens it beside the canvas and is remembered",
         async () => {
             assert.equal(await exists(".shell-sidebar"), false);
             await p.click(".titlebar-sidebar-toggle");
@@ -2779,7 +2918,7 @@ test("the screens around the canvas", async (t) => {
     );
 
     await t.test(
-        "sidebar rows: the open note marked; another row opens; Open Other… opens",
+        "sidebar rows: the open note marked; another row opens; the header's ＋ and folder send New and Open",
         async () => {
             assert.deepEqual(await texts(".shell-sidebar-label"), ["Notes"]);
             assert.deepEqual(
@@ -2789,7 +2928,7 @@ test("the screens around the canvas", async (t) => {
             assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), [
                 "ai-note-test",
             ]);
-            assert.deepEqual(await texts(".shell-sidebar-open-other"), ["Open Other…"]);
+            assert.equal(await exists(".shell-sidebar-open-other"), false, "no Open Other… row");
             const opened = sent("openRecentNote").length;
             await p.click(".shell-sidebar-row.selected");
             assert.equal(sent("openRecentNote").length, opened, "the open note is already shown");
@@ -2846,9 +2985,15 @@ test("the screens around the canvas", async (t) => {
             );
             await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
             assert.deepEqual(await marked(), ["ai-note-test"], "the next note's own mark");
-            const opens = sent("menu").filter((m) => m.action === "open").length;
-            await p.click(".shell-sidebar-open-other");
-            assert.equal(sent("menu").filter((m) => m.action === "open").length, opens + 1);
+            const menus = sent("menu").length;
+            await p.click('.shell-sidebar-action[aria-label="New Note…"]');
+            await p.click('.shell-sidebar-action[aria-label="Open…"]');
+            assert.deepEqual(
+                sent("menu")
+                    .slice(menus)
+                    .map((m) => m.action),
+                ["new", "open"],
+            );
         },
     );
 
@@ -3005,7 +3150,7 @@ test("the screens around the canvas", async (t) => {
             assert.equal(await exists(".home"), true);
             assert.equal(await exists(".shell-sidebar"), false);
             assert.deepEqual(await texts(".titlebar-title-group"), ["Invic"]);
-            assert.equal(await pressed(), "false", "Figma Home: the toggle looks closed");
+            assert.equal(await exists(".titlebar-sidebar-toggle"), false, "no toggle at Home");
             assert.equal(
                 await p.evaluate(() => localStorage.getItem("invic.sidebarOpen")),
                 "true",
@@ -3034,14 +3179,12 @@ test("the screens around the canvas", async (t) => {
                 first > 220 && last < 1280 - 1,
                 `the whole drawing is in view: blue from ${first} to ${last}`,
             );
-            // and at Home, the toggle still changes the remembered choice
+            // and at Home, View > Show / Hide Sidebar does nothing (the shell disables it there too)
             await setState({ ...atHome, recentNotes: recent });
-            await p.click(".titlebar-sidebar-toggle");
-            assert.equal(
-                await p.evaluate(() => localStorage.getItem("invic.sidebarOpen")),
-                "false",
-            );
-            assert.equal((await rect(".excalidraw")).x, 0);
+            ok(await h.call("view", { action: "toggleSidebar" }));
+            await wait(100);
+            assert.equal(await p.evaluate(() => localStorage.getItem("invic.sidebarOpen")), "true");
+            assert.equal((await rect(".excalidraw")).x, 220);
         },
     );
 
@@ -3091,11 +3234,14 @@ test("macOS polish", async (t) => {
     const count = async () => ok(await h.call("status")).elementCount;
 
     await t.test(
-        "menu: Mac shortcut symbols, an icon on every item, headings aligned (L1, L7)",
+        "menu: only the canvas's items, Mac shortcut symbols, an icon on every item, headings aligned (L1, L7)",
         async () => {
             await p.click(".main-menu-trigger");
             await wait(300);
             const menu = await p.evaluate(() => ({
+                items: [...document.querySelectorAll(".dropdown-menu-item__text")].map(
+                    (e) => e.textContent,
+                ),
                 shortcuts: [...document.querySelectorAll(".dropdown-menu-item__shortcut")].map(
                     (e) => e.textContent,
                 ),
@@ -3116,10 +3262,16 @@ test("macOS polish", async (t) => {
                 icon: document.querySelector(".dropdown-menu-item__icon")?.getBoundingClientRect()
                     .x,
             }));
-            assert.ok(
-                menu.shortcuts.includes("⌘N") && menu.shortcuts.includes("⇧⌘E"),
-                menu.shortcuts.join(" "),
-            );
+            // Figma "Canvas menu (round 2)" M2: notes are in the sidebar and the File menu, the
+            // theme in Settings and View > Theme
+            assert.deepEqual(menu.items, [
+                "Export image...",
+                "Command palette",
+                "Find on canvas",
+                "Help",
+                "Reset the canvas",
+            ]);
+            assert.ok(menu.shortcuts.includes("⇧⌘E"), menu.shortcuts.join(" "));
             assert.ok(!menu.shortcuts.includes("⇧⌘S"), "no Save As: a note is a folder");
             assert.ok(
                 menu.shortcuts.every((s) => !/Ctrl|Cmd|Shift|Alt|Option|\+/.test(s)),
@@ -3170,6 +3322,10 @@ test("macOS polish", async (t) => {
                 !palette.items.some((i) => i.startsWith("Save As")),
                 "no Save As: a note is a folder",
             );
+            assert.ok(
+                !palette.items.some((i) => /theme|dark mode|light mode/i.test(i)),
+                `the theme is the app's, not Excalidraw's: ${palette.items.join(" | ")}`,
+            );
             await esc();
         },
     );
@@ -3201,7 +3357,8 @@ test("macOS polish", async (t) => {
                 3000,
                 "help closed",
             );
-            await p.click(".mac-export");
+            await p.click(".main-menu-trigger");
+            await p.click('[data-testid="image-export-button"]');
             await waitFor(
                 () => p.evaluate(() => !!document.querySelector(".ImageExportModal")),
                 3000,
@@ -3303,7 +3460,6 @@ test("macOS polish", async (t) => {
         for (const sel of [
             ".main-menu-trigger",
             ".mac-library",
-            ".mac-export",
             ".App-toolbar__extra-tools-trigger",
         ]) {
             assert.ok(

@@ -1819,7 +1819,8 @@ function viewCommand(api: Api, p: Params) {
         case "toggleLibrary":
             if (!isPanelOpen()) api.toggleSidebar({ name: "default", tab: "library" });
             break;
-        // View > Show / Hide Sidebar (⌃⌘S): the title bar's own toggle (shell.tsx)
+        // View > Show / Hide Sidebar (⌃⌘S): the title bar's own toggle (shell.tsx). Home has none
+        // (the shell also disables the item there): nothing happens.
         case "toggleSidebar":
             if (!isPanelOpen()) {
                 document.querySelector<HTMLButtonElement>(".titlebar-sidebar-toggle")?.click();
@@ -1832,7 +1833,7 @@ function viewCommand(api: Api, p: Params) {
 }
 
 // ---------------------------------------------------------------------------
-// Appearance: follow the system, or always light / dark (Settings, View menu, Excalidraw's menu)
+// Appearance: follow the system, or always light / dark (Settings, View menu)
 
 /** The Mac's look: the shell's word (set_mac_appearance) when it has said since the last System, else
     the media query. Right after a pinned Light / Dark goes back to System the query can still answer
@@ -1843,7 +1844,6 @@ const systemDark = () =>
         : (window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
 export const themeState = {
     preference: "system" as string,
-    applied: "",
     macAppearance: null as string | null,
 };
 
@@ -1869,19 +1869,9 @@ export function setThemePreference(api: Api | null, preference: string) {
     }
 }
 
-/** Excalidraw's own "Dark mode" item picks an explicit theme; remember it as the preference. */
-export function noteThemeChange(theme: string) {
-    if (themeState.applied && theme !== themeState.applied) {
-        setPageTheme(theme);
-        themeState.preference = theme;
-        postNative({ type: "themePreference", value: theme });
-    }
-}
-
 /** The whole page shows the canvas's theme: the CSS tokens switch on <html data-theme> (index.html sets
     it first, before React). */
 export function setPageTheme(theme: string) {
-    themeState.applied = theme;
     const root = document.documentElement;
     if (root.dataset.theme === theme) {
         return;

@@ -115,7 +115,7 @@ test("title bar row of the drawing window", {
         near(
             win.width - (d.rects.actions.x + d.rects.actions.width),
             16,
-            "Library/Export from the right edge",
+            "Library from the right edge",
         );
     });
 

@@ -741,7 +741,7 @@
       <a href="#note-sidebar">
         <rect x="34" y="114" width="190" height="292" rx="10" fill="#ffffff" stroke="#868e96" stroke-width="2" stroke-dasharray="8 6"/>
         <text x="129" y="234" font-size="18" font-weight="700" text-anchor="middle">Sidebar</text>
-        <text x="129" y="258" font-size="15" text-anchor="middle">closed by default</text>
+        <text x="129" y="258" font-size="15" text-anchor="middle">open by default</text>
         <text x="129" y="280" font-size="15" text-anchor="middle">recent notes</text>
       </a>
 
@@ -769,11 +769,11 @@
   <div class="notes">
     <div class="note" id="note-titlebar" style="--c:#868e96">
       <h3>Title bar</h3>
-      <p>最上面的細條。左邊是視窗的三個圓點和側欄開關，中間是標題，右邊是設定齒輪。例：「Plan — Edited」。</p>
+      <p>最上面的細條。左邊是視窗的三個圓點和側欄開關（首頁沒有側欄，也沒有開關），中間是標題，右邊是設定齒輪。例：「Plan — Edited」。</p>
     </div>
     <div class="note" id="note-main" style="--c:#4a9eed">
       <h3>Main area (Home / Canvas)</h3>
-      <p>中間的大區塊。沒開筆記時是首頁：新增（⌘N）、打開（⌘O）和最近的筆記，「View all (N)」在原地展開；開了筆記就是畫布，多了 AI 按鈕。⌘W 或關閉按鈕：設定或 Setup check 開著時先關掉面板；沒有面板時關掉筆記回首頁；在首頁再關就結束 App。啟動時自己出現的 Setup check 關不掉，⌘W 這時照沒有面板處理。啟動時打開上次結束時開著的筆記；那時在首頁、或筆記不見了，就開在首頁。</p>
+      <p>中間的大區塊。沒開筆記時是首頁：新增（⌘N）、打開（⌘O）和最近的筆記，「View all (N)」在原地展開；開了筆記就是畫布，多了 AI 按鈕；畫布左上的 ☰ 只放畫布自己的項目（匯出圖片、指令面板、尋找、說明、清空畫布、畫布底色），主題在設定和 View → Theme 換，右上只有素材庫。⌘W 或關閉按鈕：設定或 Setup check 開著時先關掉面板；沒有面板時關掉筆記回首頁；在首頁再關就結束 App。啟動時自己出現的 Setup check 關不掉，⌘W 這時照沒有面板處理。啟動時打開上次結束時開著的筆記；那時在首頁、或筆記不見了，就開在首頁。</p>
     </div>
     <div class="note" id="note-statusbar" style="--c:#868e96">
       <h3>Status bar</h3>
@@ -781,7 +781,7 @@
     </div>
     <div class="note" id="note-sidebar" style="--c:#868e96">
       <h3>Sidebar</h3>
-      <p>平常收起來。按開關後從左邊推出一條窄清單，只有最近的筆記和「Open Other…」。一次只開一份筆記，從這裡切換。</p>
+      <p>開著筆記時預設打開（關掉後會記得），首頁沒有。左邊一條窄清單：最上面「Notes」右邊有兩個小按鈕，＋（New Note…）和資料夾（Open…），下面是最近的筆記。一次只開一份筆記，從這裡切換。</p>
     </div>
     <div class="note" id="note-dialog" style="--c:#8b5cf6">
       <h3>Dialog</h3>
@@ -791,7 +791,7 @@
 
   <div class="shots">
     <figure>
-      <a href="images/screen-home.png"><img src="images/screen-home.png" width="1728" height="989" loading="lazy" alt="Home: app name, New note and Open cards, recent notes list"></a>
+      <a href="images/screen-home.png"><img src="images/screen-home.png" width="1728" height="989" loading="lazy" alt="Home: app name, New Note… and Open… cards, recent notes list"></a>
       <figcaption>首頁：新增、打開、最近的筆記。</figcaption>
     </figure>
     <figure>
@@ -862,7 +862,7 @@
     <li>不自動重試；斷線就停。</li>
     <li>Log 放在 App 自己的資料夾，一天一個檔，留 30 天。</li>
     <li>只有一個視窗：上面標題列、中間主畫面（首頁或畫布）、下面狀態列。一份筆記是一個資料夾；沒有另存新檔。</li>
-    <li>側欄平常收起來，打開只有最近的筆記；一次只開一份筆記。</li>
+    <li>側欄在開著筆記時預設打開，首頁沒有；上面有新增和打開兩個小按鈕，下面是最近的筆記；一次只開一份筆記。</li>
     <li>設定和啟動檢查是視窗中間的面板：一樣大、留白一樣、放不下就上下捲。</li>
     <li>外觀設定套用到整個 App，不只畫布。</li>
     <li>拿掉右下角的「AI agent connected」。</li>
@@ -979,7 +979,7 @@
     <a href="excalidraw/agent-sdk.excalidraw">excalidraw/agent-sdk.excalidraw</a>、
     <a href="excalidraw/request-flow.excalidraw">excalidraw/request-flow.excalidraw</a>、
     <a href="excalidraw/app-screens.excalidraw">excalidraw/app-screens.excalidraw</a>。
-    2026-11-28 直接在這頁改了「一次 AI 請求」第 5 步的字（<code>on a draft</code>）和第 6 步的字（<code>compact if long</code>），原始檔還是舊的字。
+    2026-11-28 直接在這頁改了「一次 AI 請求」第 5 步的字（<code>on a draft</code>）和第 6 步的字（<code>compact if long</code>），2026-11-29 改了「畫面」圖上側邊欄的字（<code>open by default</code>），原始檔還是舊的字。
   </footer>
 
 </main>

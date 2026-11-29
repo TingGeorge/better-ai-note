@@ -13,15 +13,30 @@
 
 - Biome（2026-11-28）：`web/`、`server/` 用 Biome 排版和檢查（根目錄 `biome.json`，4 空白縮排）；`bun run check`。改縮排的那次 commit 記在 `.git-blame-ignore-revs`，要在 blame 裡略過它：`git config blame.ignoreRevsFile .git-blame-ignore-revs`。要人判斷的 lint 規則（`useBlockStatements`、`noExplicitAny` 等）先設成 warn，還沒清。
 
+## 畫布選單和側邊欄：做好了（2026-11-29，照 Figma「Canvas menu (round 2)」頁，使用者核准）
+
+設計匯出在 `docs/figma/canvas-menu/`：S1c／S2c（開著筆記、側邊欄開著）、S4／S5（首頁）、M2／M3（☰ 選單）。N*、S1–S3、S1b／S2b 是沒採用的版本。
+
+- **☰ 選單只放畫布的東西**（`App.tsx`）：Export image…、Command palette、Find on canvas、Help、Reset the canvas、分隔線、Canvas background。拿掉 New Note…、Open…、Save（在側邊欄和 File 選單）和 Excalidraw 的深淺色切換。指令面板的「App」三項（New Note…、Open…、Save）留著。
+- **主題只在 Settings 和 View > Theme 換**：`UIOptions.canvasActions.toggleTheme: false`。Excalidraw 0.18.1 用這個旗標同時關掉選單項、⌥⇧D（`ActionManager.handleKeyDown` 先濾掉 `canvasActions` 裡為 false 的動作）和指令面板的「Toggle theme」（action 的 `predicate`）。所以 `noteThemeChange`（把 Excalidraw 自己切的主題記成偏好）用不到了，拿掉；`themeState.applied` 只有它在讀，一起拿掉。
+- **右上只剩 Library**：Export 按鈕、它的圖示和 `t.export` 拿掉。匯出走 ☰ 的 Export image…、⇧⌘E 或 File > Export Image…。
+- **側邊欄**（`shell.tsx`、`shell.css`）：「Open Other…」那列拿掉；「Notes」那行右邊兩個 20×20 的圖示按鈕：＋（New Note…，送 `menu new`，和 ⌘N 一樣）、資料夾（Open…，送 `menu open`）。圖示 14、線 1.2、text/secondary，圓角 6，間隔 2，資料夾的右邊和筆記列的右邊對齊，垂直置中在「Notes」上；滑過和按下是 bg/active；鍵盤焦點用面板按鈕那種 2px 藍框（`:focus-visible`）。提示「New Note… (⌘N)」「Open… (⌘O)」直接放 `data-mac-tip`（`macPolish.ts` 的提示只自動接手 `.excalidraw` 和 `.mac-top-actions` 裡的 `title`）。＋ 的路徑照 Figma 的 icon/plus。
+- **側邊欄預設打開**：沒存過選擇（或存不了）時，開著筆記就有側邊欄；使用者關掉會記得（`invic.sidebarOpen` 存 `"false"`）。`index.html` 的啟動外殼照同一個規則畫。
+- **首頁沒有側邊欄，也沒有開關**：標題列左邊那格寬度不變，標題還是置中。回首頁時側邊欄消失，打開筆記照存的選擇（或預設）再出現。View > Show Sidebar（⌃⌘S）在首頁本來就是灰的（`validateMenuItem` 看 `hasDocument`，首頁是 false），網頁那邊找不到開關也什麼都不做，所以 `mac/` 沒改。那個灰的項目在首頁可能寫「Hide Sidebar」（網頁送的 `sidebar` 是存的選擇，不是看得到的；以前也一樣），沒改。啟動外殼在首頁也拿掉開關。
+- **首頁的卡片**改成「New Note…」（React 和啟動外殼）。
+- 測試：`harness.mjs` 預設在沒存過時存 `"false"`（大部分測試量的是整個寬度的畫布；server 的畫布測試也經過它），要預設行為的傳 `sidebarClosed: false`。新的「sidebar open by default, its header buttons, none at Home」查預設打開、兩個按鈕的大小和位置、提示、送出的 `menu`、首頁沒有側邊欄和開關。啟動外殼多查首頁沒有開關、從筆記啟動且沒存過時側邊欄和網頁一樣是開的、標題列按鈕的位置一樣。⌥⇧D 那項反過來：現在查它不改主題、不送 `themePreference`。☰ 選單那項查項目剛好是那五個；指令面板查沒有主題的項目。
+- 和設計對照（建好的頁面在無頭 Chrome 裡開成 1728×989，和 PNG 同一塊放大並排看）：S1c（側邊欄的頭、＋ 滑過的底色和提示、右上只有 Library）、S2c（深色的頭）、S4／S5（首頁沒有開關、標題置中、「New Note…」）、M2／M3（☰ 選單的項目）都一樣。看得到的差別都是本來就有的：我們的筆記列寬 196（Figma 195，側邊欄右邊那條線 Figma 算在裡面），所以兩個按鈕跟著列往右 1 pt；☰ 選單比 Figma 窄幾 pt（沒查是不是本來就這樣）。
+- 沒驗證：真的 App（WKWebView）裡的樣子、滑過的底色和提示、⌃⌘S 在首頁是灰的（程式本來就這樣，沒在 App 裡看）。`ui-mac.test.mjs` 只把一句說明的「Library/Export」改成「Library」，沒跑（會操作滑鼠鍵盤）；它量的是間距和高度，側邊欄預設打開後畫布往右移，應該還過，要在 CI 上跑才確定。
+
 ## 深色模式：做好了（2026-11-29，照 Figma「Dark mode」頁，使用者核准）
 
-- **一個主題管整個 App**：Settings／View > Theme 的 System／Light／Dark 決定首頁、側邊欄、標題列、狀態列、面板、AI 的浮動元件和 Excalidraw 的畫布。網頁在 `<html data-theme>` 標上主題：`index.html` 的 `<head>` 在畫第一格前就從 `__invicSession.theme`（System 看 `prefers-color-scheme`）設好，之後 `setPageTheme`（`bridge.ts`）跟著畫布的主題改（Settings、View 選單、Excalidraw 自己的 Dark mode、System 跟著 Mac 即時變）。原本的 `data-startup-canvas` 拿掉了，深色時畫布框是 `#121212`（`shell.css`）。
+- **一個主題管整個 App**：Settings／View > Theme 的 System／Light／Dark 決定首頁、側邊欄、標題列、狀態列、面板、AI 的浮動元件和 Excalidraw 的畫布。網頁在 `<html data-theme>` 標上主題：`index.html` 的 `<head>` 在畫第一格前就從 `__invicSession.theme`（System 看 `prefers-color-scheme`）設好，之後 `setPageTheme`（`bridge.ts`）跟著畫布的主題改（Settings、View 選單、System 跟著 Mac 即時變；當時還有 Excalidraw 自己的 Dark mode，2026-11-29 拿掉了，見「畫布選單和側邊欄」）。原本的 `data-startup-canvas` 拿掉了，深色時畫布框是 `#121212`（`shell.css`）。
 - **顏色都是 CSS 變數**：淺色的值一個都沒變；深色在各檔的 `:root[data-theme="dark"]`（`ai.css`、`shell.css`、`dialogs.css`），值是 Figma Tokens 的 Dark mode，加上 Figma 在深色畫面上直接設的值：浮動元件 `#2C2C32`、強調色當文字 `#8FAEFF`、遮罩黑 45%、選中的段 `#505056`、一般按鈕 `bg/active`、面板陰影。SVG 的顏色改成 `style="stroke: var(...)"`（`index.html` 和 React 一樣改）。
 - **Excalidraw 的深色**（`mac.css`）：紫色換成藍色；選取框 `#3c69fd`，深色濾鏡下看起來是 Figma 的 `#6A91FF`；選中的按鈕 `#1F2A4F`、圖示 `#8FAEFF`、滑桿 `#3A4C80`（圓鈕 `#E8E8ED`）、選中顏色的外框 `#8FAEFF`（Excalidraw 會把它套上深色濾鏡，所以拿掉濾鏡直接給顏色）、選單按鈕填滿 `#2C2C32`（不填的話中間透出深色畫布，像空心框）；其他幾個是從 Excalidraw 的深色紫推算的藍（標 derived）。
 - **我們自己選的值（設計裡沒有）**：鎖住元素上的薄紗在深色是畫布色 35%（淺色是白 35%）；佔位框的光帶在深色是白 6%（淺色 55%）。浮動元件的白色細線 Figma 匯出是 spread 0（看不到），我用 0.5px，和深色面板、Excalidraw 的浮動列一樣。
 - **Mac 外殼**：視窗一開始就用存好的主題（重做收回的 d6c383a）；之後跟著主題偏好，不跟網頁回報的主題。System 時是 `nil`，交給 Mac（以前每次 `appearance` 訊息都把視窗釘成 aqua／darkAqua，WKWebView 的 `prefers-color-scheme` 跟著視窗，System 可能就不再跟 Mac 變）。網頁畫出來之前，視窗和 WKWebView 的 `underPageBackgroundColor` 是網頁的底色（白／`#1E1E20`），WKWebView 自己不畫白底（`drawsBackground` 關掉；沒有公開的 API，用 KVC，`swift test` 會抓到這個 key 不見）；網頁的 `<html>` 自己塗滿底色（`index.html` 的 `<style>`），所以沒有地方是透明的。
 - **Setup check 的 Copy**（Figma「UX polish (round 1)」P2／P2b）：指令框佔滿一列，Copy 是框裡最右邊 26×26 的圖示按鈕；按了圖示變灰色勾 1.5 秒，不再有「Copied」字，讀螢幕的「Copied」還在。它的提示「Copy」現在放進面板的 `<dialog>` 裡（放在 `<body>` 會被 modal 的 top layer 蓋住，以前在面板裡從來看不到）。
-- 測試：`web.test.mjs` 的「startup shell and session」首頁三種和側邊欄那項在淺色、深色各跑一次；新的「dark mode」查首頁、AI toast、Settings 的顏色和 token 一樣、文字對比 ≥ 4.5、選取框是藍不是紫（看像素）、System 即時跟著變、Excalidraw 自己的切換也讓整頁變深；Copy 的測試改成新的樣子（深淺色都查）。這些在改動前的程式上跑過，都會失敗（「Home in light: as it was」本來就該過，是確認淺色沒變）。`ShellBehaviourTests` 多兩項（主題 → 視窗外觀、畫之前的視窗顏色），沒有改動時編不過。
+- 測試：`web.test.mjs` 的「startup shell and session」首頁三種和側邊欄那項在淺色、深色各跑一次；新的「dark mode」查首頁、AI toast、Settings 的顏色和 token 一樣、文字對比 ≥ 4.5、選取框是藍不是紫（看像素）、System 即時跟著變、Excalidraw 自己的切換也讓整頁變深（這項後來反過來，改查 ⌥⇧D 不改主題）；Copy 的測試改成新的樣子（深淺色都查）。這些在改動前的程式上跑過，都會失敗（「Home in light: as it was」本來就該過，是確認淺色沒變）。`ShellBehaviourTests` 多兩項（主題 → 視窗外觀、畫之前的視窗顏色），沒有改動時編不過。
 - **審查後修正**（2026-11-29）：
   - Dark／Light 改回 System：視窗剛解除釘住時，網頁的 `prefers-color-scheme` 可能還是舊的。Swift 在視窗解除釘住（改回 System）時送 `set_mac_appearance`（`NSApp.effectiveAppearance`，沒人釘它），只帶 Mac 的外觀、不帶偏好；網頁在 System 時用它，改成 Light／Dark 時忘掉它（釘住時 Mac 可能變了）。之後 Mac 再變，照樣跟 media query。
   - 首頁即時切主題不再有卡片從舊顏色淡過去：`setPageTheme` 切換時關掉所有 transition，到下一格之後才打開。
@@ -328,7 +343,7 @@
 - **啟動不閃**（2026-11-28）：`web/index.html` 裡有一份「啟動外殼」，是第一個畫面的框（標題列、狀態列、首頁固定的部分；從筆記啟動時是那份筆記的畫布框和標題），用和 React 一樣的元素和 class、同一份 CSS，在 JS 跑之前就畫出來；React 掛上時同一次 commit 換掉它。首頁的最近筆記（前 5 列、「View all (N)」、沒有筆記時那一行）外殼也照 `shell.tsx` 畫好，所以首頁第一個畫面就完整；側邊欄的列要用使用者的日期格式，React 掛上時才出現。外殼用 WKUserScript 在文件開始前放進 `window.__invicSession`（`JSON.parse` 一個字串，裡面的東西只是資料，不會被執行；和 `__native__/session` 同樣的內容，fetch 留著給沒有它的時候；網頁讀完就刪掉），同一段也設好紅綠燈結束的位置。素材庫不在 session 裡（大的素材庫不拖慢第一個畫面）：Excalidraw 要的時候網頁才拿 `GET __native__/library`，存檔前它也再拿一次來套上改動（以前每次都給它啟動時那一份，同一次開 App 裡第二次加進素材庫會把第一次加的弄丟；測試「two library adds in a row」）。從筆記啟動時，畫布那塊在 Excalidraw 準備好之前維持外殼的顏色（深色主題是 `<html data-theme="dark">` 下的 `#121212`），Excalidraw 的「Loading scene…」藏起來，Excalidraw 一開始就用那個主題（`theme` prop，`toggleTheme: true` 讓主題開關還在）。從 Finder 打開筆記啟動時，ShellState 的 `opening` 讓網頁先顯示那份筆記的畫布，不經過首頁；打不開就回首頁。`web/test/web.test.mjs` 的「startup shell and session」在外殼和 React 的畫面不一樣時（包括首頁的列）、或從開始到 ready 有任何一格畫布變色、出現 Loading、主題不對時會失敗。
 - 視窗一開始用存好的主題的外觀：d6c383a 收回過（那時首頁只有淺色），做深色模式時重做了（見「深色模式」）。「啟動時打開上次的筆記」做好了：那份筆記傳給 `CanvasController(opening:)`，再像 Finder 那樣打開（見「Swift 外殼的使用體驗」）。
 - 筆記是資料夾：New Note 先用系統的存檔視窗選名字和位置；Open 可以選資料夾或裡面的畫布檔。⌘W 關掉筆記回首頁，在首頁再關就結束 App。
-- 側邊欄預設收起，只放最近的筆記（最多 50 個）。側邊欄和首頁的最近筆記都照最後編輯（存檔）的時間排，像 Apple Notes：點一列切換筆記不會讓列跳動，改過（自動存檔）後那份才排到最上面；側邊欄的時間也是最後編輯的時間。（這個排序只有單元測試驗證過，沒有在真的 App 裡檢查。）首頁是置中的窄欄。
+- 側邊欄開著筆記時預設打開（2026-11-29 起，見最上面「畫布選單和側邊欄」），首頁沒有；放最近的筆記（最多 50 個），上面「Notes」旁有 ＋（New Note…）和資料夾（Open…）。側邊欄和首頁的最近筆記都照最後編輯（存檔）的時間排，像 Apple Notes：點一列切換筆記不會讓列跳動，改過（自動存檔）後那份才排到最上面；側邊欄的時間也是最後編輯的時間。（這個排序只有單元測試驗證過，沒有在真的 App 裡檢查。）首頁是置中的窄欄。
 - 設定和 Setup check 是跳出的面板：同一個大小（800×584）、置中、四邊留白一樣、放不下就上下捲。Claude Code 有問題時 Setup check 啟動就打開，檢查通過之前關不掉。
 - 介面文字用英文。使用者很在意風格統一、不要大色塊、要簡約。
 - 深色模式照 Figma 的「Dark mode」頁做了（2026-11-29，見最上面「深色模式」）；主題（System／Light／Dark）管整個 App。

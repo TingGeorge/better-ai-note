@@ -254,7 +254,8 @@
     display: none;
 }
 
-/* App / Sidebar: 220 wide, the note rows (Sidebar / Note row), then "Open Other…". */
+/* App / Sidebar: 220 wide, the "Notes" header with New Note… and Open…, then the note rows
+   (Sidebar / Note row). */
 .shell-sidebar {
     width: var(--sidebar-width);
     flex: none;
@@ -271,6 +272,7 @@
     flex: none;
     box-sizing: border-box;
     display: flex;
+    justify-content: space-between;
     align-items: center;
     padding: 0 0 4px 8px;
     color: var(--color-text-tertiary);
@@ -278,8 +280,20 @@
     line-height: 14px;
     font-weight: 500;
 }
-.shell-sidebar .shell-sidebar-row,
-.shell-sidebar .shell-sidebar-open-other {
+/* 20 pt icon buttons, the folder's right edge on the rows' right edge (S1c). */
+.shell-sidebar-actions {
+    display: flex;
+    gap: 2px;
+}
+.shell-sidebar .shell-sidebar-action {
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+}
+.shell-sidebar .shell-sidebar-row {
     height: 28px;
     flex: none;
     display: flex;
@@ -310,10 +324,6 @@
     color: var(--color-text-tertiary);
     font-size: 11px;
     line-height: 14px;
-}
-.shell-sidebar .shell-sidebar-open-other {
-    gap: 8px;
-    color: var(--color-text-secondary);
 }
 
 /* Home: a 400 px column, 300 from the window's top (260 under the title bar) as in Home 1–2,
@@ -435,17 +445,25 @@
    little. A row being opened keeps the look (shell.tsx usePendingPath) until its note opens.
    The title bar buttons and the note rows release at once too: a transition there would also
    fade their pressed (.active) and selected looks, which change on note switch and toggles. */
-.shell-sidebar .shell-sidebar-open-other,
+.shell-sidebar .shell-sidebar-action,
 .home .home-recent-row {
     transition: background-color var(--dur-fast) var(--ease-out);
 }
 .titlebar .titlebar-button:active,
 .shell-sidebar .shell-sidebar-row:active,
-.shell-sidebar .shell-sidebar-open-other:active,
+.shell-sidebar .shell-sidebar-action:active,
 .home .home-recent-row:active,
 .home .home-recent-row.pending {
     background: var(--color-bg-active);
     transition: none;
+}
+/* The header's icon buttons also show it on hover (S1c), and their keyboard focus as the panels' buttons do. */
+.shell-sidebar .shell-sidebar-action:hover {
+    background: var(--color-bg-active);
+}
+.shell-sidebar .shell-sidebar-action:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
 }
 /* Dark: tertiary text on bg/active is 4.08:1; secondary while pressed or opening. */
 :root[data-theme="dark"] .home-recent-row:is(:active, .pending) .home-recent-path,

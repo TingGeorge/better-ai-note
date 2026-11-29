@@ -3,5 +3,4 @@ export const uiStrings = {
     open: "Open…",
     save: "Save",
     library: "Library",
-    export: "Export",
 };

@@ -41,6 +41,8 @@ export const NOTE_OPEN = {
  * `inject`: the session is set as window.__invicSession before the page runs, as the app does
  * (otherwise the page fetches it). `shellOnly`: the page's script is never loaded, so only
  * index.html's startup shell shows (no "ready" to wait for). `requests`: the paths the page asked for.
+ * `sidebarClosed`: most tests measure the canvas at the window's full width, so the sidebar (open by
+ * default) starts closed, as if the user had closed it; false leaves the page's own default.
  */
 export async function startHarness({
     session = null,
@@ -48,6 +50,7 @@ export async function startHarness({
     locale,
     inject = false,
     shellOnly = false,
+    sidebarClosed = true,
 } = {}) {
     // The library is served apart, as the app does (never in the session)
     const { library = null, ...rest } = session ?? {};
@@ -105,6 +108,14 @@ export async function startHarness({
             messageHandlers: { native: { postMessage: (m) => window.__recordNative(m) } },
         };
     });
+    if (sidebarClosed) {
+        // Only when nothing is stored: a choice made in the test survives a reload
+        await page.addInitScript(() => {
+            if (localStorage.getItem("invic.sidebarOpen") === null) {
+                localStorage.setItem("invic.sidebarOpen", "false");
+            }
+        });
+    }
     if (inject) await page.addInitScript((s) => (window.__invicSession = s), served);
     if (init) await page.addInitScript(init);
     await page.goto(`${origin}/index.html`);

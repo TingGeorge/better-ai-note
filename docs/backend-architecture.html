@@ -1002,7 +1002,7 @@ Authorization: Bearer &lt;token&gt;
 
   <div class="rows">
     <div class="row" id="row-onefile"><b>只用一個檔</b><span><span class="tag t-ok">已定</span> 一個 <code>memory.jsonl</code> 就夠：要接續的對話編號直接從檔案裡最後一筆有 <code>sessionId</code> 的讀出來，不用第二個檔。</span></div>
-    <div class="row" id="row-newnote"><b>新筆記</b><span><span class="tag t-ok">已定</span> 按 New note 時先用系統的存檔視窗選名字和位置、建好資料夾。否則第一次叫 AI 時記憶沒地方放。</span></div>
+    <div class="row" id="row-newnote"><b>新筆記</b><span><span class="tag t-ok">已定</span> 按 New Note… 時先用系統的存檔視窗選名字和位置、建好資料夾。否則第一次叫 AI 時記憶沒地方放。</span></div>
     <div class="row"><b>記憶和存檔</b><span><span class="tag t-ok">已定</span> 記憶在請求當下就寫；畫布在結果套上後幾秒內也會存，關掉前一定會存。只有請求被切換／關閉／結束取消，或存不了時按了 Don't Save（改動留在 App 的復原副本，下次打開這份筆記會放回來），記憶裡才會有畫布檔裡沒有的事。</span></div>
     <div class="row"><b>不認得的格式</b><span><span class="tag t-ok">已定</span> 永遠不清空：檔案原封不動，這次請求失敗（<code>agent_failed</code>）。例外兩種：最後一行被切斷（App 在寫到一半時結束）就丟掉那一行；整份只有記帳的行、沒有對話（請求在對話開始前就停了），當成空白記憶。</span></div>
     <div class="row"><b>寫到一半失敗</b><span><span class="tag t-ok">已定</span> 把檔案切回寫之前的大小再報錯，SDK 重試時才不會在中間留一行壞的。這次請求結果算 <code>agent_failed</code>，因為 AI 下次不會記得這次。</span></div>

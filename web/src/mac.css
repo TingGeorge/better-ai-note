@@ -193,7 +193,7 @@
     background-color: #3d3d42 !important;
 }
 
-/* Library and Export: one frosted group, the same height and style as the toolbar. */
+/* Library: a frosted island, the same height and style as the toolbar. */
 .mac-top-actions {
     display: flex;
     gap: 2px;

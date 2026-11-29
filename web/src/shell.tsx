@@ -1,7 +1,8 @@
 // The screens around the canvas: title bar, status bar, sidebar and Home. Design: Figma
 // "App / Title bar", "App / Status bar", "App / Sidebar", "Home / Action card", "Home / Recent row",
 // Home 1–2, Canvas 1–10 and "Canvas, sidebar open" 1–2, plus the agent-drawn H1 and S1
-// (docs/figma/README.md). The Swift shell owns the data and the files: it sends set_shell_state,
+// (docs/figma/README.md); the sidebar's header buttons and Home without the sidebar toggle: page
+// "Canvas menu (round 2)", S1c, S2c, S4, S5 (docs/figma/canvas-menu/). The Swift shell owns the data and the files: it sends set_shell_state,
 // and the page sends the user's choices back. The contract is the comment at the top of
 // mac/Sources/ExcalidrawApp/CanvasController.swift.
 import { useEffect, useState } from "react";
@@ -111,7 +112,7 @@ function readShellState(raw: unknown): ShellState {
     };
 }
 
-/** The sidebar toggle: page state, remembered by this browser (closed by default). */
+/** The sidebar toggle: page state, remembered by this browser (open by default). */
 export function useSidebarOpen(): [boolean, () => void] {
     const [open, setOpen] = useState(readSidebarOpen);
 
@@ -136,33 +137,36 @@ export function useSidebarOpen(): [boolean, () => void] {
 
 function readSidebarOpen(): boolean {
     try {
-        return localStorage.getItem(SIDEBAR_OPEN_KEY) === "true";
+        return localStorage.getItem(SIDEBAR_OPEN_KEY) !== "false";
     } catch {
-        // Blocked storage: closed, the default.
-        return false;
+        // Blocked storage: open, the default.
+        return true;
     }
 }
 
+/** `sidebarToggle` is null at Home, which has no sidebar: no toggle then. */
 export function TitleBar(props: {
     title: string;
     edited: boolean;
-    sidebarActive: boolean;
-    onToggleSidebar: () => void;
+    sidebarToggle: { active: boolean; onClick: () => void } | null;
 }) {
-    const { title, edited, sidebarActive } = props;
+    const { title, edited, sidebarToggle } = props;
 
-    // The traffic lights are the window's own (drawn by macOS); the left part leaves room for them.
+    // The traffic lights are the window's own (drawn by macOS); the left part leaves room for them
+    // and keeps its width without the toggle, so the title stays centred.
     return (
         <header className="titlebar">
             <div className="titlebar-left">
-                <button
-                    className={`titlebar-button titlebar-sidebar-toggle${sidebarActive ? " active" : ""}`}
-                    aria-label="Sidebar"
-                    aria-pressed={sidebarActive}
-                    onClick={props.onToggleSidebar}
-                >
-                    {SidebarIcon}
-                </button>
+                {sidebarToggle && (
+                    <button
+                        className={`titlebar-button titlebar-sidebar-toggle${sidebarToggle.active ? " active" : ""}`}
+                        aria-label="Sidebar"
+                        aria-pressed={sidebarToggle.active}
+                        onClick={sidebarToggle.onClick}
+                    >
+                        {SidebarIcon}
+                    </button>
+                )}
             </div>
             <div className="titlebar-title-group">
                 <span className="titlebar-title" dir="auto">
@@ -224,7 +228,27 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
 
     return (
         <nav className="shell-sidebar" aria-label="Notes">
-            <div className="shell-sidebar-label">Notes</div>
+            <div className="shell-sidebar-label">
+                <span>Notes</span>
+                <div className="shell-sidebar-actions">
+                    <button
+                        className="shell-sidebar-action"
+                        aria-label="New Note…"
+                        data-mac-tip="New Note… (⌘N)"
+                        onClick={newNote}
+                    >
+                        {PlusIcon}
+                    </button>
+                    <button
+                        className="shell-sidebar-action"
+                        aria-label="Open…"
+                        data-mac-tip="Open… (⌘O)"
+                        onClick={openNote}
+                    >
+                        {SidebarFolderIcon}
+                    </button>
+                </div>
+            </div>
             {props.recentNotes.map((note) => {
                 const isOpen = note.path === props.openPath;
                 const date = formatEditedAt(note.editedAt, now);
@@ -249,15 +273,11 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
                     </button>
                 );
             })}
-            <button className="shell-sidebar-open-other" onClick={openNote}>
-                {SidebarFolderIcon}
-                <span>Open Other…</span>
-            </button>
         </nav>
     );
 }
 
-/** No note open: the brand, New note and Open…, the recent notes (Figma Home 1 and 2). */
+/** No note open: the brand, New Note… and Open…, the recent notes (Figma Home 1 and 2). */
 export function Home(props: { recentNotes: RecentNote[] }) {
     const [showAll, setShowAll] = useState(false);
     const total = props.recentNotes.length;
@@ -277,7 +297,7 @@ export function Home(props: { recentNotes: RecentNote[] }) {
                     <button className="home-card" onClick={newNote}>
                         {DocPlusIcon}
                         <span className="home-card-label">
-                            <span>New note</span>
+                            <span>New Note…</span>
                             <span className="home-card-shortcut">⌘N</span>
                         </span>
                     </button>
@@ -482,7 +502,24 @@ const SpinnerIcon = (
     </svg>
 );
 
-/** icon/sfFolder at 14 px, text/secondary ("Open Other…"). */
+/** icon/plus at 14 px, text/secondary (the sidebar header's New Note…). */
+const PlusIcon = (
+    <svg
+        width="14"
+        height="14"
+        viewBox="0 0 14 14"
+        fill="none"
+        style={{ stroke: "var(--color-text-secondary)" }}
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+    >
+        <path d="M7 2.9169V11.0831M2.9169 7H11.0831" />
+    </svg>
+);
+
+/** icon/sfFolder at 14 px, text/secondary (the sidebar header's Open…). */
 const SidebarFolderIcon = (
     <svg
         width="14"
