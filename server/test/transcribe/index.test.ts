@@ -100,6 +100,18 @@ test("accepts_a_base_url_with_a_trailing_slash", async () => {
     expect(received[0]?.pathname).toBe("/v1/audio/transcriptions");
 });
 
+test.each(["/v1/audio/transcriptions", "/v1/audio/transcriptions/"])(
+    "accepts_the_full_endpoint_as_the_base_url_%s",
+    async (path) => {
+        Bun.env.STT_BASE_URL = `http://127.0.0.1:${fakeStt.port}${path}`;
+
+        const response = await transcribe(postAudio(audioForm()));
+
+        expect(response.status).toBe(200);
+        expect(received[0]?.pathname).toBe("/v1/audio/transcriptions");
+    },
+);
+
 test("logs_one_line_with_the_words_but_never_the_audio_or_the_key", async () => {
     await transcribe(postAudio(audioForm()));
 

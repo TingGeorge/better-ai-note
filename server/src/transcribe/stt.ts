@@ -32,8 +32,12 @@ export async function speechToText(
     form.set("file", audio, audio.name);
     form.set("model", settings.model);
 
-    // Both "https://api.openai.com/v1" and "https://api.openai.com/v1/" work
-    const url = `${settings.baseUrl.replace(/\/+$/, "")}/audio/transcriptions`;
+    // Accepts the base ("https://api.openai.com/v1", with or without a trailing slash) and the
+    // full endpoint a provider's docs show, which users paste as it is
+    const trimmedBaseUrl = settings.baseUrl.replace(/\/+$/, "");
+    const url = trimmedBaseUrl.endsWith("/audio/transcriptions")
+        ? trimmedBaseUrl
+        : `${trimmedBaseUrl}/audio/transcriptions`;
     // Only the host goes into messages: a base URL may carry a user name and password
     const service = `The speech-to-text service at ${URL.parse(url)?.host ?? "STT_BASE_URL"}`;
 
