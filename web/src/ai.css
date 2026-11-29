@@ -324,9 +324,8 @@
     clip-path: inset(50%);
     white-space: nowrap;
 }
-/* Transcribing (agent-drawn V1): the field shows the wait in the placeholder's colour, no caret. */
+/* Transcribing (V1b): the input is hidden while the copy over it shows the wait. */
 .ai-input.transcribing input {
-    caret-color: transparent;
     opacity: 0;
     transition: none;
 }
