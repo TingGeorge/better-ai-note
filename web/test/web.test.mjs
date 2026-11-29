@@ -6997,25 +6997,19 @@ test("AI draft and lock", async (t) => {
                 return null;
             }
             const { left, top, right, bottom } = el.getBoundingClientRect();
-            return { left, top, right, bottom, pointerEvents: getComputedStyle(el).pointerEvents };
+            return {
+                left,
+                top,
+                right,
+                bottom,
+                pointerEvents: getComputedStyle(el).pointerEvents,
+                compact: el.classList.contains("compact"),
+            };
         });
-
-    await t.test(
-        "the placeholder: none until the AI draws, then over what it drew, never in the way",
-        async () => {
-            ok(await callAsApp(h, "add_elements", { elements: [box("gone", 700, 300)] }));
-            await select(150, 140);
-            await ask("draw below it");
-            assert.equal(await exists(".ai-locked"), true, "the veil is on");
-            assert.equal(await placeholderBox(), null, "no placeholder before the AI draws");
-
-            ok(await h.call("delete_elements", { ids: ["gone"] }));
-            await new Promise((r) => setTimeout(r, 300));
-            assert.equal(await placeholderBox(), null, "a delete alone shows none");
-
-            ok(await h.call("add_elements", { elements: [box("drawn", 100, 420)] }));
-            const expected = await onScreen({ x: 100, y: 420, width: 100, height: 80 });
-            const isOverDrawn = async () => {
+    /** Waits until the placeholder lies on `expected` (a screen rectangle), within half a pixel. */
+    const placeholderOn = (expected, what) =>
+        waitFor(
+            async () => {
                 const shown = await placeholderBox();
                 return (
                     !!shown &&
@@ -7023,12 +7017,69 @@ test("AI draft and lock", async (t) => {
                         (side) => Math.abs(shown[side] - expected[side]) < 0.5,
                     )
                 );
-            };
-            await waitFor(isOverDrawn, 3000, "the placeholder over the drawn box");
-            assert.equal((await placeholderBox()).pointerEvents, "none");
+            },
+            3000,
+            what,
+        );
+    /** Scrolls the canvas with the mouse wheel, as a user pans, and waits for the view to rest. */
+    const pan = async (dx, dy) => {
+        await p.mouse.move(640, 400);
+        await p.mouse.wheel(dx, dy);
+        return restingView();
+    };
+
+    await t.test(
+        "the placeholder: none until the AI draws, then over what it drew, never in the way",
+        async () => {
+            ok(
+                await callAsApp(h, "add_elements", {
+                    elements: [
+                        box("gone", 700, 300),
+                        box("keep", 900, 300),
+                        {
+                            type: "arrow",
+                            id: "to-gone",
+                            start: { id: "keep" },
+                            end: { id: "gone" },
+                        },
+                    ],
+                }),
+            );
+            await select(150, 140);
+            await ask("draw below it");
+            assert.equal(await exists(".ai-locked"), true, "the veil is on");
+            assert.equal(await placeholderBox(), null, "no placeholder before the AI draws");
+
+            // the arrow bound to it is unbound: a change, but not one that shows
+            ok(await h.call("delete_elements", { ids: ["gone"] }));
+            await new Promise((r) => setTimeout(r, 300));
+            assert.equal(await placeholderBox(), null, "a delete alone shows none");
+
+            ok(await h.call("add_elements", { elements: [box("drawn", 100, 420)] }));
+            await placeholderOn(
+                await onScreen({ x: 100, y: 420, width: 100, height: 80 }),
+                "the placeholder over the drawn box",
+            );
+            const shown = await placeholderBox();
+            assert.equal(shown.pointerEvents, "none");
+            assert.equal(shown.compact, true, "80 high: no room for the rows, only the outline");
+
+            ok(await h.call("add_elements", { elements: [box("drawn2", 400, 420)] }));
+            await placeholderOn(
+                await onScreen({ x: 100, y: 420, width: 400, height: 80 }),
+                "the placeholder grown over both",
+            );
+
+            const panned = await pan(0, 60);
+            await placeholderOn(
+                await onScreen({ x: 100, y: 420, width: 400, height: 80 }),
+                "the placeholder moved with the canvas",
+            );
 
             await answer({ status: "done", message: "Added." });
             assert.ok((await saved()).byId.drawn, "the result landed");
+            assert.deepEqual(await restingView(), panned, "panned meanwhile: the view stays");
+            await pan(0, -60);
             await click(900, 650);
         },
     );
@@ -7061,7 +7112,10 @@ test("AI draft and lock", async (t) => {
         const after = await restingView();
         assert.equal(after.zoom, before.zoom, "fits: no zoom");
         assert.notEqual(after.scrollX, before.scrollX, "the view moved");
-        assert.equal(after.scrollY, before.scrollY, "only as far as needed: not up or down");
+        assert.ok(
+            Math.abs(after.scrollY - before.scrollY) < 0.5,
+            "only as far as needed: not up or down",
+        );
         const shown = await onScreen({ x, y: 300, width: 100, height: 80 });
         const toolbarBottom = await p.evaluate(
             () => document.querySelector(".App-toolbar").getBoundingClientRect().bottom,
@@ -7115,6 +7169,97 @@ test("AI draft and lock", async (t) => {
             const far = await onScreen({ x: 5000, y: 5000, width: 100, height: 80 });
             await p.mouse.click((far.left + far.right) / 2, (far.top + far.bottom) / 2);
             await waitFor(() => exists(".ai-floating-button"), 3000, "the far box is in view");
+        },
+    );
+
+    // The canvas is 800 - 40 (title bar) - 26 (status bar) = 734 high; the input and the toast
+    // above it cover its bottom 104 px once a result lands.
+    const canvasHeight = 734;
+    const coveredBottom = 104;
+
+    await t.test(
+        "a result cut off by the input at the bottom moves up just clear of it, with the margin",
+        async () => {
+            await click(900, 650);
+            const before = await restingView();
+            // its bottom 10 px into the covered strip
+            const bottom = canvasHeight - coveredBottom + 10;
+            const scene = {
+                x: 600 / before.zoom - before.scrollX,
+                y: (bottom - 80 * before.zoom) / before.zoom - before.scrollY,
+            };
+            await ask("near the bottom");
+            ok(await h.call("add_elements", { elements: [box("low", scene.x, scene.y)] }));
+            await answer({ status: "done", message: "Added." });
+            const after = await restingView();
+            assert.equal(after.zoom, before.zoom);
+            assert.ok(Math.abs(after.scrollX - before.scrollX) < 0.5, "not sideways");
+            const shown = await onScreen({ ...scene, width: 100, height: 80 });
+            assert.ok(
+                Math.abs(shown.bottom - titlebarHeight - (canvasHeight - coveredBottom - 24)) < 0.5,
+                `24 px above the covered strip: ${JSON.stringify(shown)}`,
+            );
+        },
+    );
+
+    await t.test("no scroll at the end when the user panned during the request", async () => {
+        await click(900, 650);
+        const before = await restingView();
+        // half past the right edge, as in the scroll test
+        const x = (1280 - 50) / before.zoom - before.scrollX;
+        await ask("half out of sight, but the user pans");
+        ok(await h.call("add_elements", { elements: [box("panned", x, 300)] }));
+        const panned = await pan(0, 30);
+        await answer({ status: "done", message: "Added." });
+        assert.deepEqual(await restingView(), panned);
+    });
+
+    await t.test(
+        "zoomed out: a small result keeps the zoom (never zoomed in); a big one zooms out",
+        async () => {
+            await click(900, 650);
+            for (let i = 0; i < 10 && ok(await h.call("diagnostics")).zoom > 0.51; i++) {
+                ok(await h.call("view", { action: "zoomOut" }));
+                await restingView();
+            }
+            const before = await restingView();
+            assert.ok(Math.abs(before.zoom - 0.5) < 0.01, `zoom ${before.zoom}`);
+
+            const x = (1280 - 25) / before.zoom - before.scrollX;
+            await ask("small, half out of sight");
+            ok(await h.call("add_elements", { elements: [box("small", x, 300)] }));
+            await answer({ status: "done", message: "Added." });
+            const afterSmall = await restingView();
+            assert.equal(afterSmall.zoom, before.zoom, "never zoomed in");
+            const small = await onScreen({ x, y: 300, width: 100, height: 80 });
+            assert.ok(small.right <= 1280, `in sight: ${JSON.stringify(small)}`);
+
+            await click(900, 650);
+            const big = {
+                type: "rectangle",
+                id: "big",
+                x: 640 / afterSmall.zoom - afterSmall.scrollX,
+                y: 0,
+                width: 4000,
+                height: 3000,
+            };
+            await ask("too big for the view");
+            ok(await h.call("add_elements", { elements: [big] }));
+            await answer({ status: "done", message: "Added." });
+            const afterBig = await restingView();
+            assert.ok(afterBig.zoom < afterSmall.zoom, `zoomed out: ${afterBig.zoom}`);
+            const shown = await onScreen(big);
+            assert.ok(
+                shown.left >= 0 &&
+                    shown.right <= 1280 &&
+                    shown.bottom - titlebarHeight <= canvasHeight - coveredBottom,
+                `wholly in sight: ${JSON.stringify(shown)}`,
+            );
+
+            // back to 100 %, without the big box, for the next tests
+            ok(await h.call("edit", { action: "undo" }));
+            ok(await h.call("view", { action: "actualSize" }));
+            await restingView();
         },
     );
 

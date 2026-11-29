@@ -102,6 +102,15 @@ type AiRequest = {
     ids: string[];
 };
 
+/** How a request ends on the canvas (endRequest). */
+type RequestEnd = {
+    handedOverIds: string[];
+    /** Done: the draft lands; else it is thrown away. */
+    done: boolean;
+    /** The UI over the canvas's edges a landed result must clear; null: the view stays. */
+    covered: Insets | null;
+};
+
 /** The result toast as it was on screen, for its leaving copy. */
 type ToastSnapshot = {
     toast: Toast;
@@ -149,6 +158,9 @@ const INPUT_GAP = 12;
 const INPUT_WIDTH = 460;
 const INPUT_HEIGHT = 44;
 const FLOATING_BUTTON_SIZE = 28;
+/** ai.css: the placeholder's status line and four rows, with its padding, fit in 80 × 180. */
+const PLACEHOLDER_CONTENT_WIDTH = 80;
+const PLACEHOLDER_CONTENT_HEIGHT = 180;
 /** ai.css: the toast's exit (--dur-fast); the placeholder's and the veil's dissolve (--dur-base). */
 const TOAST_EXIT_MS = 120;
 /** A toast without a button goes after this long on screen (Undo, Try Again, Open Setup stay). */
@@ -281,6 +293,8 @@ export function AiPanel({ api }: { api: Api }) {
     const cancelPressed = useRef(false);
     /** The user pressed a key or the pointer on the canvas during the current request. */
     const actedOnCanvas = useRef(false);
+    /** The view (viewKey) when the current request was sent: the user may move it meanwhile. */
+    const viewAtSend = useRef("");
     /** The server said the current request waits for the note's memory (memory_status). */
     const [organizingMemory, setOrganizingMemory] = useState(false);
     const [voice, setVoice] = useState<Voice>({ name: "off" });
@@ -348,7 +362,17 @@ export function AiPanel({ api }: { api: Api }) {
                 if (!draft || draft.discarded) {
                     dropLeavingBox();
                 }
-                const changed = endRequest(api, draft, handedOverIds, done);
+                // Someone who worked on the canvas or moved the view meanwhile keeps their view: the
+                // placeholder showed them where the result is.
+                const userMovedOn =
+                    landedMidGesture ||
+                    actedOnCanvas.current ||
+                    viewKey(api) !== viewAtSend.current;
+                const changed = endRequest(api, draft, {
+                    handedOverIds,
+                    done,
+                    covered: userMovedOn ? null : coveredEdges(api),
+                });
                 if (done && !changed) {
                     delete toast.action;
                 }
@@ -539,6 +563,7 @@ export function AiPanel({ api }: { api: Api }) {
         setOrganizingMemory(false);
         cancelPressed.current = false;
         actedOnCanvas.current = false;
+        viewAtSend.current = viewKey(api);
         // The draft is taken before the lock, so it holds the elements as they are, unlocked.
         openDraft(api);
         lockForRequest(api, request.ids);
@@ -548,7 +573,11 @@ export function AiPanel({ api }: { api: Api }) {
         } catch (e) {
             console.error("AI request: the screenshot failed", e);
             restoreDraft(request.text);
-            endRequest(api, closeDraft(), request.ids, false);
+            endRequest(api, closeDraft(), {
+                handedOverIds: request.ids,
+                done: false,
+                covered: null,
+            });
             setPhase(
                 phaseAfterRequest(
                     { ...SCREENSHOT_FAILED },
@@ -561,7 +590,11 @@ export function AiPanel({ api }: { api: Api }) {
         // The app has nothing to cancel yet, so the page answers the Cancel itself.
         if (cancelPressed.current) {
             restoreDraft(request.text);
-            endRequest(api, closeDraft(), request.ids, false);
+            endRequest(api, closeDraft(), {
+                handedOverIds: request.ids,
+                done: false,
+                covered: null,
+            });
             setPhase(
                 phaseAfterRequest(
                     { ...FAILURES.cancelled },
@@ -1358,10 +1391,13 @@ function leavingProps(onEnd: () => void) {
     return { "data-leaving": "", "aria-hidden": true, inert: true, onAnimationEnd: onEnd } as const;
 }
 
-/** The view (scroll and zoom) that screen positions on the canvas were measured in. */
+/**
+ * The view (scroll, zoom, and where the canvas sits in the window: the sidebar) that screen
+ * positions on the canvas were measured in.
+ */
 function viewKey(api: Api) {
-    const { scrollX, scrollY, zoom } = api.getAppState();
-    return `${scrollX},${scrollY},${zoom.value}`;
+    const { scrollX, scrollY, zoom, offsetLeft, offsetTop } = api.getAppState();
+    return `${scrollX},${scrollY},${zoom.value},${offsetLeft},${offsetTop}`;
 }
 
 /**
@@ -1379,12 +1415,10 @@ function LoadingPlaceholder({
     view: string;
     leaving?: ReturnType<typeof leavingProps>;
 }) {
-    const place = {
-        left: box.left,
-        top: box.top,
-        width: box.right - box.left,
-        height: box.bottom - box.top,
-    };
+    const width = box.right - box.left;
+    const height = box.bottom - box.top;
+    // Too small for the status line and the rows: only the fill, the outline and the shimmer.
+    const isCompact = width < PLACEHOLDER_CONTENT_WIDTH || height < PLACEHOLDER_CONTENT_HEIGHT;
 
     // Only the result changing eases it over (ai.css); a pan or zoom takes it along at once, or it
     // would trail behind the canvas.
@@ -1396,8 +1430,14 @@ function LoadingPlaceholder({
 
     return (
         <div
-            className="ai-placeholder"
-            style={{ ...place, transition: viewMoved ? "none" : undefined }}
+            className={isCompact ? "ai-placeholder compact" : "ai-placeholder"}
+            style={{
+                left: box.left,
+                top: box.top,
+                width,
+                height,
+                transition: viewMoved ? "none" : undefined,
+            }}
             {...leaving}
         >
             <svg className="ai-placeholder-outline" aria-hidden="true">
@@ -1572,12 +1612,8 @@ function isGestureRunning(api: Api) {
  * Ends the request on the canvas: the lock comes off, and the draft lands (done) or is thrown away.
  * Returns whether the canvas changed.
  */
-function endRequest(
-    api: Api,
-    draft: Draft | null,
-    handedOverIds: string[],
-    done: boolean,
-): boolean {
+function endRequest(api: Api, draft: Draft | null, end: RequestEnd): boolean {
+    const { handedOverIds, done, covered } = end;
     const stillLocked = unlockAfterRequest(api);
     // Another drawing replaced the canvas meanwhile (draft.ts discardDrafts): leave it alone.
     if (draft?.discarded) {
@@ -1586,7 +1622,7 @@ function endRequest(
 
     const selected = selectedIds(api);
     if (done) {
-        const changed = !!draft && applyDraft(api, draft, stillLocked, coveredEdges(api));
+        const changed = !!draft && applyDraft(api, draft, stillLocked, covered);
         // A finished request shows its result, not the selection it was about (Figma Canvas 8);
         // what the user selected during the request stays selected.
         const kept = selected.filter((id) => !handedOverIds.includes(id));

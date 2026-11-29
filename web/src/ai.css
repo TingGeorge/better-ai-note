@@ -529,9 +529,19 @@
     transition-property: left, top, width, height;
     transition-duration: var(--dur-panel);
     transition-timing-function: var(--ease-out);
+    /* A straight line still gets a sliver. */
+    min-width: 4px;
+    min-height: 4px;
 }
 .ai-placeholder > svg {
     flex: none;
+}
+/* Too small for the status line and the rows (ai.tsx): only the fill, the outline, the shimmer. */
+.ai-placeholder.compact {
+    padding: 0;
+}
+.ai-placeholder.compact > :not(.ai-placeholder-outline) {
+    display: none;
 }
 /* 1.5 px dashed #3c69fd at 70%. CSS `dashed` draws much shorter dashes than Figma's (6 on, 5 off,
    measured from the Figma PNG), so the outline is an SVG that stretches with the box: inset by half

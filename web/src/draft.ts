@@ -62,6 +62,7 @@ export function openDraft(api: Api) {
     const elements = [...api.getSceneElementsIncludingDeleted()];
     const base = new Map(elements.map((e) => [e.id, { element: e, versionNonce: e.versionNonce }]));
     current = { elements, files: {}, base, discarded: false, resultBounds: null };
+    waiting = null;
     // The page still holds the last request's result bounds (a failed one is never applied).
     window.dispatchEvent(new Event(DRAFT_CHANGE_EVENT));
 }
@@ -74,7 +75,9 @@ export function noteDraftChange() {
 
     const draft = current;
     const result = draft.elements.filter((element) => isResult(draft, element));
-    draft.resultBounds = result.length ? getCommonBounds(result) : null;
+    // All of the draft, so a changed label is measured where its arrow puts it.
+    const all = new Map(draft.elements.map((e) => [e.id, e]));
+    draft.resultBounds = result.length ? getCommonBounds(result, all) : null;
     window.dispatchEvent(new Event(DRAFT_CHANGE_EVENT));
 }
 
@@ -132,7 +135,8 @@ export function discardDrafts() {
  *
  * `stillLocked`: elements locked for the whole request (lock.ts). The user could not change them,
  * so their versionNonce is not checked ("Unlock all elements" gives them a new one).
- * `covered`: the UI over the canvas's edges, which a result must clear to count as in sight.
+ * `covered`: the UI over the canvas's edges, which a result must clear to count as in sight; null:
+ * the view stays (the user moved on).
  *
  * Returns whether anything landed on the canvas.
  */
@@ -140,7 +144,7 @@ export function applyDraft(
     api: Api,
     draft: Draft,
     stillLocked: string[],
-    covered: Insets,
+    covered: Insets | null,
 ): boolean {
     if (waiting === draft) {
         waiting = null;
@@ -193,11 +197,13 @@ export function applyDraft(
         elements: [...updated, ...added],
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
-    bringIntoView(
-        api,
-        [...accepted.values()].filter((e) => isResult(draft, e)),
-        covered,
-    );
+    if (covered) {
+        bringIntoView(
+            api,
+            [...accepted.values()].filter((e) => isResult(draft, e)),
+            covered,
+        );
+    }
     return true;
 }
 
@@ -279,9 +285,9 @@ function pointersOf(element: El | undefined): string[] {
 
 /**
  * Leaves the view alone when the whole result is in sight, the UI over the canvas's edges
- * (`covered`) left out. Otherwise scrolls as little as brings it into the rest, with a margin, at
- * the same zoom; one too big for that is centred and zoomed out, never in. Eased, except under
- * Reduce Motion.
+ * (`covered`) left out. Otherwise scrolls only along the axis it is cut off on, and only as far as
+ * brings it in, with up to VIEW_MARGIN of room; the zoom stays. One too big for that is centred
+ * and zoomed out, never in. Eased, except under Reduce Motion.
  */
 function bringIntoView(api: Api, result: El[], covered: Insets) {
     if (!result.length) {
@@ -289,38 +295,33 @@ function bringIntoView(api: Api, result: El[], covered: Insets) {
     }
 
     const { scrollX, scrollY, width, height, zoom } = api.getAppState();
-    const [x1, y1, x2, y2] = getCommonBounds(result);
-    const left = (x1 + scrollX) * zoom.value;
-    const top = (y1 + scrollY) * zoom.value;
-    const resultWidth = (x2 - x1) * zoom.value;
-    const resultHeight = (y2 - y1) * zoom.value;
-    const isInSight =
-        left >= covered.left &&
-        top >= covered.top &&
-        left + resultWidth <= width - covered.right &&
-        top + resultHeight <= height - covered.bottom;
-    if (isInSight) {
+    const scene = new Map(api.getSceneElements().map((e) => [e.id, e]));
+    const [x1, y1, x2, y2] = getCommonBounds(result, scene);
+    const x = placeOnAxis({
+        start: (x1 + scrollX) * zoom.value,
+        length: (x2 - x1) * zoom.value,
+        min: covered.left,
+        max: width - covered.right,
+    });
+    const y = placeOnAxis({
+        start: (y1 + scrollY) * zoom.value,
+        length: (y2 - y1) * zoom.value,
+        min: covered.top,
+        max: height - covered.bottom,
+    });
+    if (x === "in sight" && y === "in sight") {
         return;
     }
 
-    // Where the result may go: the canvas without the covered edges and the margin.
-    const free = {
-        left: covered.left + VIEW_MARGIN,
-        top: covered.top + VIEW_MARGIN,
-        right: width - covered.right - VIEW_MARGIN,
-        bottom: height - covered.bottom - VIEW_MARGIN,
-    };
-    const fitsAtZoom =
-        resultWidth <= free.right - free.left && resultHeight <= free.bottom - free.top;
     const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!fitsAtZoom) {
+    if (x === "too big" || y === "too big") {
         api.scrollToContent(result, {
             fitToViewport: true,
             canvasOffsets: {
-                left: free.left,
-                top: free.top,
-                right: width - free.right,
-                bottom: height - free.bottom,
+                left: covered.left + VIEW_MARGIN,
+                top: covered.top + VIEW_MARGIN,
+                right: covered.right + VIEW_MARGIN,
+                bottom: covered.bottom + VIEW_MARGIN,
             },
             maxZoom: zoom.value,
             animate,
@@ -328,23 +329,49 @@ function bringIntoView(api: Api, result: El[], covered: Insets) {
         return;
     }
 
-    // Excalidraw only centres: the area it centres in is narrowed to where the result ends up, the
-    // nearest place inside `free`. The margin around it keeps the area from being 0 wide (a
-    // straight line), which would make the fit's zoom NaN; the fit's zoom is held at the current one.
-    const targetLeft = clamp(left, free.left, free.right - resultWidth);
-    const targetTop = clamp(top, free.top, free.bottom - resultHeight);
+    // Excalidraw only centres: the area it centres in is narrowed to where the result ends up.
+    // A pad around it keeps the area from being 0 wide (a straight line), which would make the
+    // fit's zoom NaN; the fit's zoom is held at the current one anyway.
+    const left = x === "in sight" ? (x1 + scrollX) * zoom.value : x;
+    const top = y === "in sight" ? (y1 + scrollY) * zoom.value : y;
+    const pad = 1;
     api.scrollToContent(result, {
         fitToViewport: true,
         canvasOffsets: {
-            left: targetLeft - VIEW_MARGIN,
-            top: targetTop - VIEW_MARGIN,
-            right: width - (targetLeft + resultWidth) - VIEW_MARGIN,
-            bottom: height - (targetTop + resultHeight) - VIEW_MARGIN,
+            left: left - pad,
+            top: top - pad,
+            right: width - (left + (x2 - x1) * zoom.value) - pad,
+            bottom: height - (top + (y2 - y1) * zoom.value) - pad,
         },
         minZoom: zoom.value,
         maxZoom: zoom.value,
         animate,
     });
+}
+
+/**
+ * Along one axis, in screen px: "in sight" when the result lies between `min` and `max`; "too
+ * big" when it cannot; else where it starts once brought in, as little as needed, with as much
+ * of VIEW_MARGIN as there is room for.
+ */
+function placeOnAxis(axis: {
+    start: number;
+    length: number;
+    min: number;
+    max: number;
+}): number | "in sight" | "too big" {
+    const { start, length, min, max } = axis;
+    if (start >= min && start + length <= max) {
+        return "in sight";
+    }
+
+    const room = max - min - length;
+    if (room < 0) {
+        return "too big";
+    }
+
+    const margin = Math.min(VIEW_MARGIN, room / 2);
+    return clamp(start, min + margin, max - margin - length);
 }
 
 function clamp(value: number, min: number, max: number) {
