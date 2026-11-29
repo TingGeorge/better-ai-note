@@ -17,6 +17,7 @@
 
 - **原因**：Excalidraw 只在畫第一張圖（`initialData`）時載入它用的字型；`load_scene_json` 走 `updateScene`，不載入，字型等畫布第一次用到才開始載。載完後 Excalidraw 只在瀏覽器送 `loadingdone` 時重畫，而它自己的原始碼註解說 Safari 可能不送。所以打開用程式碼字型（Cascadia、Comic Shanns）的筆記，畫布一直是後備字型（Times），要等別的東西讓它重畫。AI 的工具也一樣：字型（或 CJK 那一段字）還沒載入時，`convertToExcalidrawElements`／`restoreElements` 用後備字型量寬度，字比框寬。
 - **做法**（`bridge.ts` 的 `loadFonts`）：`load_scene_json` 在 `updateScene` 之前、`add_elements`／`add_mermaid`／`update_elements` 在量字之前，`document.fonts.load` 每段字用的字型和它的字（加上 Excalidraw 的後備：手寫字型的中日文在 Xiaolai）。所以第一格就是對的字型，量到的就是真的寬度。打開時不重新量寬度（會改到元素版本，打開就變成「改過」）。載不到的字型照舊用後備，不擋住打開。`App.tsx` 啟動時先載 Excalifont 那段留著（使用者自己打字也靠它）。
+- **等多久**：一個字型一次 `load`（所有字一起）；3 秒還沒載好就不等，用後備字型量（`ponytail:`，之後不會重量）。也載箭頭端點直接寫的字（`start`／`end` 是 text）。
 - **測試**：`web.test.mjs`「an opened note's fonts are loaded before its first frame is drawn」、「update_elements measures a text in a font nothing has used yet in that font」（修之前 157.7，該是 176.3）；`server/test/canvas/index.test.ts` 的 round-trip 拿掉先載 Cascadia 那行，改成檢查 Cascadia 的字量出來是等寬字的寬度（修之前是 82.4，該是 114.8）。
 - **沒驗證**：只在無頭 Chromium 跑過。Chromium 會送 `loadingdone`，所以修之前畫面在 Chromium 也會自己變對，真的 App（WebKit）裡打開筆記時字型對不對沒看過。舊筆記裡已經存下的寬度不會被修正：`docs/excalidraw/agent-sdk.excalidraw`（Comic Shanns）存的寬度比真的字寬約 9%（每個字 0.6 em，真的是 0.55 em），字不會超出框，只是框偏寬。打開 432 個不同中文字的筆記要多等約 50 ms（載 57 個 Xiaolai 分段檔，無頭 Chromium，CPU 慢 4 倍時一樣）。
 
@@ -629,9 +630,9 @@ GitHub 沒有 `macos-27` 這個標籤：macOS 27 只在「Xcode 27」映像裡�
   - 側欄的專案名稱換了時，同一幀就量寬度（以前要等 ResizeObserver 晚一幀，短名稱會暫時留著長名稱的淡出和提示）。
   - 其他都是測試自己的時序問題，改成等條件：長名稱捲動、標題下的細線（Playwright 為了點「Show more」把清單捲下去了）、Cancel 和截圖（Enter 和 Cancel 放在同一個 evaluate）、hover 的淡入淡出、Reduce Motion 的第一幀。
   - 本機模擬慢機器：`PW_CPU_THROTTLE=4 bun run test`（`web/test/harness.mjs`）。
-- `server` 的 `get_scene_output_given_back_to_add_elements_draws_the_same_elements` 會時紅時綠：這是真的 bug，不是測試的問題。AI 第一次用還沒載入的字型（Cascadia、Nunito，或字型沒載到的字元，例如中文）寫字時，用備用字型量寬度，量得太窄，之後 Excalidraw 也不會重量。測試裡暫時先載入字型繞過去；修法（`bridge.ts` 先 `document.fonts.load` 再量）在做，修好後要拿掉測試裡的預先載入。同一個原因，打開筆記時程式碼字型會先用襯線字畫，點一下畫布才變對（使用者 2026-11-30 同意一起修）。
+- `server` 的 `get_scene_output_given_back_to_add_elements_draws_the_same_elements` 以前時紅時綠：是字型還沒載入就量的真 bug，2026-11-30 修好，測試裡的預先載入拿掉了（見最上面「字型還沒載入就畫、就量」）。
 - `xcode-27`（macOS 27）上截圖裡 Invic 視窗的網頁內容是空白的，但頁面在動（點擊、`diagnostics` 都正常，測試都過）；`macos-26` 上同樣的步驟截得到畫面。不是權限：兩種 runner 上 `CGPreflightScreenCaptureAccess` 都是 true（Accessibility 那一步會印出來）。截圖裡視窗的框、紅綠燈、選單列、Dock，連 Settings 面板的捲軸都看得到，只有網頁內容是白的，而且一分鐘內每張都這樣，所以也不像是太早截。原因沒查證（猜是 macOS 27 runner 的虛擬螢幕截不到 WebKit 的網頁內容）。拿 Safari 開一頁本機的 HTML 當對照時，兩種 runner 上 Safari 的頁面都是空白。macOS 27 上靠截圖的檢查都沒驗證；使用者自己的 Mac 是 macOS 27，如果他那邊畫面正常，就多半是 runner 的問題。
-- `macos-26` 的截圖裡畫布上的字是襯線字，匯出預覽是正確的字型：就是上面 `server` 那條的字型 bug（使用者的 Mac 上也看得到）。
+- `macos-26` 的截圖裡畫布上的字是襯線字，匯出預覽是正確的字型：同一個字型 bug，已修；CI 上還沒再看過截圖。
 - 遠端的雲端分支 `claude/wonderful-ritchie-9g02hh`（舊的 CI、舊筆記）使用者說放棄，不要管。
 
 ### 測試的限制
