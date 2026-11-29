@@ -621,8 +621,8 @@ GitHub 沒有 `macos-27` 這個標籤：macOS 27 只在「Xcode 27」映像裡�
   - `ui-mac.test.mjs` 8：找 View 選單的「Dark Mode」，現在是 View › Theme › Dark。**這個沒有標 `TODO: rewrite`，這次才發現。**
   - `ui-mac.test.mjs` 4（拖標題列移動視窗）：往右下拖 (120, 60)，視窗只移了 (84, 60)，兩種 macOS 都一樣，視窗縮小後的 4 次 CI 都一樣（縮小前視窗塞滿螢幕，只移了 (82, 2)）。原因沒查出來（`TitlebarDragArea` 在 mouseDown 時直接 `performDrag`）；可能是 App 的問題，也可能是 runner。
   - 通過的：標題列的位置和 Figma 的格線、點工具、Library 開關、Edit 選單（全選、複製、貼上、⌘V、Undo）、File › Export Image…。
-- `web` 在 `xcode-27` 上一直是紅的，在 `macos-26` 上偶爾（6 次中前 2 次）；本機整套跑過一次 250/250（Chromium headless shell），「startup shell and session」那組在本機又跑了 8 次（Chrome 5 次、headless shell 3 次）也都過，其他失敗的那幾組沒有單獨重跑。CI 不重跑：
-  - 「launched into a note: the app's order of messages never shows Home」：看到 1 幀 Home。`xcode-27` 上 6 次中 4 次（每次 1 幀），`macos-26` 上 1 次。**可能是真的問題**（慢的機器上啟動時閃一下 Home），要使用者決定；沒查證。
+- `web` 兩種 macOS 上都會紅（每次失敗的子測試不一定一樣）：前 7 次 CI 裡 `xcode-27` 紅了 6 次，`macos-26` 紅了 3 次；本機整套跑過一次 250/250（Chromium headless shell），「startup shell and session」那組在本機又跑了 8 次（Chrome 5 次、headless shell 3 次）也都過，其他失敗的那幾組沒有單獨重跑。CI 不重跑：
+  - 「launched into a note: the app's order of messages never shows Home」：看到 1 幀 Home。`xcode-27` 上 4 次、`macos-26` 上 2 次（每次 1 幀）。**可能是真的問題**（慢的機器上啟動時閃一下 Home），要使用者決定；沒查證。
   - 量時間的（像是不穩定的測試）：「a long name … scrolls on hover」（位置已經回到 0，class 還是 `fade-both`）、「the header stays while the list scrolls; a hairline only while scrolled」（一開始就有細線）、「Cancel while the screenshot is taken」（3 秒內沒等到提示）、「a result nobody waits for is ignored」。之後改成等條件而不是固定時間。
 - `server`：`get_scene_output_given_back_to_add_elements_draws_the_same_elements` 在 `macos-26` 失敗過一次（文字寬 82.4 和 114.8，像是字型還沒載入就量了），本機 6 次都過。沒有重跑。
 - `xcode-27`（macOS 27）上截圖裡 Invic 的視窗是空白的，但頁面在動（點擊、`diagnostics` 都正常）；`macos-26` 上同樣的步驟截得到畫面。拿 Safari 開一頁本機的 HTML 當對照，兩種 runner 上 Safari 的頁面都是空白，所以沒有結論（那一步拿掉了）。macOS 27 上靠截圖的檢查都沒驗證；使用者自己的 Mac 是 macOS 27，如果他那邊畫面正常，就多半是 runner 的問題。
