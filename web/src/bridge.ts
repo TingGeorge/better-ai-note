@@ -601,8 +601,9 @@ const FONT_NAMES = new Map<unknown, string>(
  * whatever font is loaded at that moment, and loads a font only once the canvas draws with it: a
  * text in a font not loaded yet, or with characters outside its loaded subsets (CJK), is measured in
  * a fallback and comes out too narrow. `fontFamily` undefined is Excalidraw's default font.
- * ponytail: a tool call waiting here could be overtaken by a later one; the Agent SDK runs the
- * tools that write (not read-only) one at a time. Upgrade: run the draft-writing ops in one chain.
+ * ponytail: a tool call waiting here could be overtaken by a later one sent before it answered;
+ * assumes the agent sends the tools that write (not read-only) one at a time, as add_mermaid
+ * already did (not verified in the SDK). Upgrade: run the draft-writing ops in one chain.
  */
 async function loadFonts(texts: { fontFamily?: unknown; text?: unknown }[]) {
     const loads: Promise<unknown>[] = [];

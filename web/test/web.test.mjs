@@ -456,6 +456,30 @@ test("an opened note's fonts are loaded before its first frame is drawn", async 
     );
 });
 
+test("update_elements measures a text in a font nothing has used yet in that font", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const text = "measured in Nunito";
+    ok(
+        await callAsApp(h, "add_elements", {
+            elements: [{ type: "text", id: "a", x: 0, y: 0, text }],
+        }),
+    );
+
+    // Nunito (6) is loaded by nothing before this update; the copy is added once it is
+    ok(await callAsApp(h, "update_elements", { updates: [{ id: "a", fontFamily: 6 }] }));
+    ok(
+        await callAsApp(h, "add_elements", {
+            elements: [{ type: "text", id: "b", x: 0, y: 100, text, fontFamily: 6 }],
+        }),
+    );
+    const byId = Object.fromEntries(
+        ok(await callAsApp(h, "get_scene")).elements.map((e) => [e.id, e]),
+    );
+
+    assert.equal(byId.a.width, byId.b.width);
+});
+
 test("update: text for a shape without a label becomes its label and moves with it", async (t) => {
     const h = await startHarness();
     t.after(() => h.close());
