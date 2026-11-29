@@ -161,7 +161,8 @@
 }
 /* No focus look in the design; the keyboard still needs one. */
 .panel button:focus-visible,
-.panel input:focus-visible {
+.panel input:focus-visible,
+.panel textarea:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 1px;
 }
@@ -367,6 +368,18 @@
     line-height: 16px;
     -webkit-user-select: text;
     user-select: text;
+}
+/* The URL and Model fields are one-line textareas so long text gets a horizontal scroll bar. Same
+   box as the input (28 high, text at the same height); the bar only exists while the text is
+   longer than the field. */
+.panel .voice-text-field {
+    display: block;
+    padding: 5px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    resize: none;
+    white-space: pre;
+    scrollbar-width: thin;
 }
 .panel .field::placeholder {
     color: var(--color-text-tertiary);

@@ -8343,6 +8343,52 @@ test("Settings and Setup check panels", async (t) => {
     );
 
     await t.test(
+        "a long URL scrolls sideways on one line; Enter and a paste add no newline",
+        async () => {
+            await openSettings();
+            const longUrl = `https://stt.example.com/${"a".repeat(200)}`;
+            const measure = () =>
+                p.evaluate(() => {
+                    const el = document.querySelector("#settings-sttBaseURL");
+                    return {
+                        scrollWidth: el.scrollWidth,
+                        clientWidth: el.clientWidth,
+                        height: el.offsetHeight,
+                        rowHeight: el.closest(".settings-row").offsetHeight,
+                    };
+                });
+            const short = await measure();
+
+            await fill("sttBaseURL", longUrl);
+            const long = await measure();
+            assert.ok(long.scrollWidth > long.clientWidth, "the field scrolls sideways");
+            assert.equal(long.height, short.height, "one line: the field does not grow or wrap");
+            assert.equal(long.rowHeight, short.rowHeight, "the row does not jump");
+
+            // Enter commits as before and adds no newline; a paste with newlines becomes one line
+            const before = sent("settings").length;
+            await p.keyboard.press("Enter");
+            assert.equal(sent("settings").length, before + 1, "Enter still saves");
+            await p.evaluate(() => {
+                const el = document.querySelector("#settings-sttBaseURL");
+                el.focus();
+                el.select();
+                const data = new DataTransfer();
+                data.setData("text/plain", "https://a.example.com/\r\nv1\n");
+                el.dispatchEvent(
+                    new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+                );
+                document.execCommand("insertText", false, "https://a.example.com/\r\nv1\n");
+            });
+            assert.equal(await fieldValue("sttBaseURL"), "https://a.example.com/v1");
+            await p.keyboard.press("Enter");
+            assert.equal(sent("settings").at(-1).sttBaseURL, "https://a.example.com/v1");
+            await close();
+            await setState(shellState());
+        },
+    );
+
+    await t.test(
         "a new URL and its key go in one message: by Tab, by clicking labels, key first, Enter",
         async () => {
             const url = "https://stt.example.com/v1";

@@ -420,7 +420,8 @@ function SettingsPanel(props: {
  */
 function keepFocusInFields(e: MouseEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement;
-    if (target instanceof HTMLInputElement || target.closest(".test-result, .key-error")) {
+    const isField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+    if (isField || target.closest(".test-result, .key-error")) {
         return;
     }
 
@@ -738,30 +739,33 @@ function VoiceInputRows(props: {
 
     // Moving to another Voice input field is still the same edit: a new URL and its key go to the
     // shell together.
-    const commitOnLeave = (e: FocusEvent<HTMLInputElement>) => {
+    const commitOnLeave = (e: FocusEvent<HTMLElement>) => {
         const next = e.relatedTarget as HTMLElement | null;
         if (!next?.classList.contains("voice-field")) {
             voice.commit();
         }
     };
-    const commitOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+    const commitOnEnter = (e: KeyboardEvent<HTMLElement>) => {
         if (e.key === "Enter" && !isComposing(e)) {
             e.preventDefault();
             voice.commit();
         }
     };
+    // A one-line textarea, not an input: only a textarea can show a horizontal scroll bar for long
+    // text. Enter commits (never a newline) and pasted newlines are dropped, so it stays one line.
     const textField = (id: TextField, label?: string) => (
-        <input
+        <textarea
             id={`settings-${id}`}
-            className="field voice-field"
-            type="text"
+            className="field voice-field voice-text-field"
+            rows={1}
+            wrap="off"
             aria-label={label}
             value={voice.shown(id)}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck={false}
-            onChange={(e) => voice.type(id, e.target.value)}
+            onChange={(e) => voice.type(id, e.target.value.replace(/[\r\n]/g, ""))}
             onBlur={commitOnLeave}
             onKeyDown={commitOnEnter}
         />
