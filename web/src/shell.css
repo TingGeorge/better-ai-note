@@ -254,31 +254,72 @@
     display: none;
 }
 
-/* App / Sidebar: 220 wide, the "Notes" header with New Note… and Open…, then the note rows
-   (Sidebar / Note row). */
+/* App / Sidebar: 220 wide, the project header (its name, New Note… and Open…), then the project's
+   note rows (Sidebar / Note row) and "Show more" (Figma "Project sidebar" P1, P5–P5d). The header
+   stays; only the list under it scrolls, and while it is scrolled a hairline (P5's "Header edge")
+   runs under the header, the sidebar's full width. */
 .shell-sidebar {
     width: var(--sidebar-width);
     flex: none;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 12px;
-    overflow-y: auto;
+    padding-top: 12px;
+    overflow: hidden;
     box-shadow: inset -1px 0 0 var(--color-border-subtle);
 }
+/* 24 high at y 12 in the design, plus the 2 pt gap above the list, which takes the hairline. */
 .shell-sidebar-label {
-    height: 24px;
+    height: 26px;
     flex: none;
     box-sizing: border-box;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0 0 4px 8px;
-    color: var(--color-text-tertiary);
-    font-size: 11px;
-    line-height: 14px;
-    font-weight: 500;
+    gap: 8px;
+    padding: 0 12px 6px 20px;
+    color: var(--color-text-primary);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+}
+.shell-sidebar.scrolled .shell-sidebar-label {
+    box-shadow: inset 0 -1px 0 var(--color-border);
+}
+/* The name runs up to 8 pt before ＋ (gap). A long one fades out over its last 16 pt; while it
+   scrolls on hover (shell.tsx ProjectName) both edges fade, at its end only the start. */
+.shell-sidebar-project {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+}
+.shell-sidebar-project-name {
+    display: inline-block;
+}
+.shell-sidebar-project.fade-end {
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+.shell-sidebar-project.fade-both {
+    mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 16px,
+        #000 calc(100% - 16px),
+        transparent
+    );
+}
+.shell-sidebar-project.fade-start {
+    mask-image: linear-gradient(to right, transparent, #000 16px);
+}
+.shell-sidebar-list {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 12px 12px;
+    overflow-y: auto;
 }
 /* 20 pt icon buttons, the folder's right edge on the rows' right edge (S1c). */
 .shell-sidebar-actions {
@@ -305,6 +346,17 @@
     white-space: nowrap;
     justify-content: space-between;
     gap: 8px;
+}
+.shell-sidebar .shell-sidebar-more {
+    height: 28px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    line-height: 18px;
 }
 .shell-sidebar .shell-sidebar-row.selected {
     background: var(--color-bg-selected);
@@ -449,6 +501,7 @@
 }
 .titlebar .titlebar-button:active,
 .shell-sidebar .shell-sidebar-row:active,
+.shell-sidebar .shell-sidebar-more:active,
 .shell-sidebar .shell-sidebar-action:active,
 .home .home-recent-row:active,
 .home .home-recent-row.pending {

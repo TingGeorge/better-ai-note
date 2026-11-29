@@ -1473,7 +1473,8 @@ test("startup shell and session", async (t) => {
     const checking = { state: "checking" };
     const home = { note: null, recentNotes, claudeCode: checking };
     const opening = { name: "Trip plan", path: "/Users/me/Trip plan", location: "~/Documents" };
-    const launching = { ...home, opening };
+    const project = { name: "me", path: "/Users/me", notes: recentNotes };
+    const launching = { ...home, opening, project };
     const sidebarRemembered = () => localStorage.setItem("invic.sidebarOpen", "true");
 
     /** Box, text and look of each selector's first element (null when there is none). */
@@ -1687,8 +1688,8 @@ test("startup shell and session", async (t) => {
                     ]);
                 const expected =
                     theme === "dark"
-                        ? ["dark", "rgb(30, 30, 32)", "rgb(152, 152, 162)"]
-                        : ["light", "rgb(255, 255, 255)", "rgb(160, 160, 170)"];
+                        ? ["dark", "rgb(30, 30, 32)", "rgb(232, 232, 237)"]
+                        : ["light", "rgb(255, 255, 255)", "rgb(27, 27, 31)"];
                 assert.deepEqual(await looks(shell.page), expected, "the shell in the theme");
                 assert.deepEqual(await looks(mounted.page), expected, "the page in the theme");
             },
@@ -1716,6 +1717,102 @@ test("startup shell and session", async (t) => {
             assert.equal(await toggleActive(mounted.page), true, "the page's toggle pressed");
         },
     );
+
+    // The sidebar lists the open note's project (Figma "Project sidebar"): the header with its name,
+    // the first page of notes (or up to the open note's), Show more, the hairline when scrolled
+    const lectures = (count) =>
+        Array.from({ length: count }, (_, i) => ({
+            name: `Lecture ${i + 1}`,
+            path: `/Users/me/Lectures/Lecture ${i + 1}`,
+            location: "~/Lectures",
+            editedAt: Date.now() - i * 7 * 3_600_000,
+        }));
+    const projectCases = [
+        { label: "40 notes, the open one first", count: 40, open: 0, rows: 10, more: true },
+        {
+            label: "40 notes, the open one #17, a short window",
+            count: 40,
+            open: 16,
+            height: 600,
+            rows: 20,
+            more: true,
+            scrolled: true,
+        },
+        {
+            label: "a long name, dark",
+            name: "2026 Q4 Planning and Budget Review",
+            count: 4,
+            open: 0,
+            theme: "dark",
+            rows: 4,
+            fade: true,
+        },
+        { label: "only this note", count: 1, open: 0, rows: 1 },
+    ];
+    for (const c of projectCases) {
+        await t.test(
+            `launched into a note, the project sidebar, ${c.label}: the shell draws it as React does`,
+            async () => {
+                const notes = lectures(c.count);
+                const project = { name: c.name ?? "Lectures", path: "/Users/me/Lectures", notes };
+                const [shell, mounted] = await both({
+                    session: {
+                        shellState: { ...home, opening: notes[c.open], project },
+                        theme: c.theme ?? "light",
+                    },
+                    init: sidebarRemembered,
+                    viewport: { width: 1280, height: c.height ?? 800 },
+                });
+                const parts = [
+                    ".shell-sidebar",
+                    ".shell-sidebar-label",
+                    ".shell-sidebar-project",
+                    ".shell-sidebar-project-name",
+                    ".shell-sidebar-list",
+                    ".shell-sidebar-row",
+                    ".shell-sidebar-row.selected",
+                    ".shell-sidebar-more",
+                    ".shell-sidebar-date",
+                ];
+                const state = (page) =>
+                    page.evaluate(() => ({
+                        rows: [...document.querySelectorAll(".shell-sidebar-list > *")].map(
+                            (e) => e.innerText,
+                        ),
+                        sidebar: document.querySelector(".shell-sidebar").className,
+                        name: document.querySelector(".shell-sidebar-project").className,
+                        scrollTop: document.querySelector(".shell-sidebar-list").scrollTop,
+                    }));
+
+                const shellState = await state(shell.page);
+
+                assert.deepEqual(
+                    await layout(shell.page, parts),
+                    await layout(mounted.page, parts),
+                );
+                assert.deepEqual(shellState, await state(mounted.page));
+                // The selected row's rounded corners are anti-aliased a shade apart in headless
+                // Chromium (the mounted page rasterizes differently); its colour is in `layout`
+                for (const page of [shell.page, mounted.page]) {
+                    await page.addStyleTag({
+                        content: ".shell-sidebar-row.selected { background: none !important; }",
+                    });
+                }
+                assert.ok(
+                    (await pixels(shell.page, ".shell-sidebar")).equals(
+                        await pixels(mounted.page, ".shell-sidebar"),
+                    ),
+                    "the sidebar looks the same",
+                );
+                // and what the design shows
+                assert.equal(shellState.rows.length, c.rows + (c.more ? 1 : 0));
+                assert.equal(shellState.rows.at(-1), c.more ? "Show more" : shellState.rows.at(-1));
+                assert.equal(shellState.sidebar.includes("scrolled"), c.scrolled === true);
+                assert.equal(shellState.scrollTop > 0, c.scrolled === true);
+                assert.equal(shellState.name.includes("fade-end"), c.fade === true);
+            },
+        );
+    }
 
     await t.test(
         "launched into a note with the dark theme: the canvas frame is Excalidraw's dark canvas",
@@ -2458,7 +2555,12 @@ test("sidebar open by default, its header buttons, none at Home", async (t) => {
                 location: "~/Desktop",
                 editedAt: Date.now(),
             };
-            const withSecond = { ...NOTE_OPEN, recentNotes: [...NOTE_OPEN.recentNotes, second] };
+            const both = [...NOTE_OPEN.recentNotes, second];
+            const withSecond = {
+                ...NOTE_OPEN,
+                recentNotes: both,
+                project: { ...NOTE_OPEN.project, notes: both },
+            };
 
             // ＋, then the shell opens the new note
             await p.click(plus);
@@ -2526,6 +2628,260 @@ test("sidebar open by default, its header buttons, none at Home", async (t) => {
     );
 });
 
+// The sidebar lists the open note's project (shell.tsx Sidebar; Figma "Project sidebar" P1–P5d, P4d)
+test("the project sidebar: header, order, paging, fixed header, long names", async (t) => {
+    const lectures = (count, folder = "Lectures") =>
+        Array.from({ length: count }, (_, i) => ({
+            name: `Lecture ${i + 1}`,
+            path: `/Users/me/${folder}/Lecture ${i + 1}`,
+            location: `~/${folder}`,
+            editedAt: Date.now() - i * 7 * 3_600_000,
+        }));
+    const found = { state: "found", path: "/Users/me/.local/bin/claude" };
+    const stateFor = (notes, open, name = "Lectures") => ({
+        note: notes[open],
+        recentNotes: [notes[open]],
+        project: { name, path: notes[0].path.replace(/\/[^/]+$/, ""), notes },
+        claudeCode: found,
+    });
+    const h = await startHarness({
+        session: { shellState: stateFor(lectures(3), 0, "Algorithms") },
+        sidebarClosed: false,
+    });
+    t.after(() => h.close());
+    const p = h.page;
+    const setState = async (state) => {
+        ok(await h.call("set_shell_state", state));
+        await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+    };
+    const texts = (sel) =>
+        p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent), sel);
+    const rowCount = () => p.evaluate(() => document.querySelectorAll(".shell-sidebar-row").length);
+    const hasMore = () => p.evaluate(() => !!document.querySelector(".shell-sidebar-more"));
+    const box = (sel) =>
+        p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    await t.test("the header shows the project folder's name, 13 Semibold, primary", async () => {
+        assert.deepEqual(await texts(".shell-sidebar-project"), ["Algorithms"]);
+        const look = await p.evaluate(() => {
+            const s = getComputedStyle(document.querySelector(".shell-sidebar-project"));
+            return [s.fontSize, s.fontWeight, s.color];
+        });
+        assert.deepEqual(look, ["13px", "600", "rgb(27, 27, 31)"]);
+        assert.deepEqual(await texts(".shell-sidebar-name"), [
+            "Lecture 1",
+            "Lecture 2",
+            "Lecture 3",
+        ]);
+        assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), [
+            "Lecture 1",
+        ]);
+        assert.equal(await hasMore(), false, "no Show more for 3 notes");
+    });
+
+    await t.test("rows keep the shell's order (last edited first) and follow it", async () => {
+        const notes = lectures(3);
+        // The open note was saved: the shell sends it first
+        await setState(stateFor([notes[2], notes[0], notes[1]], 0));
+        assert.deepEqual(await texts(".shell-sidebar-name"), [
+            "Lecture 3",
+            "Lecture 1",
+            "Lecture 2",
+        ]);
+        assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), [
+            "Lecture 3",
+        ]);
+    });
+
+    await t.test("10 notes, then Show more adds 10 each time and goes when all show", async () => {
+        const notes = lectures(25);
+        await setState(stateFor(notes, 0));
+        assert.equal(await rowCount(), 10);
+        assert.deepEqual(await texts(".shell-sidebar-more"), ["Show more"]);
+        const more = await p.evaluate(() => {
+            const s = getComputedStyle(document.querySelector(".shell-sidebar-more"));
+            return [s.height, s.fontSize, s.fontWeight, s.color];
+        });
+        assert.deepEqual(more, ["28px", "13px", "400", "rgb(110, 110, 120)"]);
+        const lastRow = await box(".shell-sidebar-row:nth-of-type(10)");
+        assert.equal((await box(".shell-sidebar-more")).y, lastRow.bottom + 2, "a row below");
+
+        await p.click(".shell-sidebar-more");
+        assert.equal(await rowCount(), 20);
+        assert.equal(await hasMore(), true);
+        await p.click(".shell-sidebar-more");
+        assert.equal(await rowCount(), 25);
+        assert.equal(await hasMore(), false, "all shown");
+
+        // A save moves the open note to the top: nothing is taken away
+        await setState(stateFor([notes[24], ...notes.slice(0, 24)], 0));
+        assert.equal(await rowCount(), 25);
+    });
+
+    await t.test("another project starts again at 10", async () => {
+        await setState(stateFor(lectures(25, "Seminars"), 0, "Seminars"));
+        assert.deepEqual(await texts(".shell-sidebar-project"), ["Seminars"]);
+        assert.equal(await rowCount(), 10);
+    });
+
+    await t.test("the open note #17 starts with 20 shown, in view", async () => {
+        await setState(stateFor(lectures(40, "Courses"), 16, "Courses"));
+        assert.equal(await rowCount(), 20);
+        assert.equal(await hasMore(), true);
+        const [row, list] = await Promise.all([
+            box(".shell-sidebar-row.selected"),
+            box(".shell-sidebar-list"),
+        ]);
+        assert.ok(row.top >= list.top && row.bottom <= list.bottom, "the open note is visible");
+    });
+
+    await t.test(
+        "the header stays while the list scrolls; a hairline only while scrolled",
+        async () => {
+            await p.setViewportSize({ width: 1280, height: 600 });
+            await setState(stateFor(lectures(40, "Long"), 0, "Long"));
+            await p.click(".shell-sidebar-more");
+            await p.click(".shell-sidebar-more");
+            const hairline = () =>
+                p.evaluate(
+                    () =>
+                        getComputedStyle(document.querySelector(".shell-sidebar-label")).boxShadow,
+                );
+            const header = await box(".shell-sidebar-label");
+            assert.equal(await hairline(), "none");
+            assert.equal((await box(".shell-sidebar-list")).y, 40 + 38, "the list starts at 38");
+
+            await p.evaluate(() => {
+                document.querySelector(".shell-sidebar-list").scrollTop = 200;
+            });
+            await waitFor(async () => (await hairline()) !== "none", 3000, "hairline");
+
+            assert.deepEqual(await box(".shell-sidebar-label"), header, "the header stays put");
+            assert.equal(await hairline(), "rgb(230, 230, 234) 0px -1px 0px 0px inset");
+            assert.equal(header.x, 0);
+            assert.equal(header.width, 220, "the sidebar's full width");
+            await p.evaluate(() => {
+                document.querySelector(".shell-sidebar-list").scrollTop = 0;
+            });
+            await waitFor(
+                async () => (await hairline()) === "none",
+                3000,
+                "no hairline at the top",
+            );
+            await p.setViewportSize({ width: 1280, height: 800 });
+        },
+    );
+
+    const longName = "2026 Q4 Planning and Budget Review";
+    const nameX = () =>
+        p.evaluate(
+            () =>
+                new DOMMatrix(
+                    getComputedStyle(document.querySelector(".shell-sidebar-project-name"))
+                        .transform,
+                ).m41,
+        );
+    const nameClass = () =>
+        p.evaluate(() => document.querySelector(".shell-sidebar-project").className);
+
+    await t.test("a name that fits never moves and has no fade", async () => {
+        await setState(stateFor(lectures(3), 0, "Algorithms"));
+        assert.equal(await nameClass(), "shell-sidebar-project");
+        await p.hover(".shell-sidebar-project");
+        await wait(1200);
+        assert.equal(await nameX(), 0);
+        await p.mouse.move(640, 400);
+    });
+
+    await t.test(
+        "a long name runs to 8 pt before ＋, fades at its end, scrolls on hover",
+        async () => {
+            await setState(stateFor(lectures(3), 0, longName));
+            const [name, plus] = await Promise.all([
+                box(".shell-sidebar-project"),
+                box('.shell-sidebar-action[aria-label="New Note…"]'),
+            ]);
+            assert.equal(plus.x - name.right, 8);
+            assert.equal(name.x, 20);
+            assert.equal(await nameClass(), "shell-sidebar-project fade-end");
+            assert.equal(
+                await p.evaluate(
+                    () => document.querySelector(".shell-sidebar-project").dataset.macTip,
+                ),
+                undefined,
+                "no tooltip while it can scroll",
+            );
+            const overflow = await p.evaluate(() => {
+                const text = document.querySelector(".shell-sidebar-project-name");
+                const clip = document.querySelector(".shell-sidebar-project");
+                return text.getBoundingClientRect().width - clip.getBoundingClientRect().width;
+            });
+
+            await p.hover(".shell-sidebar-project");
+            await wait(300);
+            assert.equal(await nameX(), 0, "still during the first 500 ms");
+            await waitFor(async () => (await nameX()) < 0, 1500, "scrolling");
+            assert.equal(await nameClass(), "shell-sidebar-project fade-both");
+            // ~30 px/s to the end, which then shows, faded only at the start
+            await waitFor(
+                async () => (await nameClass()).includes("fade-start"),
+                (overflow / 30) * 1000 + 1500,
+                "at the end",
+            );
+            assert.ok(Math.abs((await nameX()) + overflow) < 0.5, "its end is in view");
+            // the pause, then back to the start
+            await waitFor(async () => (await nameClass()).endsWith("fade-end"), 2500, "back");
+            assert.equal(await nameX(), 0);
+
+            // Leaving while it scrolls eases it back
+            await p.mouse.move(640, 400);
+            await p.hover(".shell-sidebar-project");
+            await waitFor(async () => (await nameX()) < -5, 2500, "scrolling again");
+            await p.mouse.move(640, 400);
+            await waitFor(async () => (await nameX()) === 0, 1000, "eased back");
+            assert.equal(await nameClass(), "shell-sidebar-project fade-end");
+        },
+    );
+
+    await t.test("Reduce Motion: no scrolling; the tooltip has the full name", async () => {
+        await p.emulateMedia({ reducedMotion: "reduce" });
+        await p.hover(".shell-sidebar-project");
+        await wait(1200);
+        assert.equal(await nameX(), 0);
+        assert.equal(
+            await p.evaluate(() => document.querySelector(".shell-sidebar-project").dataset.macTip),
+            longName,
+        );
+        await waitFor(
+            () => p.evaluate(() => document.querySelector(".mac-tooltip")?.style.opacity === "1"),
+            3000,
+            "tooltip",
+        );
+        assert.equal(
+            await p.evaluate(() => document.querySelector(".mac-tooltip").textContent),
+            longName,
+        );
+        await p.mouse.move(640, 400);
+        await setState(stateFor(lectures(3), 0, "Algorithms"));
+        assert.equal(
+            await p.evaluate(() => document.querySelector(".shell-sidebar-project").dataset.macTip),
+            undefined,
+            "a name that fits needs none",
+        );
+        await p.emulateMedia({ reducedMotion: "no-preference" });
+    });
+
+    await t.test("a row opens its note: openRecentNote with the row's path", async () => {
+        await p.click(".shell-sidebar-row:nth-of-type(2)");
+        assert.deepEqual(h.messages.filter((m) => m.type === "openRecentNote").at(-1), {
+            type: "openRecentNote",
+            path: "/Users/me/Lectures/Lecture 2",
+        });
+        assert.deepEqual(h.errors, []);
+    });
+});
+
 // The screens around the canvas (shell.tsx): Home, title bar, status bar, sidebar, driven by the
 // shell's set_shell_state (contract: mac/Sources/ExcalidrawApp/CanvasController.swift).
 test("the screens around the canvas", async (t) => {
@@ -2545,6 +2901,8 @@ test("the screens around the canvas", async (t) => {
     ];
     const found = { state: "found", path: "/Users/me/.local/bin/claude" };
     const atHome = { note: null, recentNotes: [], claudeCode: found };
+    // The sidebar lists the open note's project: here these notes, as if all in one folder
+    const inProject = (notes) => ({ name: "me", path: "/Users/me", notes });
     // en-GB: a 24-hour clock, as in Figma's "14:05"
     const h = await startHarness({ session: { shellState: atHome }, locale: "en-GB" });
     t.after(() => h.close());
@@ -2982,7 +3340,12 @@ test("the screens around the canvas", async (t) => {
             const readies = sent("ready").length;
             await p.reload();
             await waitFor(() => sent("ready").length > readies, 20000, "reloaded");
-            await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+            await setState({
+                note: recent[0],
+                recentNotes: recent,
+                project: inProject(recent),
+                claudeCode: found,
+            });
             assert.equal(await exists(".shell-sidebar"), true, "still open after a reload");
         },
     );
@@ -2990,7 +3353,7 @@ test("the screens around the canvas", async (t) => {
     await t.test(
         "sidebar rows: the open note marked; another row opens; the header's ＋ and folder send New and Open",
         async () => {
-            assert.deepEqual(await texts(".shell-sidebar-label"), ["Notes"]);
+            assert.deepEqual(await texts(".shell-sidebar-label"), ["me"], "the project's name");
             assert.deepEqual(
                 await texts(".shell-sidebar-name"),
                 recent.map((n) => n.name),
@@ -3029,6 +3392,7 @@ test("the screens around the canvas", async (t) => {
             await setState({
                 note: recent[0],
                 recentNotes: recent,
+                project: inProject(recent),
                 claudeCode: { ...found, version: "2.1.333" },
             });
             assert.deepEqual(await marked(), ["Trip plan"], "an unrelated push keeps the mark");
@@ -3036,10 +3400,16 @@ test("the screens around the canvas", async (t) => {
             await setState({
                 note: recent[0],
                 recentNotes: recent.filter((n) => n !== recent[1]),
+                project: inProject(recent.filter((n) => n !== recent[1])),
                 claudeCode: found,
             });
             assert.deepEqual(await marked(), ["ai-note-test"], "the clicked note left the list");
-            await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+            await setState({
+                note: recent[0],
+                recentNotes: recent,
+                project: inProject(recent),
+                claudeCode: found,
+            });
             assert.deepEqual(
                 await marked(),
                 ["ai-note-test"],
@@ -3047,13 +3417,23 @@ test("the screens around the canvas", async (t) => {
             );
             // the clicked note opens: the mark and the current page are on it
             await p.click(".shell-sidebar-row:nth-of-type(2)");
-            await setState({ note: recent[1], recentNotes: recent, claudeCode: found });
+            await setState({
+                note: recent[1],
+                recentNotes: recent,
+                project: inProject(recent),
+                claudeCode: found,
+            });
             assert.deepEqual(await marked(), ["Trip plan"]);
             assert.deepEqual(
                 await texts('.shell-sidebar-row[aria-current="page"] .shell-sidebar-name'),
                 ["Trip plan"],
             );
-            await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+            await setState({
+                note: recent[0],
+                recentNotes: recent,
+                project: inProject(recent),
+                claudeCode: found,
+            });
             assert.deepEqual(await marked(), ["ai-note-test"], "the next note's own mark");
             const menus = sent("menu").length;
             await p.click('.shell-sidebar-action[aria-label="New Note…"]');
@@ -3070,7 +3450,12 @@ test("the screens around the canvas", async (t) => {
     await t.test(
         "another note opened: its name in the title, its row marked; a note missing from the list",
         async () => {
-            await setState({ note: recent[1], recentNotes: recent, claudeCode: found });
+            await setState({
+                note: recent[1],
+                recentNotes: recent,
+                project: inProject(recent),
+                claudeCode: found,
+            });
             assert.deepEqual(await texts(".titlebar-title"), ["Trip plan"]);
             assert.deepEqual(await texts(".shell-sidebar-row.selected .shell-sidebar-name"), [
                 "Trip plan",
@@ -3080,6 +3465,7 @@ test("the screens around the canvas", async (t) => {
             await setState({
                 note: note("Gone", "~/Desktop", Date.now()),
                 recentNotes: recent,
+                project: inProject(recent),
                 claudeCode: found,
             });
             assert.deepEqual(await texts(".titlebar-title"), ["Gone"]);
@@ -3088,7 +3474,12 @@ test("the screens around the canvas", async (t) => {
                 await texts(".shell-sidebar-name"),
                 recent.map((n) => n.name),
             );
-            await setState({ note: recent[0], recentNotes: recent, claudeCode: found });
+            await setState({
+                note: recent[0],
+                recentNotes: recent,
+                project: inProject(recent),
+                claudeCode: found,
+            });
         },
     );
 
@@ -3173,7 +3564,12 @@ test("the screens around the canvas", async (t) => {
             note("f", "~", at(2025, 10, 20, 12, 0)),
             note("g", "~", NaN),
         ];
-        await setState({ note: dated[0], recentNotes: dated, claudeCode: found });
+        await setState({
+            note: dated[0],
+            recentNotes: dated,
+            project: inProject(dated),
+            claudeCode: found,
+        });
         // en-GB (this harness): 24-hour
         assert.deepEqual(await texts(".shell-sidebar-date"), [
             "14:05",
@@ -3191,13 +3587,25 @@ test("the screens around the canvas", async (t) => {
         async () => {
             const edited = { ...NOTE_OPEN.note, editedAt: new Date(2026, 10, 28, 14, 5).getTime() };
             const us = await startHarness({
-                session: { shellState: { ...NOTE_OPEN, recentNotes: [edited] } },
+                session: {
+                    shellState: {
+                        ...NOTE_OPEN,
+                        recentNotes: [edited],
+                        project: inProject([edited]),
+                    },
+                },
                 locale: "en-US",
             });
             try {
                 await us.page.clock.setFixedTime(new Date(2026, 10, 28, 16, 30));
                 await us.page.click(".titlebar-sidebar-toggle");
-                ok(await us.call("set_shell_state", { ...NOTE_OPEN, recentNotes: [edited] }));
+                ok(
+                    await us.call("set_shell_state", {
+                        ...NOTE_OPEN,
+                        recentNotes: [edited],
+                        project: inProject([edited]),
+                    }),
+                );
                 await waitFor(
                     () => us.page.evaluate(() => !!document.querySelector(".shell-sidebar-date")),
                     3000,

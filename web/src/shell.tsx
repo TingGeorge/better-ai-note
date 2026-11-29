@@ -2,10 +2,12 @@
 // "App / Title bar", "App / Status bar", "App / Sidebar", "Home / Action card", "Home / Recent row",
 // Home 1–2, Canvas 1–10 and "Canvas, sidebar open" 1–2, plus the agent-drawn H1 and S1
 // (docs/figma/README.md); the sidebar's header buttons and Home without the sidebar toggle:
-// page "Canvas menu (round 2)", S1c, S2c, S4, S5 (docs/figma/canvas-menu/). The Swift shell owns the data and the files: it sends set_shell_state,
+// page "Canvas menu (round 2)", S1c, S2c, S4, S5 (docs/figma/canvas-menu/); the sidebar listing the open
+// note's project: page "Project sidebar", P1–P3, P4d, P5–P5d (docs/figma/project-sidebar/). The Swift
+// shell owns the data and the files: it sends set_shell_state,
 // and the page sends the user's choices back. The contract is the comment at the top of
 // mac/Sources/ExcalidrawApp/CanvasController.swift.
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { postNative } from "./native";
 import { openSettings, openSetup } from "./panels";
 import "./shell.css";
@@ -20,11 +22,21 @@ export type RecentNote = Note & {
     editedAt: number;
 };
 
+/** The folder the open note's folder is in, and every note directly inside it (the sidebar). */
+export type Project = {
+    name: string;
+    path: string;
+    /** Last edited first. */
+    notes: RecentNote[];
+};
+
 export type ShellState = {
     note: Note | null;
     /** The note being opened at launch: its canvas shows instead of Home until it loads. */
     opening: Note | null;
     recentNotes: RecentNote[];
+    /** The shown note's project; null at Home. */
+    project: Project | null;
     claudeCode: ClaudeCode;
     settings: Settings;
 };
@@ -51,6 +63,7 @@ const NO_NOTE_CHECKING: ShellState = {
     note: null,
     opening: null,
     recentNotes: [],
+    project: null,
     claudeCode: {
         state: "checking",
         path: null,
@@ -70,6 +83,15 @@ const NO_NOTE_CHECKING: ShellState = {
 
 /** Home 2 lists this many recent notes; "View all (N)" shows the rest. */
 const HOME_RECENT_ROWS = 5;
+/** The sidebar shows this many notes, then "Show more" reveals this many more each time. */
+const SIDEBAR_PAGE = 10;
+/** A long project name scrolls on hover: after this wait, at this speed, then back (P4d). */
+const MARQUEE_DELAY_MS = 500;
+const MARQUEE_PX_PER_S = 30;
+const MARQUEE_PAUSE_MS = 1000;
+const MARQUEE_BACK_MS = 300;
+/** --ease-out in shell.css (the Web Animations API cannot read a CSS variable). */
+const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 const SIDEBAR_OPEN_KEY = "invic.sidebarOpen";
 /** How long a clicked note row keeps its look without an answer from the shell. */
 const PENDING_MS = 1500;
@@ -107,6 +129,7 @@ function readShellState(raw: unknown): ShellState {
         note: fields.note ?? null,
         opening: fields.opening ?? null,
         recentNotes: Array.isArray(fields.recentNotes) ? fields.recentNotes : [],
+        project: Array.isArray(fields.project?.notes) ? fields.project : null,
         claudeCode: { ...NO_NOTE_CHECKING.claudeCode, ...fields.claudeCode },
         settings: { ...NO_NOTE_CHECKING.settings, ...fields.settings },
     };
@@ -211,23 +234,46 @@ export function StatusBar(props: {
     );
 }
 
-/** The recent notes, the open one marked. Only shown while a note is open. */
-export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) {
+/**
+ * The open note's project: its name, New Note… and Open…, then its notes, the open one marked, 10 at
+ * a time. Only shown while a note is open. App.tsx keys it by the project, so paging and scrolling
+ * start over in another project. index.html's startup shell draws the same first frame.
+ */
+export function Sidebar(props: { project: Project | null; openPath: string }) {
     const now = new Date();
-    const [pendingPath, setPendingPath] = usePendingPath(props.recentNotes, props.openPath);
+    const notes = props.project?.notes ?? [];
+    const [pendingPath, setPendingPath] = usePendingPath(notes, props.openPath);
     // The mark moves to the clicked row at once; aria-current stays on the note really open.
     const markedPath = pendingPath ?? props.openPath;
+    const list = useRef<HTMLDivElement>(null);
+    const [scrolled, setScrolled] = useState(false);
 
-    // Ordered by last edit, the open note's row can be below the fold
+    // Show more adds a page; the open note's page is always shown (P5d), and the list never shrinks
+    // while the project stays (the open note moving to the top after a save takes nothing away).
+    // Set while rendering, not in an effect, so the first frame already has the open note.
+    const [revealed, setRevealed] = useState(SIDEBAR_PAGE);
+    const openIndex = notes.findIndex((note) => note.path === props.openPath);
+    const openPage = Math.ceil((openIndex + 1) / SIDEBAR_PAGE) * SIDEBAR_PAGE;
+    if (openPage > revealed) {
+        setRevealed(openPage);
+    }
+    const shownCount = Math.max(revealed, openPage);
+    const rows = notes.slice(0, shownCount);
+
+    // Ordered by last edit, the open note's row can be below the fold. Before the paint, so the
+    // first frame (and the startup shell's) has it in view, with the header's hairline.
     // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls again whenever the open note changes
-    useEffect(() => {
-        document.querySelector(".shell-sidebar-row.selected")?.scrollIntoView({ block: "nearest" });
+    useLayoutEffect(() => {
+        list.current
+            ?.querySelector(".shell-sidebar-row.selected")
+            ?.scrollIntoView({ block: "nearest" });
+        setScrolled((list.current?.scrollTop ?? 0) > 0);
     }, [props.openPath]);
 
     return (
-        <nav className="shell-sidebar" aria-label="Notes">
+        <nav className={`shell-sidebar${scrolled ? " scrolled" : ""}`} aria-label="Notes">
             <div className="shell-sidebar-label">
-                <span>Notes</span>
+                <ProjectName name={props.project?.name ?? ""} />
                 <div className="shell-sidebar-actions">
                     <button
                         type="button"
@@ -251,33 +297,181 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
                     </button>
                 </div>
             </div>
-            {props.recentNotes.map((note) => {
-                const isOpen = note.path === props.openPath;
-                const date = formatEditedAt(note.editedAt, now);
-                return (
+            <div
+                className="shell-sidebar-list"
+                ref={list}
+                onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+            >
+                {rows.map((note) => {
+                    const isOpen = note.path === props.openPath;
+                    const date = formatEditedAt(note.editedAt, now);
+                    return (
+                        <button
+                            type="button"
+                            key={note.path}
+                            className={`shell-sidebar-row${note.path === markedPath ? " selected" : ""}`}
+                            aria-current={isOpen ? "page" : undefined}
+                            aria-label={`${note.name}, ${date}`}
+                            onClick={() => {
+                                // The open note is already shown.
+                                if (!isOpen) {
+                                    setPendingPath(note.path);
+                                    openRecentNote(note.path);
+                                }
+                            }}
+                        >
+                            <span className="shell-sidebar-name" dir="auto">
+                                {note.name}
+                            </span>
+                            <span className="shell-sidebar-date">{date}</span>
+                        </button>
+                    );
+                })}
+                {notes.length > shownCount && (
                     <button
                         type="button"
-                        key={note.path}
-                        className={`shell-sidebar-row${note.path === markedPath ? " selected" : ""}`}
-                        aria-current={isOpen ? "page" : undefined}
-                        aria-label={`${note.name}, ${date}`}
-                        onClick={() => {
-                            // The open note is already shown.
-                            if (!isOpen) {
-                                setPendingPath(note.path);
-                                openRecentNote(note.path);
-                            }
-                        }}
+                        className="shell-sidebar-more"
+                        onClick={() => setRevealed(shownCount + SIDEBAR_PAGE)}
                     >
-                        <span className="shell-sidebar-name" dir="auto">
-                            {note.name}
-                        </span>
-                        <span className="shell-sidebar-date">{date}</span>
+                        Show more
                     </button>
-                );
-            })}
+                )}
+            </div>
         </nav>
     );
+}
+
+type MarqueePhase = "rest" | "moving" | "end";
+
+/**
+ * The project's name in the header (P4d). One that fits never moves. A longer one runs up to 8 pt
+ * before ＋ with its end fading out; on hover it waits, scrolls left until its end shows, pauses and
+ * eases back (both edges fade while it moves); leaving eases it back at once. Reduce Motion: no
+ * scrolling, the full name in the app's tooltip instead (WKWebView shows no `title`).
+ */
+function ProjectName(props: { name: string }) {
+    const clip = useRef<HTMLSpanElement>(null);
+    const text = useRef<HTMLSpanElement>(null);
+    const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+    const [overflow, setOverflow] = useState(0);
+    const [phase, setPhase] = useState<MarqueePhase>("rest");
+    const reducedMotion = useReducedMotion();
+
+    // Measured before the paint, and again when the name or its font changes its width
+    useLayoutEffect(() => {
+        const clipped = clip.current;
+        const name = text.current;
+        if (!(clipped && name)) {
+            return;
+        }
+        const measure = () => {
+            const hidden =
+                name.getBoundingClientRect().width - clipped.getBoundingClientRect().width;
+            // Sub-pixel rounding is not an overflow
+            setOverflow(hidden > 0.5 ? hidden : 0);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(clipped);
+        observer.observe(name);
+        return () => observer.disconnect();
+    }, []);
+
+    useEffect(() => () => clearTimeout(timer.current), []);
+
+    const slideBack = () => {
+        setPhase("moving");
+        slide(text.current, 0, MARQUEE_BACK_MS, EASE_OUT)
+            .then(() => setPhase("rest"))
+            .catch(() => {
+                // Replaced by a newer slide, which sets the phase itself
+            });
+    };
+
+    const scrollToEnd = () => {
+        setPhase("moving");
+        const duration = (overflow / MARQUEE_PX_PER_S) * 1000;
+        slide(text.current, -overflow, duration, "linear")
+            .then(() => {
+                setPhase("end");
+                timer.current = setTimeout(slideBack, MARQUEE_PAUSE_MS);
+            })
+            .catch(() => {
+                // Left before the end: slideBack took over
+            });
+    };
+
+    const onEnter = () => {
+        if (overflow === 0 || reducedMotion) {
+            return;
+        }
+        clearTimeout(timer.current);
+        timer.current = setTimeout(scrollToEnd, MARQUEE_DELAY_MS);
+    };
+
+    const onLeave = () => {
+        clearTimeout(timer.current);
+        const isMoved = text.current !== null && translateX(text.current) !== 0;
+        if (isMoved) {
+            slideBack();
+        }
+    };
+
+    let fade = "";
+    if (overflow > 0) {
+        const fades: Record<MarqueePhase, string> = {
+            rest: " fade-end",
+            moving: " fade-both",
+            end: " fade-start",
+        };
+        fade = fades[phase];
+    }
+
+    return (
+        <span
+            className={`shell-sidebar-project${fade}`}
+            ref={clip}
+            data-mac-tip={overflow > 0 && reducedMotion ? props.name : undefined}
+            onPointerEnter={onEnter}
+            onPointerLeave={onLeave}
+        >
+            <span className="shell-sidebar-project-name" dir="auto" ref={text}>
+                {props.name}
+            </span>
+        </span>
+    );
+}
+
+/** Moves `element` from where it is now to `x`; settles when it gets there, fails if replaced. */
+async function slide(element: HTMLElement | null, x: number, ms: number, easing: string) {
+    if (!element) {
+        return;
+    }
+    const from = translateX(element);
+    for (const running of element.getAnimations()) {
+        running.cancel();
+    }
+    const keyframes = [{ transform: `translateX(${from}px)` }, { transform: `translateX(${x}px)` }];
+    await element.animate(keyframes, { duration: ms, easing, fill: "forwards" }).finished;
+}
+
+function translateX(element: HTMLElement): number {
+    return new DOMMatrix(getComputedStyle(element).transform).m41;
+}
+
+/** The Mac's Reduce Motion, followed while the page is open. */
+function useReducedMotion(): boolean {
+    const query = "(prefers-reduced-motion: reduce)";
+    const [reduced, setReduced] = useState(() => matchMedia(query).matches);
+
+    useEffect(() => {
+        const media = matchMedia(query);
+        const onChange = () => setReduced(media.matches);
+        media.addEventListener("change", onChange);
+        return () => media.removeEventListener("change", onChange);
+    }, []);
+
+    return reduced;
 }
 
 /** No note open: the brand, New Note… and Open…, the recent notes (Figma Home 1 and 2). */

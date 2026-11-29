@@ -23,16 +23,16 @@ const TYPES = {
 };
 
 /** The shell's state (web/src/shell.tsx) when a test doesn't give one: a note is open, so the canvas shows. */
+const TEST_NOTE_ROW = {
+    name: "test-note",
+    path: "/Users/me/Desktop/test-note",
+    location: "~/Desktop",
+    editedAt: Date.now(),
+};
 export const NOTE_OPEN = {
     note: { name: "test-note", path: "/Users/me/Desktop/test-note", location: "~/Desktop" },
-    recentNotes: [
-        {
-            name: "test-note",
-            path: "/Users/me/Desktop/test-note",
-            location: "~/Desktop",
-            editedAt: Date.now(),
-        },
-    ],
+    recentNotes: [TEST_NOTE_ROW],
+    project: { name: "Desktop", path: "/Users/me/Desktop", notes: [TEST_NOTE_ROW] },
     claudeCode: { state: "found", path: "/Users/me/.local/bin/claude" },
 };
 
@@ -43,6 +43,7 @@ export const NOTE_OPEN = {
  * index.html's startup shell shows (no "ready" to wait for). `requests`: the paths the page asked for.
  * `sidebarClosed`: most tests measure the canvas at the window's full width, so the sidebar (open by
  * default) starts closed, as if the user had closed it; false leaves the page's own default.
+ * `viewport`: the window's size, 1280 × 800 when absent.
  */
 export async function startHarness({
     session = null,
@@ -51,6 +52,7 @@ export async function startHarness({
     inject = false,
     shellOnly = false,
     sidebarClosed = true,
+    viewport = { width: 1280, height: 800 },
 } = {}) {
     // The library is served apart, as the app does (never in the session)
     const { library = null, ...rest } = session ?? {};
@@ -91,7 +93,7 @@ export async function startHarness({
             process.env.PW_CHROMIUM ||
             (process.env.PLAYWRIGHT_BROWSERS_PATH ? "/opt/pw-browsers/chromium" : undefined),
     });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale });
+    const page = await browser.newPage({ viewport, locale });
     const external = [];
     await page.route("**/*", (route) => {
         const url = route.request().url();

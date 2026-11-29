@@ -124,7 +124,7 @@ export function App({ session }: { session: Session }) {
     // Launched by opening a note, its canvas (title, folder) shows while it loads, never Home first.
     const shownNote = shell.note ?? shell.opening;
     const atHome = !shownNote;
-    // The sidebar lists the notes beside an open note; at Home the recent notes are on Home itself,
+    // The sidebar lists the open note's project; at Home the recent notes are on Home itself,
     // and the title bar has no toggle (Figma "Canvas menu (round 2)" S4, S5).
     const showSidebar = sidebarOpen && !atHome;
     // The View menu's Show / Hide Sidebar says what is shown: Show at Home, where there is none
@@ -251,8 +251,13 @@ export function App({ session }: { session: Session }) {
                 sidebarToggle={atHome ? null : { active: showSidebar, onClick: toggleSidebar }}
             />
             <div className="shell-main">
+                {/* Keyed by the project: another project starts at its first page, scrolled to the top. */}
                 {shownNote && showSidebar && (
-                    <Sidebar recentNotes={shell.recentNotes} openPath={shownNote.path} />
+                    <Sidebar
+                        key={shell.project?.path}
+                        project={shell.project}
+                        openPath={shownNote.path}
+                    />
                 )}
                 {/* Under Home the canvas keeps the width it will have beside the sidebar (see shell.css). */}
                 {atHome && sidebarOpen && <div className="shell-sidebar-room" />}
