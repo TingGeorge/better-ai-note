@@ -53,3 +53,26 @@ private let scene = #"{"type":"excalidraw","version":2,"elements":[]}"#
 
     #expect(projectNotes(in: gone).isEmpty)
 }
+
+@Test func aListedNoteHasTheSamePathAsTheNoteOpenedThroughAnotherSpelling() throws {
+    let fileManager = FileManager.default
+    let project = fileManager.temporaryDirectory
+        .appendingPathComponent("invic-project-spelling-\(UUID().uuidString)", isDirectory: true)
+    // Stored decomposed (e + combining accent, ka + combining dakuten)
+    let stored = "Cafe\u{301} \u{304B}\u{3099}"
+    let folder = project.appendingPathComponent(stored, isDirectory: true)
+    try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("{}".utf8).write(to: folder.appendingPathComponent(stored + ".excalidraw"))
+
+    // Opened precomposed and in another letter case, through the /var symlink
+    let opened = project.appendingPathComponent("CAF\u{C9} \u{304C}", isDirectory: true)
+    let listed = try #require(projectNotes(in: project).first)
+
+    let pathOf = { (url: URL) -> [Unicode.Scalar] in
+        guard case .string(let path) = noteJSON(url)["path"] else { return [] }
+        return Array(path.unicodeScalars)
+    }
+    #expect(Array(opened.path.unicodeScalars) != Array(listed.folder.path.unicodeScalars), "two spellings")
+    #expect(!pathOf(opened).isEmpty)
+    #expect(pathOf(opened) == pathOf(listed.folder))
+}
