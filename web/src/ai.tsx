@@ -1366,7 +1366,7 @@ function viewKey(api: Api) {
 
 /**
  * AI Loading Placeholder: over what the request has drawn so far (`box`, the result's bounds on
- * screen), 4 px outside it like the selection outline. It only appears once the draft holds a
+ * screen; Figma docs/figma/ai-placeholder P2). It only appears once the draft holds a
  * result: a guess made before the AI draws is often in the wrong place. `view`: the scroll and
  * zoom `box` was measured in.
  */
@@ -1380,10 +1380,10 @@ function LoadingPlaceholder({
     leaving?: ReturnType<typeof leavingProps>;
 }) {
     const place = {
-        left: box.left - SELECTION_PADDING,
-        top: box.top - SELECTION_PADDING,
-        width: box.right - box.left + SELECTION_PADDING * 2,
-        height: box.bottom - box.top + SELECTION_PADDING * 2,
+        left: box.left,
+        top: box.top,
+        width: box.right - box.left,
+        height: box.bottom - box.top,
     };
 
     // Only the result changing eases it over (ai.css); a pan or zoom takes it along at once, or it

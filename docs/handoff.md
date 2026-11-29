@@ -15,10 +15,10 @@
 
 ## AI 的載入框跟著 AI 畫的東西走（2026-11-30，只改 `web/`，使用者核准）
 
-- **為什麼改**：以前請求一開始就在交給 AI 的元素下面 33 px 畫一個固定 362×180 的虛線框，那是 AI 還沒決定前的猜測。真的 App 測試裡 AI 把一個很大的說明框放在圖的右邊，和下面的小框對不上；結果只有完全在畫面外時才捲過去，一半在畫面裡的會被切掉。使用者看到後核准了下面的做法（Figma 由另一個 agent 同時在畫，這次沒有對照）。
-- **載入框**：請求開始時不再有框（「AI is working…」和交出去元素上的遮罩照舊）。草稿裡第一次有新增或改過的元素時，框在那些元素的畫面範圍（外面 4 px）淡入（`--dur-fast`），之後範圍變大時約 220 ms ease-out 跟過去（`--dur-panel`，要的是約 250 ms，最接近的 token）；拖曳、縮放畫布時直接跟著，不滑。Reduce Motion：直接跳。只刪除（連帶改到鄰居的 `boundElements`、綁定、`frameId`）不算結果，什麼都沒畫的請求不會出現框。框不擋操作（`pointer-events: none`）、半透明。虛線改成跟著框伸縮的 SVG。沒選東西時畫了東西也會出現框（以前沒選東西就沒有框）。
-- **結果落地時**：結果沒有完整在看得見的範圍裡（扣掉上面的工具列、下面重新打開的輸入框和它上面的提示，共 104 px），就捲到那塊範圍的中間，留 24 px；目前的縮放放得下就不縮放，放不下才縮小，絕不放大。已經完整看得見就不動。改的是原本 `draft.ts` 的「完全在畫面外才捲」那段（`bringIntoView`），用 Excalidraw 的 `scrollToContent`（有動畫；Reduce Motion 時沒有）。
-- **程式**：`bridge.ts` 每次寫草稿的工具呼叫後叫 `noteDraftChange()`（`draft.ts` 量一次結果的範圍，送 `draft-change`）；`ai.tsx` 的 `useCanvasView` 收到後換算成畫面座標。`diagnostics` 多了 `scrollX`／`scrollY`（測試用）。測試：`web.test.mjs`「AI draft and lock」的三個新測試（畫之前沒有框、只刪除也沒有、畫了之後框在那個元素外面 4 px、`pointer-events` 是 none；一半在畫面外的結果最後完整捲進來；完整看得見的不動）。「Voice input」裡把框放到畫面最下面的那步改成使用者拖過去（用 AI 放的話，結果會被捲到輸入框上面）。**沒驗證**：WebKit／真的 App 裡的樣子和動畫（框的 transition、SVG 百分比大小的虛線、`scrollToContent` 的動畫），只在無頭 Chromium 跑過。
+- **為什麼改**：以前請求一開始就在交給 AI 的元素下面 33 px 畫一個固定 362×180 的虛線框，那是 AI 還沒決定前的猜測。真的 App 測試裡 AI 把一個很大的說明框放在圖的右邊，和下面的小框對不上；結果只有完全在畫面外時才捲過去，一半在畫面裡的會被切掉。使用者看到後核准了下面的做法。Figma 由另一個 agent 同時在畫，匯出在 `docs/figma/ai-placeholder/`（P1–P3，這次沒加進 git）：P1 是改之前的「一開始在選取下面」，已經不用；框貼齊結果的範圍（P2）和結束時只捲需要的距離（P3）照著做了。
+- **載入框**：請求開始時不再有框（「AI is working…」和交出去元素上的遮罩照舊）。草稿裡第一次有新增或改過的元素時，框在那些元素的畫面範圍淡入（貼齊，不留空）（`--dur-fast`），之後範圍變大時約 220 ms ease-out 跟過去（`--dur-panel`，要的是約 250 ms，最接近的 token）；拖曳、縮放畫布時直接跟著，不滑。Reduce Motion：直接跳。只刪除（連帶改到鄰居的 `boundElements`、綁定、`frameId`）不算結果，什麼都沒畫的請求不會出現框。框不擋操作（`pointer-events: none`）、半透明。虛線改成跟著框伸縮的 SVG。沒選東西時畫了東西也會出現框（以前沒選東西就沒有框）。
+- **結果落地時**：結果沒有完整在看得見的範圍裡（扣掉上面的工具列、下面重新打開的輸入框和它上面的提示，共 104 px），就捲到最近的、完整看得見的位置（只捲需要的距離，留 24 px，像 P3）；目前的縮放放不下時才縮小並放在中間，絕不放大。已經完整看得見就不動。改的是原本 `draft.ts` 的「完全在畫面外才捲」那段（`bringIntoView`），用 Excalidraw 的 `scrollToContent`（有動畫；Reduce Motion 時沒有）。
+- **程式**：`bridge.ts` 每次寫草稿的工具呼叫後叫 `noteDraftChange()`（`draft.ts` 量一次結果的範圍，送 `draft-change`）；`openDraft` 也送一次，讓上一個沒套用的（失敗、取消）請求的範圍不會留到下一個；`ai.tsx` 的 `useCanvasView` 收到後換算成畫面座標。`diagnostics` 多了 `scrollX`／`scrollY`（測試用）。測試：`web.test.mjs`「AI draft and lock」的四個新測試（畫之前沒有框、只刪除也沒有、畫了之後框貼齊那個元素、`pointer-events` 是 none；取消的請求畫過的框不會在下一個請求出現；一半在畫面外的結果最後完整捲進來、只往需要的方向捲；完整看得見的不動）。「Voice input」裡把框放到畫面最下面的那步改成使用者拖過去（用 AI 放的話，結果會被捲到輸入框上面）。**沒驗證**：WebKit／真的 App 裡的樣子和動畫（框的 transition、SVG 百分比大小的虛線、`scrollToContent` 的動畫），只在無頭 Chromium 跑過。
 
 ## 字型還沒載入就畫、就量：修好了（2026-11-30，只改 `web/`，使用者核准）
 

@@ -62,6 +62,8 @@ export function openDraft(api: Api) {
     const elements = [...api.getSceneElementsIncludingDeleted()];
     const base = new Map(elements.map((e) => [e.id, { element: e, versionNonce: e.versionNonce }]));
     current = { elements, files: {}, base, discarded: false, resultBounds: null };
+    // The page still holds the last request's result bounds (a failed one is never applied).
+    window.dispatchEvent(new Event(DRAFT_CHANGE_EVENT));
 }
 
 /** The tools changed the draft: its result's bounds are measured again, once per tool call. */
@@ -277,8 +279,9 @@ function pointersOf(element: El | undefined): string[] {
 
 /**
  * Leaves the view alone when the whole result is in sight, the UI over the canvas's edges
- * (`covered`) left out. Otherwise scrolls it into the middle of the rest, with a margin, at the
- * same zoom; zooms out only when it does not fit, never in. Eased, except under Reduce Motion.
+ * (`covered`) left out. Otherwise scrolls as little as brings it into the rest, with a margin, at
+ * the same zoom; one too big for that is centred and zoomed out, never in. Eased, except under
+ * Reduce Motion.
  */
 function bringIntoView(api: Api, result: El[], covered: Insets) {
     if (!result.length) {
@@ -287,32 +290,63 @@ function bringIntoView(api: Api, result: El[], covered: Insets) {
 
     const { scrollX, scrollY, width, height, zoom } = api.getAppState();
     const [x1, y1, x2, y2] = getCommonBounds(result);
-    const toScreenX = (x: number) => (x + scrollX) * zoom.value;
-    const toScreenY = (y: number) => (y + scrollY) * zoom.value;
+    const left = (x1 + scrollX) * zoom.value;
+    const top = (y1 + scrollY) * zoom.value;
+    const resultWidth = (x2 - x1) * zoom.value;
+    const resultHeight = (y2 - y1) * zoom.value;
     const isInSight =
-        toScreenX(x1) >= covered.left &&
-        toScreenY(y1) >= covered.top &&
-        toScreenX(x2) <= width - covered.right &&
-        toScreenY(y2) <= height - covered.bottom;
+        left >= covered.left &&
+        top >= covered.top &&
+        left + resultWidth <= width - covered.right &&
+        top + resultHeight <= height - covered.bottom;
     if (isInSight) {
         return;
     }
 
-    const offsets = {
-        top: covered.top + VIEW_MARGIN,
-        right: covered.right + VIEW_MARGIN,
-        bottom: covered.bottom + VIEW_MARGIN,
+    // Where the result may go: the canvas without the covered edges and the margin.
+    const free = {
         left: covered.left + VIEW_MARGIN,
+        top: covered.top + VIEW_MARGIN,
+        right: width - covered.right - VIEW_MARGIN,
+        bottom: height - covered.bottom - VIEW_MARGIN,
     };
     const fitsAtZoom =
-        (x2 - x1) * zoom.value <= width - offsets.left - offsets.right &&
-        (y2 - y1) * zoom.value <= height - offsets.top - offsets.bottom;
+        resultWidth <= free.right - free.left && resultHeight <= free.bottom - free.top;
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!fitsAtZoom) {
+        api.scrollToContent(result, {
+            fitToViewport: true,
+            canvasOffsets: {
+                left: free.left,
+                top: free.top,
+                right: width - free.right,
+                bottom: height - free.bottom,
+            },
+            maxZoom: zoom.value,
+            animate,
+        });
+        return;
+    }
+
+    // Excalidraw only centres: the area it centres in is narrowed to where the result ends up, the
+    // nearest place inside `free`. The margin around it keeps the area from being 0 wide (a
+    // straight line), which would make the fit's zoom NaN; the fit's zoom is held at the current one.
+    const targetLeft = clamp(left, free.left, free.right - resultWidth);
+    const targetTop = clamp(top, free.top, free.bottom - resultHeight);
     api.scrollToContent(result, {
         fitToViewport: true,
-        canvasOffsets: offsets,
+        canvasOffsets: {
+            left: targetLeft - VIEW_MARGIN,
+            top: targetTop - VIEW_MARGIN,
+            right: width - (targetLeft + resultWidth) - VIEW_MARGIN,
+            bottom: height - (targetTop + resultHeight) - VIEW_MARGIN,
+        },
+        minZoom: zoom.value,
         maxZoom: zoom.value,
-        // The fit rounds the zoom down to a 10% step: a result that fits keeps the zoom exactly.
-        minZoom: fitsAtZoom ? zoom.value : undefined,
-        animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        animate,
     });
+}
+
+function clamp(value: number, min: number, max: number) {
+    return Math.max(min, Math.min(value, max));
 }

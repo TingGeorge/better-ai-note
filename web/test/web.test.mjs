@@ -6968,7 +6968,8 @@ test("AI draft and lock", async (t) => {
             return { scrollX, scrollY, zoom, zoomFromCache };
         };
         let last = await read();
-        for (;;) {
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline) {
             await new Promise((r) => setTimeout(r, 250));
             const now = await read();
             const isResting = !now.zoomFromCache && JSON.stringify(now) === JSON.stringify(last);
@@ -6977,6 +6978,7 @@ test("AI draft and lock", async (t) => {
             }
             last = now;
         }
+        throw new Error("the view never came to rest");
     };
     /** A canvas rectangle on screen at the current view (the sidebar is closed: no left offset). */
     const onScreen = async ({ x, y, width, height }) => {
@@ -7018,17 +7020,30 @@ test("AI draft and lock", async (t) => {
                 return (
                     !!shown &&
                     ["left", "top", "right", "bottom"].every(
-                        (side, i) =>
-                            Math.abs(shown[side] - expected[side] - [-4, -4, 4, 4][i]) < 0.5,
+                        (side) => Math.abs(shown[side] - expected[side]) < 0.5,
                     )
                 );
             };
-            await waitFor(isOverDrawn, 3000, "the placeholder 4 px outside the drawn box");
+            await waitFor(isOverDrawn, 3000, "the placeholder over the drawn box");
             assert.equal((await placeholderBox()).pointerEvents, "none");
 
             await answer({ status: "done", message: "Added." });
             assert.ok((await saved()).byId.drawn, "the result landed");
             await click(900, 650);
+        },
+    );
+
+    await t.test(
+        "a cancelled request's placeholder does not come back with the next one",
+        async () => {
+            await click(900, 650);
+            await ask("draw, then cancel");
+            ok(await h.call("add_elements", { elements: [box("cancelled", 500, 420)] }));
+            await waitFor(async () => !!(await placeholderBox()), 3000, "the placeholder");
+            await answer({ error: "cancelled" });
+            await ask("the next request");
+            assert.equal(await placeholderBox(), null, "nothing drawn yet");
+            await answer({ error: "cancelled" });
         },
     );
 
@@ -7046,6 +7061,7 @@ test("AI draft and lock", async (t) => {
         const after = await restingView();
         assert.equal(after.zoom, before.zoom, "fits: no zoom");
         assert.notEqual(after.scrollX, before.scrollX, "the view moved");
+        assert.equal(after.scrollY, before.scrollY, "only as far as needed: not up or down");
         const shown = await onScreen({ x, y: 300, width: 100, height: 80 });
         const toolbarBottom = await p.evaluate(
             () => document.querySelector(".App-toolbar").getBoundingClientRect().bottom,
@@ -7057,6 +7073,14 @@ test("AI draft and lock", async (t) => {
                 shown.top >= toolbarBottom &&
                 shown.bottom <= height - 26 - 104,
             `wholly in sight: ${JSON.stringify(shown)}`,
+        );
+        // the view back where it was, for the next tests
+        await p.mouse.move(640, 400);
+        await p.mouse.wheel((after.scrollX - before.scrollX) * after.zoom, 0);
+        await waitFor(
+            async () => Math.abs((await restingView()).scrollX - before.scrollX) < 0.5,
+            5000,
+            "the view back",
         );
     });
 
@@ -7087,12 +7111,9 @@ test("AI draft and lock", async (t) => {
             ok(await h.call("add_elements", { elements: [box("far", 5000, 5000)] }));
             await answer({ status: "done", message: "Added far away." });
             assert.equal((await restingView()).zoom, zoom, "still no zoom");
-            // the view moved to it: it sits in the middle of the canvas
-            const { width, height } = await p.evaluate(() => ({
-                width: innerWidth,
-                height: innerHeight,
-            }));
-            await p.mouse.click(width / 2, (height + titlebarHeight) / 2);
+            // the view moved to it
+            const far = await onScreen({ x: 5000, y: 5000, width: 100, height: 80 });
+            await p.mouse.click((far.left + far.right) / 2, (far.top + far.bottom) / 2);
             await waitFor(() => exists(".ai-floating-button"), 3000, "the far box is in view");
         },
     );
