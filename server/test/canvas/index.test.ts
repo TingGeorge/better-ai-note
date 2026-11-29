@@ -496,9 +496,11 @@ describe("tools, against the fake app", () => {
         expect(listed.find((drawn) => drawn.id === "rt-ring")?.angle).toBeCloseTo(0.5236, 4);
         // Measured in the code font, not in a fallback while the font was still unloaded (the copy
         // would then be measured in whichever font had loaded by then): Cascadia is monospaced, each
-        // character 1200/2048 of the font size wide
+        // character 1200/2048 of the font size wide (within 4 px: glyph advances round differently;
+        // the fallback gives 82.4)
         const codeFontWidth = "centred".length * 28 * (1200 / 2048);
-        expect(listed.find((drawn) => drawn.id === "rt-note")?.width).toBeCloseTo(codeFontWidth, 0);
+        const noteWidth = listed.find((drawn) => drawn.id === "rt-note")?.width ?? 0;
+        expect(Math.abs(noteWidth - codeFontWidth)).toBeLessThanOrEqual(4);
         // Excalidraw's conversion moves the ends of every arrow by 0.5 px (bindLinearElementToElement
         // runs even without start/end), so arrow geometry is compared to within 1 px
         const withoutLineGeometry = (drawn: Listed) => {

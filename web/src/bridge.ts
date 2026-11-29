@@ -595,6 +595,8 @@ function handDrawnFont(fontFamily: unknown) {
 const FONT_NAMES = new Map<unknown, string>(
     Object.entries(FONT_FAMILY).map(([name, id]) => [id, name]),
 );
+/** How long loadFonts waits for the fonts before measuring anyway. */
+const FONT_LOAD_TIMEOUT_MS = 3000;
 
 /**
  * Loads the fonts these texts are drawn in, for their characters. Excalidraw measures a text in
@@ -606,7 +608,8 @@ const FONT_NAMES = new Map<unknown, string>(
  * already did (not verified in the SDK). Upgrade: run the draft-writing ops in one chain.
  */
 async function loadFonts(texts: { fontFamily?: unknown; text?: unknown }[]) {
-    const loads: Promise<unknown>[] = [];
+    // One load per font, for all the characters drawn in it
+    const charsByFont = new Map<string, Set<string>>();
     for (const { fontFamily = FONT_FAMILY.Excalifont, text } of texts) {
         const name = FONT_NAMES.get(fontFamily);
         if (!name || typeof text !== "string" || !text) {
@@ -620,20 +623,31 @@ async function loadFonts(texts: { fontFamily?: unknown; text?: unknown }[]) {
                 ? 'Xiaolai, "Segoe UI Emoji"'
                 : '"Segoe UI Emoji"';
         const font = `16px "${name}", ${fallbacks}`;
-        const load = document.fonts.load(font, text).catch((e) => {
-            // Drawn in a fallback then, as before; a font file missing must not stop the drawing.
-            console.error(`font ${font} did not load for "${text.slice(0, 40)}"`, e);
-        });
-        loads.push(load);
+        const chars = charsByFont.get(font) ?? new Set<string>();
+        for (const char of text) {
+            chars.add(char);
+        }
+        charsByFont.set(font, chars);
     }
-    await Promise.all(loads);
+
+    const loads = [...charsByFont].map(([font, chars]) =>
+        document.fonts.load(font, [...chars].join("")).catch((e) => {
+            // Drawn in a fallback then, as before; a font file missing must not stop the drawing.
+            console.error(`font ${font} did not load`, e);
+        }),
+    );
+    // ponytail: a font that takes longer than this (a request that never answers) is given up on
+    // and the text measured in a fallback, as before this wait existed. Upgrade: remeasure the
+    // texts once it loads.
+    const givenUp = new Promise((resolve) => setTimeout(resolve, FONT_LOAD_TIMEOUT_MS));
+    await Promise.race([Promise.all(loads), givenUp]);
 }
 
-/** The texts of these skeletons and of their labels, in the font each is converted in. */
+/** The texts of these skeletons, their labels and inline arrow ends, in the font each is converted in. */
 function skeletonTexts(skeletons: El[]) {
     const texts: { fontFamily?: unknown; text?: unknown }[] = [];
     for (const s of skeletons) {
-        for (const t of [s, s?.label]) {
+        for (const t of [s, s?.label, s?.start, s?.end]) {
             if (t && typeof t === "object") {
                 texts.push({ fontFamily: handDrawnFont(t.fontFamily), text: t.text });
             }
@@ -965,11 +979,15 @@ function updateTexts(updates: Params[], elements: El[]) {
         const current = el?.type === "text" ? el : el && boundTextOf(el, byId);
         const given = u?.text ?? u?.label?.text ?? u?.label;
         const text = [given, current?.originalText].filter((t) => typeof t === "string").join("");
-        const fonts = [
-            handDrawnFont(u?.fontFamily),
-            handDrawnFont(u?.label?.fontFamily),
-            current?.fontFamily,
-        ];
+        const givenFonts = [u?.fontFamily, u?.label?.fontFamily].filter((f) => f !== undefined);
+        const fonts = givenFonts.map(handDrawnFont);
+        if (current) {
+            fonts.push(current.fontFamily);
+        }
+        // A new label given no font is in Excalidraw's default one (undefined)
+        if (!fonts.length) {
+            fonts.push(undefined);
+        }
         for (const fontFamily of fonts) {
             texts.push({ fontFamily, text });
         }
