@@ -1806,7 +1806,7 @@ test("startup shell and session", async (t) => {
                 );
                 // and what the design shows
                 assert.equal(shellState.rows.length, c.rows + (c.more ? 1 : 0));
-                assert.equal(shellState.rows.at(-1), c.more ? "Show more" : shellState.rows.at(-1));
+                assert.equal(shellState.rows.at(-1) === "Show more", c.more === true);
                 assert.equal(shellState.sidebar.includes("scrolled"), c.scrolled === true);
                 assert.equal(shellState.scrollTop > 0, c.scrolled === true);
                 assert.equal(shellState.name.includes("fade-end"), c.fade === true);
@@ -2669,6 +2669,11 @@ test("the project sidebar: header, order, paging, fixed header, long names", asy
             return [s.fontSize, s.fontWeight, s.color];
         });
         assert.deepEqual(look, ["13px", "600", "rgb(27, 27, 31)"]);
+        assert.equal(
+            await p.evaluate(() => document.querySelector(".shell-sidebar").ariaLabel),
+            "Algorithms",
+            "the full name for VoiceOver",
+        );
         assert.deepEqual(await texts(".shell-sidebar-name"), [
             "Lecture 1",
             "Lecture 2",
@@ -2710,9 +2715,17 @@ test("the project sidebar: header, order, paging, fixed header, long names", asy
         await p.click(".shell-sidebar-more");
         assert.equal(await rowCount(), 20);
         assert.equal(await hasMore(), true);
-        await p.click(".shell-sidebar-more");
+        // From the keyboard: Show more goes, and the keyboard moves to the first row it revealed
+        await p.focus(".shell-sidebar-more");
+        await p.keyboard.press("Enter");
         assert.equal(await rowCount(), 25);
         assert.equal(await hasMore(), false, "all shown");
+        assert.equal(
+            await p.evaluate(
+                () => document.activeElement.querySelector(".shell-sidebar-name")?.textContent,
+            ),
+            "Lecture 21",
+        );
 
         // A save moves the open note to the top: nothing is taken away
         await setState(stateFor([notes[24], ...notes.slice(0, 24)], 0));
@@ -2735,6 +2748,41 @@ test("the project sidebar: header, order, paging, fixed header, long names", asy
         ]);
         assert.ok(row.top >= list.top && row.bottom <= list.bottom, "the open note is visible");
     });
+
+    await t.test(
+        "when a save moves the open note to the top, its row stays in view only if it was",
+        async () => {
+            await p.setViewportSize({ width: 1280, height: 600 });
+            const notes = lectures(40, "Saves");
+            // The open note is #31; `at(i)` puts it at index i, the others in order
+            const open = notes[30];
+            const others = notes.filter((n) => n !== open);
+            const at = (i) => [...others.slice(0, i), open, ...others.slice(i)];
+            const scrollTop = () =>
+                p.evaluate(() => document.querySelector(".shell-sidebar-list").scrollTop);
+            await setState(stateFor(at(30), 30, "Saves"));
+            assert.ok((await scrollTop()) > 0, "scrolled down to the open note");
+
+            await setState(stateFor(at(0), 0, "Saves"));
+            assert.equal(await scrollTop(), 0, "followed to the top");
+
+            // The user scrolls the open note out of view; the next move leaves the list alone
+            await setState(stateFor(at(30), 30, "Saves"));
+            assert.ok((await scrollTop()) > 0, "followed down again");
+            await p.evaluate(() => {
+                document.querySelector(".shell-sidebar-list").scrollTop = 0;
+            });
+            await waitFor(
+                () => p.evaluate(() => !document.querySelector(".shell-sidebar.scrolled")),
+                3000,
+                "scrolled away",
+            );
+            const away = await scrollTop();
+            await setState(stateFor(at(29), 29, "Saves"));
+            assert.equal(await scrollTop(), away, "not pulled back");
+            await p.setViewportSize({ width: 1280, height: 800 });
+        },
+    );
 
     await t.test(
         "the header stays while the list scrolls; a hairline only while scrolled",

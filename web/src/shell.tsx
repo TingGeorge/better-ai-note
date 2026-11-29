@@ -260,18 +260,57 @@ export function Sidebar(props: { project: Project | null; openPath: string }) {
     const shownCount = Math.max(revealed, openPage);
     const rows = notes.slice(0, shownCount);
 
-    // Ordered by last edit, the open note's row can be below the fold. Before the paint, so the
-    // first frame (and the startup shell's) has it in view, with the header's hairline.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls again whenever the open note changes
+    // Ordered by last edit, the open note's row can be below the fold: a note just opened is
+    // scrolled into view. When its row moves (its first save puts it on top) it is kept in view
+    // only if it was in view, so a list the user scrolled away stays where it is. Before the
+    // paint, so the first frame (and the startup shell's) has it in view, with the header's hairline.
+    const keepOpenRowInView = useRef(true);
+    const scrolledFor = useRef<string | null>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: runs again when the open note or its row's place changes
     useLayoutEffect(() => {
-        list.current
-            ?.querySelector(".shell-sidebar-row.selected")
-            ?.scrollIntoView({ block: "nearest" });
+        const isNewNote = scrolledFor.current !== props.openPath;
+        scrolledFor.current = props.openPath;
+        if (isNewNote || keepOpenRowInView.current) {
+            openRow(list.current)?.scrollIntoView({ block: "nearest" });
+            keepOpenRowInView.current = true;
+        }
         setScrolled((list.current?.scrollTop ?? 0) > 0);
-    }, [props.openPath]);
+    }, [props.openPath, openIndex]);
+
+    // Show more on the last page goes away: the keyboard moves on to the first row it revealed
+    const focusRow = useRef<number | null>(null);
+    useLayoutEffect(() => {
+        if (focusRow.current === null) {
+            return;
+        }
+        const row =
+            list.current?.querySelectorAll<HTMLElement>(".shell-sidebar-row")[focusRow.current];
+        focusRow.current = null;
+        row?.focus();
+    });
+
+    const showMore = (event: MouseEvent<HTMLButtonElement>) => {
+        const isLastPage = shownCount + SIDEBAR_PAGE >= notes.length;
+        if (isLastPage && document.activeElement === event.currentTarget) {
+            focusRow.current = shownCount;
+        }
+        setRevealed(shownCount + SIDEBAR_PAGE);
+    };
+
+    const onScroll = () => {
+        const element = list.current;
+        if (!element) {
+            return;
+        }
+        setScrolled(element.scrollTop > 0);
+        keepOpenRowInView.current = isInView(openRow(element), element);
+    };
+
+    // The project's full name for VoiceOver, also when the header shows only part of it
+    const label = props.project?.name || "Notes";
 
     return (
-        <nav className={`shell-sidebar${scrolled ? " scrolled" : ""}`} aria-label="Notes">
+        <nav className={`shell-sidebar${scrolled ? " scrolled" : ""}`} aria-label={label}>
             <div className="shell-sidebar-label">
                 <ProjectName name={props.project?.name ?? ""} />
                 <div className="shell-sidebar-actions">
@@ -297,11 +336,7 @@ export function Sidebar(props: { project: Project | null; openPath: string }) {
                     </button>
                 </div>
             </div>
-            <div
-                className="shell-sidebar-list"
-                ref={list}
-                onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-            >
+            <div className="shell-sidebar-list" ref={list} onScroll={onScroll}>
                 {rows.map((note) => {
                     const isOpen = note.path === props.openPath;
                     const date = formatEditedAt(note.editedAt, now);
@@ -328,17 +363,27 @@ export function Sidebar(props: { project: Project | null; openPath: string }) {
                     );
                 })}
                 {notes.length > shownCount && (
-                    <button
-                        type="button"
-                        className="shell-sidebar-more"
-                        onClick={() => setRevealed(shownCount + SIDEBAR_PAGE)}
-                    >
+                    <button type="button" className="shell-sidebar-more" onClick={showMore}>
                         Show more
                     </button>
                 )}
             </div>
         </nav>
     );
+}
+
+function openRow(list: HTMLElement | null): HTMLElement | null {
+    return list?.querySelector<HTMLElement>('.shell-sidebar-row[aria-current="page"]') ?? null;
+}
+
+/** Whether any of `row` shows in the list's scrolled view. */
+function isInView(row: HTMLElement | null, list: HTMLElement): boolean {
+    if (!row) {
+        return false;
+    }
+    const rowBox = row.getBoundingClientRect();
+    const listBox = list.getBoundingClientRect();
+    return rowBox.bottom > listBox.top && rowBox.top < listBox.bottom;
 }
 
 type MarqueePhase = "rest" | "moving" | "end";
@@ -348,6 +393,9 @@ type MarqueePhase = "rest" | "moving" | "end";
  * before ＋ with its end fading out; on hover it waits, scrolls left until its end shows, pauses and
  * eases back (both edges fade while it moves); leaving eases it back at once. Reduce Motion: no
  * scrolling, the full name in the app's tooltip instead (WKWebView shows no `title`).
+ * ponytail: a right-to-left name is laid out from the left like any other, so its end (on the
+ * left) shows and its start is the part hidden and scrolled to. Upgrade: mirror the fade and the
+ * scroll for an RTL name (the header's own direction).
  */
 function ProjectName(props: { name: string }) {
     const clip = useRef<HTMLSpanElement>(null);
@@ -364,12 +412,7 @@ function ProjectName(props: { name: string }) {
         if (!(clipped && name)) {
             return;
         }
-        const measure = () => {
-            const hidden =
-                name.getBoundingClientRect().width - clipped.getBoundingClientRect().width;
-            // Sub-pixel rounding is not an overflow
-            setOverflow(hidden > 0.5 ? hidden : 0);
-        };
+        const measure = () => setOverflow(hiddenWidth(clipped, name));
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(clipped);
@@ -377,7 +420,23 @@ function ProjectName(props: { name: string }) {
         return () => observer.disconnect();
     }, []);
 
-    useEffect(() => () => clearTimeout(timer.current), []);
+    // Nothing outlives the header: a cancelled slide's promise fails, so it sets no state
+    useEffect(() => {
+        const name = text.current;
+        return () => {
+            clearTimeout(timer.current);
+            cancelSlides(name);
+        };
+    }, []);
+
+    // Reduce Motion turned on mid-hover: back at the start at once, and no more scrolling
+    useEffect(() => {
+        if (reducedMotion) {
+            clearTimeout(timer.current);
+            cancelSlides(text.current);
+            setPhase("rest");
+        }
+    }, [reducedMotion]);
 
     const slideBack = () => {
         setPhase("moving");
@@ -389,9 +448,14 @@ function ProjectName(props: { name: string }) {
     };
 
     const scrollToEnd = () => {
+        // Measured now: the name may have changed during the wait
+        const hidden = clip.current && text.current ? hiddenWidth(clip.current, text.current) : 0;
+        if (hidden === 0 || matchMedia(REDUCED_MOTION).matches) {
+            return;
+        }
         setPhase("moving");
-        const duration = (overflow / MARQUEE_PX_PER_S) * 1000;
-        slide(text.current, -overflow, duration, "linear")
+        const duration = (hidden / MARQUEE_PX_PER_S) * 1000;
+        slide(text.current, -hidden, duration, "linear")
             .then(() => {
                 setPhase("end");
                 timer.current = setTimeout(slideBack, MARQUEE_PAUSE_MS);
@@ -411,7 +475,8 @@ function ProjectName(props: { name: string }) {
 
     const onLeave = () => {
         clearTimeout(timer.current);
-        const isMoved = text.current !== null && translateX(text.current) !== 0;
+        // A slide running or held at its end (one back at the start is cancelled: see slide)
+        const isMoved = (text.current?.getAnimations().length ?? 0) > 0;
         if (isMoved) {
             slideBack();
         }
@@ -442,30 +507,48 @@ function ProjectName(props: { name: string }) {
     );
 }
 
-/** Moves `element` from where it is now to `x`; settles when it gets there, fails if replaced. */
+/**
+ * Moves `element` from where it is now to `x`; settles when it gets there, fails if cancelled or
+ * replaced. Back at 0 the animation is dropped, so an element at rest has none.
+ */
 async function slide(element: HTMLElement | null, x: number, ms: number, easing: string) {
     if (!element) {
         return;
     }
     const from = translateX(element);
-    for (const running of element.getAnimations()) {
+    cancelSlides(element);
+    const keyframes = [{ transform: `translateX(${from}px)` }, { transform: `translateX(${x}px)` }];
+    const animation = element.animate(keyframes, { duration: ms, easing, fill: "forwards" });
+    await animation.finished;
+    if (x === 0) {
+        animation.cancel();
+    }
+}
+
+function cancelSlides(element: HTMLElement | null) {
+    for (const running of element?.getAnimations() ?? []) {
         running.cancel();
     }
-    const keyframes = [{ transform: `translateX(${from}px)` }, { transform: `translateX(${x}px)` }];
-    await element.animate(keyframes, { duration: ms, easing, fill: "forwards" }).finished;
+}
+
+/** How much of the name the header hides; sub-pixel rounding is not an overflow. */
+function hiddenWidth(clip: HTMLElement, name: HTMLElement): number {
+    const hidden = name.getBoundingClientRect().width - clip.getBoundingClientRect().width;
+    return hidden > 0.5 ? hidden : 0;
 }
 
 function translateX(element: HTMLElement): number {
     return new DOMMatrix(getComputedStyle(element).transform).m41;
 }
 
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
 /** The Mac's Reduce Motion, followed while the page is open. */
 function useReducedMotion(): boolean {
-    const query = "(prefers-reduced-motion: reduce)";
-    const [reduced, setReduced] = useState(() => matchMedia(query).matches);
+    const [reduced, setReduced] = useState(() => matchMedia(REDUCED_MOTION).matches);
 
     useEffect(() => {
-        const media = matchMedia(query);
+        const media = matchMedia(REDUCED_MOTION);
         const onChange = () => setReduced(media.matches);
         media.addEventListener("change", onChange);
         return () => media.removeEventListener("change", onChange);
