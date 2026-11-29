@@ -322,9 +322,9 @@ test("title bar row of the drawing window", {
         await sleep(500);
     });
 
-    // Settings is a panel in the page, not a window. Neither the bridge nor the accessibility tree
-    // shows it, so it is seen by what it does: Export Image… does not open behind it, and ⌘W
-    // closes it rather than the note.
+    // Settings is a panel in the page, not a window. The accessibility tree doesn't show it; the
+    // bridge's diagnostics say when it is open. Besides that, it is checked by what it does:
+    // Export Image… does not open behind it, and ⌘W closes it rather than the note.
     await t.test(
         "Settings… opens the settings panel; ⌘W closes it, not the note (L2)",
         async () => {

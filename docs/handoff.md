@@ -617,12 +617,14 @@ GitHub 沒有 `macos-27` 這個標籤：macOS 27 只在「Xcode 27」映像裡�
 **已知的紅燈和限制（2026-11-29）**
 
 - `real-app` 兩種 runner 都綠了（2026-11-29，`ci-fix/real-app` 上兩次 CI）：舊的測試改寫成現在的行為（見上面「`real-app` 怎麼準備」）。
-- `web` 兩種 macOS 上都會紅（每次失敗的子測試不一定一樣）：前 7 次 CI 裡 `xcode-27` 紅了 6 次，`macos-26` 紅了 3 次；本機整套跑過一次 250/250（Chromium headless shell），「startup shell and session」那組在本機又跑了 8 次（Chrome 5 次、headless shell 3 次）也都過，其他失敗的那幾組沒有單獨重跑。CI 不重跑：
-  - 「launched into a note: the app's order of messages never shows Home」：看到 1 幀 Home。`xcode-27` 上 4 次、`macos-26` 上 2 次（每次 1 幀）。**可能是真的問題**（慢的機器上啟動時閃一下 Home），要使用者決定；沒查證。
-  - 量時間的（像是不穩定的測試）：「a long name … scrolls on hover」（位置已經回到 0，class 還是 `fade-both`）、「the header stays while the list scrolls; a hairline only while scrolled」（一開始就有細線）、「Cancel while the screenshot is taken」（3 秒內沒等到提示）、「a result nobody waits for is ignored」。之後改成等條件而不是固定時間。
-- `server`：`get_scene_output_given_back_to_add_elements_draws_the_same_elements` 在 `macos-26` 失敗過一次（文字寬 82.4 和 114.8，像是字型還沒載入就量了），本機 6 次都過。沒有重跑。
+- `web` 以前兩種 macOS 上都會時紅時綠，2026-11-30 修好（`ci-fix/web` 分支，合進 main）。CI 不重跑，所以不穩的測試要修，不能靠重跑：
+  - **啟動時閃一下 Home 是真的 bug**：電腦忙時，Chromium 在讀 `index.html` 讀到一半就畫了一幀，那時啟動畫面的標記（裡面有 Home）已經在，但決定第一個畫面的 inline script 還沒跑（它要等 `<head>` 的 stylesheet 載完）。修法：啟動畫面一開始 `style="visibility: hidden"`，script 第一行再拿掉。那一幀只剩視窗底色（和 body 還沒讀到時一樣）。在 WKWebView 裡沒實測，靠的是標準的 HTML 行為。
+  - 側欄的專案名稱換了時，同一幀就量寬度（以前要等 ResizeObserver 晚一幀，短名稱會暫時留著長名稱的淡出和提示）。
+  - 其他都是測試自己的時序問題，改成等條件：長名稱捲動、標題下的細線（Playwright 為了點「Show more」把清單捲下去了）、Cancel 和截圖（Enter 和 Cancel 放在同一個 evaluate）、hover 的淡入淡出、Reduce Motion 的第一幀。
+  - 本機模擬慢機器：`PW_CPU_THROTTLE=4 bun run test`（`web/test/harness.mjs`）。
+- `server` 的 `get_scene_output_given_back_to_add_elements_draws_the_same_elements` 會時紅時綠：這是真的 bug，不是測試的問題。AI 第一次用還沒載入的字型（Cascadia、Nunito，或字型沒載到的字元，例如中文）寫字時，用備用字型量寬度，量得太窄，之後 Excalidraw 也不會重量。測試裡暫時先載入字型繞過去；修法（`bridge.ts` 先 `document.fonts.load` 再量）在做，修好後要拿掉測試裡的預先載入。同一個原因，打開筆記時程式碼字型會先用襯線字畫，點一下畫布才變對（使用者 2026-11-30 同意一起修）。
 - `xcode-27`（macOS 27）上截圖裡 Invic 視窗的網頁內容是空白的，但頁面在動（點擊、`diagnostics` 都正常，測試都過）；`macos-26` 上同樣的步驟截得到畫面。不是權限：兩種 runner 上 `CGPreflightScreenCaptureAccess` 都是 true（Accessibility 那一步會印出來）。截圖裡視窗的框、紅綠燈、選單列、Dock，連 Settings 面板的捲軸都看得到，只有網頁內容是白的，而且一分鐘內每張都這樣，所以也不像是太早截。原因沒查證（猜是 macOS 27 runner 的虛擬螢幕截不到 WebKit 的網頁內容）。拿 Safari 開一頁本機的 HTML 當對照時，兩種 runner 上 Safari 的頁面都是空白。macOS 27 上靠截圖的檢查都沒驗證；使用者自己的 Mac 是 macOS 27，如果他那邊畫面正常，就多半是 runner 的問題。
-- `macos-26` 的截圖裡畫布上的字是襯線字，匯出預覽是正確的字型。沒查證（可能只是截圖時字型還沒載入）。
+- `macos-26` 的截圖裡畫布上的字是襯線字，匯出預覽是正確的字型：就是上面 `server` 那條的字型 bug（使用者的 Mac 上也看得到）。
 - 遠端的雲端分支 `claude/wonderful-ritchie-9g02hh`（舊的 CI、舊筆記）使用者說放棄，不要管。
 
 ### 測試的限制
