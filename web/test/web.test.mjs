@@ -8353,6 +8353,9 @@ test("Settings and Setup check panels", async (t) => {
                     return {
                         scrollWidth: el.scrollWidth,
                         clientWidth: el.clientWidth,
+                        scrollHeight: el.scrollHeight,
+                        clientHeight: el.clientHeight,
+                        overflowX: getComputedStyle(el).overflowX,
                         height: el.offsetHeight,
                         rowHeight: el.closest(".settings-row").offsetHeight,
                     };
@@ -8362,6 +8365,11 @@ test("Settings and Setup check panels", async (t) => {
             await fill("sttBaseURL", longUrl);
             const long = await measure();
             assert.ok(long.scrollWidth > long.clientWidth, "the field scrolls sideways");
+            assert.ok(
+                ["auto", "scroll"].includes(long.overflowX),
+                "it has a horizontal scroll bar",
+            );
+            assert.ok(long.scrollHeight <= long.clientHeight, "one line: the text does not wrap");
             assert.equal(long.height, short.height, "one line: the field does not grow or wrap");
             assert.equal(long.rowHeight, short.rowHeight, "the row does not jump");
 
@@ -8381,8 +8389,21 @@ test("Settings and Setup check panels", async (t) => {
                 document.execCommand("insertText", false, "https://a.example.com/\r\nv1\n");
             });
             assert.equal(await fieldValue("sttBaseURL"), "https://a.example.com/v1");
+            await p.evaluate(() => {
+                const el = document.querySelector("#settings-sttBaseURL");
+                el.setSelectionRange(8, 8);
+                document.execCommand("insertText", false, "x\ny");
+            });
+            assert.equal(await fieldValue("sttBaseURL"), "https://xya.example.com/v1");
+            assert.equal(
+                await p.evaluate(
+                    () => document.querySelector("#settings-sttBaseURL").selectionStart,
+                ),
+                10,
+                "the caret stays after the pasted text",
+            );
             await p.keyboard.press("Enter");
-            assert.equal(sent("settings").at(-1).sttBaseURL, "https://a.example.com/v1");
+            assert.equal(sent("settings").at(-1).sttBaseURL, "https://xya.example.com/v1");
             await close();
             await setState(shellState());
         },

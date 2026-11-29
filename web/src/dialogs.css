@@ -370,10 +370,11 @@
     user-select: text;
 }
 /* The URL and Model fields are one-line textareas so long text gets a horizontal scroll bar. Same
-   box as the input (28 high, text at the same height); the bar only exists while the text is
+   box as the input (28 high with overlay bars: one line + padding + border; a classic bar adds its own thickness); the bar only exists while the text is
    longer than the field. */
 .panel .voice-text-field {
     display: block;
+    height: auto;
     padding: 5px 8px;
     overflow-x: auto;
     overflow-y: hidden;

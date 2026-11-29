@@ -751,6 +751,20 @@ function VoiceInputRows(props: {
             voice.commit();
         }
     };
+    const typeOneLine = (id: TextField, el: HTMLTextAreaElement) => {
+        const caret = el.selectionStart;
+        const newlines = /[\r\n]/g;
+        const newlinesBeforeCaret = el.value.slice(0, caret).match(newlines)?.length ?? 0;
+        voice.type(id, el.value.replace(newlines, ""));
+
+        // React puts the caret at the end when it rewrites the value; put it back after the paste.
+        if (newlinesBeforeCaret > 0 || el.value.match(newlines)) {
+            queueMicrotask(() =>
+                el.setSelectionRange(caret - newlinesBeforeCaret, caret - newlinesBeforeCaret),
+            );
+        }
+    };
+
     // A one-line textarea, not an input: only a textarea can show a horizontal scroll bar for long
     // text. Enter commits (never a newline) and pasted newlines are dropped, so it stays one line.
     const textField = (id: TextField, label?: string) => (
@@ -765,7 +779,7 @@ function VoiceInputRows(props: {
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck={false}
-            onChange={(e) => voice.type(id, e.target.value.replace(/[\r\n]/g, ""))}
+            onChange={(e) => typeOneLine(id, e.target)}
             onBlur={commitOnLeave}
             onKeyDown={commitOnEnter}
         />
