@@ -329,7 +329,11 @@ test("title bar row of the drawing window", {
         "Settings… opens the settings panel; ⌘W closes it, not the note (L2)",
         async () => {
             clickMenu("Invic", "Settings…");
-            await sleep(800);
+            await waitUntil(
+                async () => (await bridge("diagnostics")).settingsOpen,
+                10000,
+                "the settings panel opens",
+            );
             shot("settings");
             clickMenu("File", "Export Image…");
             await sleep(1000);
@@ -340,7 +344,11 @@ test("title bar row of the drawing window", {
             );
 
             osa('tell application "System Events" to keystroke "w" using command down');
-            await sleep(800);
+            await waitUntil(
+                async () => !(await bridge("diagnostics")).settingsOpen,
+                10000,
+                "the settings panel closes",
+            );
             const after = await bridge("window_info");
             assert.ok(after.visible, "⌘W left the window showing");
             assert.deepEqual(after.files, win.files, "⌘W left the note open");

@@ -1531,6 +1531,7 @@ function diagnostics(api: Api) {
             (document.querySelector(".Modal") as HTMLElement | null)?.innerText.slice(0, 400) ??
             null,
         sidebarOpen: !!document.querySelector(".default-sidebar"),
+        settingsOpen: !!document.querySelector('.panel-overlay[data-panel="settings"]'),
         // Where things are on screen, for UI tests that click them.
         rects: Object.fromEntries(
             Object.entries({
