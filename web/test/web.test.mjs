@@ -417,6 +417,45 @@ test("bridge operations", async (t) => {
     });
 });
 
+test("an opened note's fonts are loaded before its first frame is drawn", async (t) => {
+    const h = await startHarness();
+    t.after(() => h.close());
+    const json = JSON.stringify({
+        type: "excalidraw",
+        version: 2,
+        elements: [
+            {
+                type: "text",
+                id: "code",
+                x: 0,
+                y: 0,
+                width: 144,
+                height: 25,
+                text: "const x = 1;",
+                originalText: "const x = 1;",
+                fontSize: 20,
+                fontFamily: 3,
+            },
+        ],
+        appState: {},
+        files: {},
+    });
+
+    // Read in the same task as the load, before any frame: Excalidraw redraws text in a font that
+    // loads later only when the browser fires "loadingdone", which Safari may not do, so the first
+    // frame must already have the code font.
+    const statuses = await h.page.evaluate(async (note) => {
+        await window.excalidrawBridge.handle("load_scene_json", JSON.stringify({ json: note }));
+        return [...document.fonts].filter((f) => f.family === "Cascadia").map((f) => f.status);
+    }, json);
+
+    assert.ok(statuses.length > 0, "Excalidraw registers Cascadia");
+    assert.deepEqual(
+        statuses,
+        statuses.map(() => "loaded"),
+    );
+});
+
 test("update: text for a shape without a label becomes its label and moves with it", async (t) => {
     const h = await startHarness();
     t.after(() => h.close());

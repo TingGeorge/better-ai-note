@@ -336,11 +336,7 @@ describe("socket layer, against a stub app", () => {
 });
 
 describe("tools, against the fake app", () => {
-    let fake: {
-        openFile: (path: string) => Promise<void>;
-        close: () => Promise<void>;
-        harness: { page: { evaluate: (expression: string) => Promise<unknown> } };
-    };
+    let fake: { openFile: (path: string) => Promise<void>; close: () => Promise<void> };
     let client: Client;
 
     beforeAll(async () => {
@@ -467,10 +463,6 @@ describe("tools, against the fake app", () => {
             },
             { type: "frame", id: "rt-frame", children: ["rt-box", "rt-ring"], name: "Pair" },
         ];
-        // The page measures text in a font nobody has used yet in a fallback font (it loads on first
-        // use), and the copy below would be measured in the real one: the code font is loaded first.
-        // (A string: this file is type-checked without the DOM.)
-        await fake.harness.page.evaluate('document.fonts.load("28px Cascadia")');
         await callTool(client, "add_elements", { elements: originals });
         const listed = (await sceneElements()).filter((drawn) => drawn.id.startsWith("rt-"));
 
@@ -502,6 +494,11 @@ describe("tools, against the fake app", () => {
             originals.map((original) => original.id).sort(),
         );
         expect(listed.find((drawn) => drawn.id === "rt-ring")?.angle).toBeCloseTo(0.5236, 4);
+        // Measured in the code font, not in a fallback while the font was still unloaded (the copy
+        // would then be measured in whichever font had loaded by then): Cascadia is monospaced, each
+        // character 1200/2048 of the font size wide
+        const codeFontWidth = "centred".length * 28 * (1200 / 2048);
+        expect(listed.find((drawn) => drawn.id === "rt-note")?.width).toBeCloseTo(codeFontWidth, 0);
         // Excalidraw's conversion moves the ends of every arrow by 0.5 px (bindLinearElementToElement
         // runs even without start/end), so arrow geometry is compared to within 1 px
         const withoutLineGeometry = (drawn: Listed) => {

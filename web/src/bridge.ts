@@ -591,13 +591,64 @@ function handDrawnFont(fontFamily: unknown) {
     return fontFamily === 1 ? FONT_FAMILY.Excalifont : fontFamily;
 }
 
+/** Excalidraw's font names by id, e.g. 3 -> "Cascadia". */
+const FONT_NAMES = new Map<unknown, string>(
+    Object.entries(FONT_FAMILY).map(([name, id]) => [id, name]),
+);
+
+/**
+ * Loads the fonts these texts are drawn in, for their characters. Excalidraw measures a text in
+ * whatever font is loaded at that moment, and loads a font only once the canvas draws with it: a
+ * text in a font not loaded yet, or with characters outside its loaded subsets (CJK), is measured in
+ * a fallback and comes out too narrow. `fontFamily` undefined is Excalidraw's default font.
+ * ponytail: a tool call waiting here could be overtaken by a later one; the Agent SDK runs the
+ * tools that write (not read-only) one at a time. Upgrade: run the draft-writing ops in one chain.
+ */
+async function loadFonts(texts: { fontFamily?: unknown; text?: unknown }[]) {
+    const loads: Promise<unknown>[] = [];
+    for (const { fontFamily = FONT_FAMILY.Excalifont, text } of texts) {
+        const name = FONT_NAMES.get(fontFamily);
+        if (!name || typeof text !== "string" || !text) {
+            continue;
+        }
+
+        // The fallbacks Excalidraw draws with (getFontFamilyFallbacks): the hand-drawn font's Chinese
+        // and Japanese characters are in Xiaolai.
+        const fallbacks =
+            fontFamily === FONT_FAMILY.Excalifont
+                ? 'Xiaolai, "Segoe UI Emoji"'
+                : '"Segoe UI Emoji"';
+        const font = `16px "${name}", ${fallbacks}`;
+        const load = document.fonts.load(font, text).catch((e) => {
+            // Drawn in a fallback then, as before; a font file missing must not stop the drawing.
+            console.error(`font ${font} did not load for "${text.slice(0, 40)}"`, e);
+        });
+        loads.push(load);
+    }
+    await Promise.all(loads);
+}
+
+/** The texts of these skeletons and of their labels, in the font each is converted in. */
+function skeletonTexts(skeletons: El[]) {
+    const texts: { fontFamily?: unknown; text?: unknown }[] = [];
+    for (const s of skeletons) {
+        for (const t of [s, s?.label]) {
+            if (t && typeof t === "object") {
+                texts.push({ fontFamily: handDrawnFont(t.fontFamily), text: t.text });
+            }
+        }
+    }
+    return texts;
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: checks and converts skeletons top to bottom
-function addElements(_api: Api, p: Params) {
+async function addElements(_api: Api, p: Params) {
     const skeletons: El[] = p.elements;
     if (!Array.isArray(skeletons) || skeletons.length === 0) {
         throw new Error("`elements` must be a non-empty array");
     }
     const draft = requireDraft();
+    await loadFonts(skeletonTexts(skeletons));
     const sceneAll = draft.elements;
     const live = new Map(draftElements(draft).map((e) => [e.id, e]));
     const usedIds = new Set(sceneAll.map((e) => e.id));
@@ -856,6 +907,7 @@ async function addMermaid(_api: Api, p: Params) {
     } catch (e) {
         throw new Error(`Mermaid parse error: ${e instanceof Error ? e.message : e}`);
     }
+    await loadFonts(skeletonTexts(parsed.elements));
     let els: El[] = convertToExcalidrawElements(parsed.elements, { regenerateIds: true });
     const live = draftElements(draft);
     if (live.length && els.length) {
@@ -900,13 +952,38 @@ const UPDATABLE = [
     "groupIds",
 ];
 
+/**
+ * What update_elements may measure: each update's new text and the text it restyles, in each font
+ * the update gives or that text has. A font loaded that ends up unused does no harm.
+ */
+function updateTexts(updates: Params[], elements: El[]) {
+    const byId = new Map(elements.map((e) => [e.id, e]));
+    const texts: { fontFamily?: unknown; text?: unknown }[] = [];
+    for (const u of updates) {
+        const el = byId.get(u?.id);
+        const current = el?.type === "text" ? el : el && boundTextOf(el, byId);
+        const given = u?.text ?? u?.label?.text ?? u?.label;
+        const text = [given, current?.originalText].filter((t) => typeof t === "string").join("");
+        const fonts = [
+            handDrawnFont(u?.fontFamily),
+            handDrawnFont(u?.label?.fontFamily),
+            current?.fontFamily,
+        ];
+        for (const fontFamily of fonts) {
+            texts.push({ fontFamily, text });
+        }
+    }
+    return texts;
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: applies the updates field by field, top to bottom
-function updateElements(_api: Api, p: Params) {
+async function updateElements(_api: Api, p: Params) {
     const updates: Params[] = p.updates;
     if (!Array.isArray(updates) || updates.length === 0) {
         throw new Error("`updates` must be a non-empty array");
     }
     const draft = requireDraft();
+    await loadFonts(updateTexts(updates, draft.elements));
     const all = draft.elements;
     const cur = new Map<string, El>(all.map((e) => [e.id, e]));
     const touched = new Set<string>();
@@ -1472,6 +1549,11 @@ async function loadSceneJson(api: Api, p: Params) {
         api.getAppState(),
         api.getSceneElementsIncludingDeleted(),
     );
+    // Its texts are drawn in their fonts from the first frame. Excalidraw loads the fonts of the
+    // drawing it starts with, not of one given to updateScene, and redraws text in a font that
+    // loads later only when the browser fires "loadingdone", which Safari may not do.
+    const shown: El[] = data.elements.filter((e) => !e.isDeleted);
+    await loadFonts(shown);
     // A running request's draft and lock belong to the drawing being replaced. Only now: a file
     // that does not load leaves that drawing, still locked, on the canvas.
     discardDrafts();
