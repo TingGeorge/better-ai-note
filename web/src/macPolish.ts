@@ -37,8 +37,9 @@ const ORDER = ["⌃", "⌥", "⇧", "⌘"];
 
 /** ["Cmd", "Shift", "E"] -> ["⇧", "⌘", "E"]; null when it isn't modifiers followed by a key. */
 function macKeys(parts: string[]): string[] | null {
-    if (parts.length < 2 || !parts.slice(0, -1).every((p) => MODIFIERS[p.toLowerCase()]))
+    if (parts.length < 2 || !parts.slice(0, -1).every((p) => MODIFIERS[p.toLowerCase()])) {
         return null;
+    }
     const mods = parts.slice(0, -1).map((p) => MODIFIERS[p.toLowerCase()]);
     const last = parts[parts.length - 1];
     const key =
@@ -79,29 +80,39 @@ const SHORTCUT_SELECTORS = [".dropdown-menu-item__shortcut", ".context-menu-item
 
 function polishShortcuts(root: ParentNode) {
     for (const el of root.querySelectorAll<HTMLElement>(SHORTCUT_SELECTORS)) {
-        if (el.children.length) continue;
+        if (el.children.length) {
+            continue;
+        }
         const text = el.textContent ?? "";
         const mac = macShortcut(text);
-        if (mac !== text) el.textContent = mac;
+        if (mac !== text) {
+            el.textContent = mac;
+        }
     }
     // Command palette: one key cap per key ("Cmd" "Shift" "E" -> "⇧" "⌘" "E").
     for (const el of root.querySelectorAll<HTMLElement>(".command-palette-dialog .shortcut")) {
         const caps = [...el.querySelectorAll<HTMLElement>(".shortcut-key")];
         const keys = macKeys(caps.map((c) => c.textContent ?? ""));
-        if (keys?.length === caps.length)
+        if (keys?.length === caps.length) {
             caps.forEach((c, i) => c.textContent !== keys[i] && (c.textContent = keys[i]));
-        else if (caps.length === 1) {
+        } else if (caps.length === 1) {
             const cap = macKeyCap(caps[0].textContent ?? "");
-            if (cap !== caps[0].textContent) caps[0].textContent = cap;
+            if (cap !== caps[0].textContent) {
+                caps[0].textContent = cap;
+            }
         }
     }
     for (const el of root.querySelectorAll<HTMLElement>(
         ".HelpDialog__key, .ttd-dialog-submit-shortcut__key",
     )) {
-        if (el.children.length) continue;
+        if (el.children.length) {
+            continue;
+        }
         const text = el.textContent ?? "";
         const mac = macKeyCap(text);
-        if (mac !== text) el.textContent = mac;
+        if (mac !== text) {
+            el.textContent = mac;
+        }
     }
 }
 
@@ -124,13 +135,17 @@ function adoptTitles(root: ParentNode) {
     const menu = root.querySelector<HTMLElement>(".main-menu-trigger:not([data-mac-tip])");
     if (menu) {
         menu.dataset.macTip = "Menu";
-        if (!menu.hasAttribute("aria-label")) menu.setAttribute("aria-label", menu.dataset.macTip);
+        if (!menu.hasAttribute("aria-label")) {
+            menu.setAttribute("aria-label", menu.dataset.macTip);
+        }
     }
     const els = root.querySelectorAll<HTMLElement>(
         ".excalidraw [title], .mac-top-actions [title], .excalidraw button[aria-label]:not([data-mac-tip])",
     );
     for (const el of els) {
-        if (el.closest(".excalidraw-textEditorContainer, input, textarea")) continue;
+        if (el.closest(".excalidraw-textEditorContainer, input, textarea")) {
+            continue;
+        }
         const title = el.getAttribute("title");
         if (title) {
             el.dataset.macTip = macShortcutsIn(title);
@@ -151,7 +166,9 @@ function adoptTitles(root: ParentNode) {
             const label = el.getAttribute("aria-label") ?? "";
             const tip = LABEL_TIPS[label] ?? label;
             // Some of Excalidraw's labels are internal names ("arrowhead_start"): no tooltip then.
-            if (!/^[a-z]+(_[a-z]+)+$/.test(tip)) el.dataset.macTip = tip;
+            if (!/^[a-z]+(_[a-z]+)+$/.test(tip)) {
+                el.dataset.macTip = tip;
+            }
         }
     }
 }
@@ -159,12 +176,16 @@ function adoptTitles(root: ParentNode) {
 function hideTip() {
     clearTimeout(tipTimer);
     tipFor = null;
-    if (tipEl) tipEl.style.opacity = "0";
+    if (tipEl) {
+        tipEl.style.opacity = "0";
+    }
 }
 
 function showTip(target: HTMLElement) {
     const text = target.dataset.macTip;
-    if (!text) return;
+    if (!text) {
+        return;
+    }
     if (!tipEl) {
         tipEl = document.createElement("div");
         tipEl.className = "mac-tooltip";
@@ -192,9 +213,13 @@ function showTip(target: HTMLElement) {
 
 function onPointerOver(e: PointerEvent) {
     const target = (e.target as Element | null)?.closest?.(TIP_TARGET) as HTMLElement | null;
-    if (target === tipFor) return;
+    if (target === tipFor) {
+        return;
+    }
     hideTip();
-    if (!target || e.buttons) return;
+    if (!target || e.buttons) {
+        return;
+    }
     tipFor = target;
     tipTimer = setTimeout(() => showTip(target), 500);
 }
@@ -215,8 +240,9 @@ function polishDialogs(root: ParentNode) {
             content.querySelector(":scope > .mac-dialog-close") ||
             content.closest(".command-palette-dialog") ||
             content.querySelector(".command-palette-dialog")
-        )
+        ) {
             continue;
+        }
         const modal = content.closest(".Modal");
         const button = document.createElement("button");
         button.type = "button";

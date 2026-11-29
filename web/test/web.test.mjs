@@ -185,7 +185,9 @@ test("bridge operations", async (t) => {
         const labels = ok(await callAsApp(h, "get_scene"))
             .elements.map((e) => e.label?.text)
             .filter(Boolean);
-        for (const l of ["Plan", "Works?", "Ship"]) assert.ok(labels.includes(l), `missing ${l}`);
+        for (const l of ["Plan", "Works?", "Ship"]) {
+            assert.ok(labels.includes(l), `missing ${l}`);
+        }
         const bad = await callAsApp(h, "add_mermaid", { definition: "flowchart LR\n A --> " });
         assert.equal(bad.ok, false);
     });
@@ -1246,7 +1248,6 @@ test("canvas tools: label ids, echoing get_scene, z-order, label opacity, arrow 
                 arrow.x + arrow.points.at(-1)[0],
                 arrow.y + arrow.points.at(-1)[1],
             ];
-            const out = after["fm-out"];
             // Within ARROW_GAP (6) and a little of the shape's box
             const near = (e, [x, y]) =>
                 x > e.x - 8 && x < e.x + e.width + 8 && y > e.y - 8 && y < e.y + e.height + 8;
@@ -1481,7 +1482,9 @@ test("startup shell and session", async (t) => {
             (sels) =>
                 sels.map((sel) => {
                     const e = document.querySelector(sel);
-                    if (!e) return [sel, null];
+                    if (!e) {
+                        return [sel, null];
+                    }
                     const r = e.getBoundingClientRect();
                     const s = getComputedStyle(e);
                     return [
@@ -1759,7 +1762,9 @@ test("startup shell and session", async (t) => {
                 const bg = getComputedStyle(e)
                     .backgroundColor.match(/[\d.]+/g)
                     .map(Number);
-                if (bg.length === 3 || bg[3] === 1) return lightness(bg) < 128;
+                if (bg.length === 3 || bg[3] === 1) {
+                    return lightness(bg) < 128;
+                }
             }
             return null;
         };
@@ -1944,7 +1949,9 @@ test("startup shell and session", async (t) => {
     const countHomeFrames = () => {
         window.__homeFrames = 0;
         const tick = () => {
-            if (document.querySelector(".home")) window.__homeFrames++;
+            if (document.querySelector(".home")) {
+                window.__homeFrames++;
+            }
             requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
@@ -2606,8 +2613,9 @@ test("the screens around the canvas", async (t) => {
             const blue = [];
             for (let x = 0; x < img.width; x++) {
                 const [r, g, b] = pixels.slice(x * 4, x * 4 + 3);
-                if (Math.abs(r - 0xa5) < 8 && Math.abs(g - 0xd8) < 8 && Math.abs(b - 0xff) < 8)
+                if (Math.abs(r - 0xa5) < 8 && Math.abs(g - 0xd8) < 8 && Math.abs(b - 0xff) < 8) {
                     blue.push(x);
+                }
             }
             return blue.length ? [blue[0], blue.at(-1)] : null;
         }, png);
@@ -6385,7 +6393,9 @@ test("smooth and light", async (t) => {
             await p.keyboard.press("k");
             await p.mouse.move(500, 500);
             await p.mouse.down();
-            for (let i = 1; i <= 10; i++) await p.mouse.move(500 + i * 20, 500 + i * 5);
+            for (let i = 1; i <= 10; i++) {
+                await p.mouse.move(500 + i * 20, 500 + i * 5);
+            }
             const trail = await p.evaluate(() =>
                 [...document.querySelectorAll(".excalidraw svg path")].some(
                     (e) => (e.getAttribute("d") ?? "").length > 20,
@@ -6419,7 +6429,9 @@ test("smooth and light", async (t) => {
                 };
                 const start = (await diag()).zoom;
                 fire("gesturestart", 1);
-                for (const scale of [1.1, 1.2, 1.3, 1.4, 1.5]) fire("gesturechange", scale); // one frame's worth
+                for (const scale of [1.1, 1.2, 1.3, 1.4, 1.5]) {
+                    fire("gesturechange", scale); // one frame's worth
+                }
                 const sameFrame = steps;
                 await frame();
                 const moving = await diag();

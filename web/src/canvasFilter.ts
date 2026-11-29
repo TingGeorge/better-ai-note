@@ -16,7 +16,9 @@ function multiply(a: Matrix, b: Matrix): Matrix {
     for (let r = 0; r < 3; r++) {
         for (let c = 0; c < 4; c++) {
             let v = c === 3 ? a[r * 4 + 3] : 0;
-            for (let k = 0; k < 3; k++) v += a[r * 4 + k] * b[k * 4 + c];
+            for (let k = 0; k < 3; k++) {
+                v += a[r * 4 + k] * b[k * 4 + c];
+            }
             out.push(v);
         }
     }
@@ -68,7 +70,9 @@ export function filterMatrix(filter: string): Matrix {
                 0,
             ];
         }
-        if (f) m = multiply(f, m);
+        if (f) {
+            m = multiply(f, m);
+        }
     }
     return m;
 }
@@ -79,13 +83,17 @@ function filtered(canvas: HTMLCanvasElement, filter: string): HTMLCanvasElement 
     copy.width = canvas.width;
     copy.height = canvas.height;
     const ctx = copy.getContext("2d");
-    if (!ctx || !canvas.width || !canvas.height) return canvas;
+    if (!ctx || !canvas.width || !canvas.height) {
+        return canvas;
+    }
     ctx.drawImage(canvas, 0, 0);
     const image = ctx.getImageData(0, 0, copy.width, copy.height);
     const d = image.data;
     const m = filterMatrix(filter);
     for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] === 0) continue;
+        if (d[i + 3] === 0) {
+            continue;
+        }
         const r = d[i] / 255;
         const g = d[i + 1] / 255;
         const b = d[i + 2] / 255;
@@ -99,7 +107,9 @@ function filtered(canvas: HTMLCanvasElement, filter: string): HTMLCanvasElement 
 
 export function installCanvasFilter() {
     const proto = CanvasRenderingContext2D.prototype;
-    if ("filter" in proto) return;
+    if ("filter" in proto) {
+        return;
+    }
     Object.defineProperty(proto, "filter", {
         configurable: true,
         get(this: CanvasRenderingContext2D) {
@@ -107,9 +117,14 @@ export function installCanvasFilter() {
         },
         set(this: CanvasRenderingContext2D, value: string) {
             const data = this.canvas?.dataset;
-            if (!data) return;
-            if (value && value !== "none") data.macFilter = value;
-            else delete data.macFilter;
+            if (!data) {
+                return;
+            }
+            if (value && value !== "none") {
+                data.macFilter = value;
+            } else {
+                delete data.macFilter;
+            }
         },
     });
     const { toBlob, toDataURL } = HTMLCanvasElement.prototype;

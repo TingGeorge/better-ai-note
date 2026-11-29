@@ -28,7 +28,9 @@ export function installSharpEmoji() {
             }
             this.save();
             this.font = this.font.replace(size[0], `${parseFloat(size[1]) * scale}px`);
-            if (name === "strokeText") this.lineWidth *= scale;
+            if (name === "strokeText") {
+                this.lineWidth *= scale;
+            }
             this.setTransform(m.a / scale, m.b / scale, m.c / scale, m.d / scale, m.e, m.f);
             draw.apply(
                 this,

@@ -154,6 +154,7 @@ export function TitleBar(props: {
             <div className="titlebar-left">
                 {sidebarToggle && (
                     <button
+                        type="button"
                         className={`titlebar-button titlebar-sidebar-toggle${sidebarToggle.active ? " active" : ""}`}
                         aria-label="Sidebar"
                         aria-pressed={sidebarToggle.active}
@@ -171,6 +172,7 @@ export function TitleBar(props: {
             </div>
             <div className="titlebar-right">
                 <button
+                    type="button"
                     className="titlebar-button titlebar-settings"
                     aria-label="Settings"
                     onClick={openSettings}
@@ -201,7 +203,7 @@ export function StatusBar(props: {
     return (
         <footer className="statusbar">
             <span className="statusbar-path">{props.location}</span>
-            <button className="statusbar-claude-code" onClick={openSetup}>
+            <button type="button" className="statusbar-claude-code" onClick={openSetup}>
                 {icon}
                 <span>{text}</span>
             </button>
@@ -227,6 +229,7 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
                 <span>Notes</span>
                 <div className="shell-sidebar-actions">
                     <button
+                        type="button"
                         className="shell-sidebar-action"
                         aria-label="New Note…"
                         data-mac-tip="New Note… (⌘N)"
@@ -236,6 +239,7 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
                         {PlusIcon}
                     </button>
                     <button
+                        type="button"
                         className="shell-sidebar-action"
                         aria-label="Open…"
                         data-mac-tip="Open… (⌘O)"
@@ -251,6 +255,7 @@ export function Sidebar(props: { recentNotes: RecentNote[]; openPath: string }) 
                 const date = formatEditedAt(note.editedAt, now);
                 return (
                     <button
+                        type="button"
                         key={note.path}
                         className={`shell-sidebar-row${note.path === markedPath ? " selected" : ""}`}
                         aria-current={isOpen ? "page" : undefined}
@@ -291,14 +296,14 @@ export function Home(props: { recentNotes: RecentNote[] }) {
                     <span>Invic</span>
                 </div>
                 <div className="home-actions">
-                    <button className="home-card" onClick={newNote}>
+                    <button type="button" className="home-card" onClick={newNote}>
                         {DocPlusIcon}
                         <span className="home-card-label">
                             <span>New Note…</span>
                             <span className="home-card-shortcut">⌘N</span>
                         </span>
                     </button>
-                    <button className="home-card" onClick={openNote}>
+                    <button type="button" className="home-card" onClick={openNote}>
                         {HomeFolderIcon}
                         <span className="home-card-label">
                             <span>Open…</span>
@@ -310,7 +315,11 @@ export function Home(props: { recentNotes: RecentNote[] }) {
                     <div className="home-recent-header">
                         <span>Recent notes</span>
                         {hasMore && (
-                            <button className="home-view-all" onClick={() => setShowAll(true)}>
+                            <button
+                                type="button"
+                                className="home-view-all"
+                                onClick={() => setShowAll(true)}
+                            >
                                 View all ({total})
                             </button>
                         )}
@@ -322,6 +331,7 @@ export function Home(props: { recentNotes: RecentNote[] }) {
                     )}
                     {rows.map((note) => (
                         <button
+                            type="button"
                             key={note.path}
                             className={`home-recent-row${note.path === pendingPath ? " pending" : ""}`}
                             aria-label={`${note.name}, ${note.location}`}

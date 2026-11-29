@@ -843,6 +843,7 @@ export function AiPanel({ api }: { api: Api }) {
                     <>
                         <div className="App-toolbar__divider" />
                         <button
+                            type="button"
                             className="ai-button"
                             aria-label={TEXT.ai}
                             aria-keyshortcuts="Meta+J"
@@ -857,6 +858,7 @@ export function AiPanel({ api }: { api: Api }) {
                 )}
             {showFloatingButton && view.selection && (
                 <button
+                    type="button"
                     className="ai-floating-button"
                     aria-label={TEXT.ai}
                     style={floatingButtonPosition(view.selection, view.area)}
@@ -907,7 +909,7 @@ export function AiPanel({ api }: { api: Api }) {
                             {organizingMemory ? TEXT.organizingMemory : TEXT.working}
                         </span>
                         <div className="ai-divider" />
-                        <button className="ai-pill-cancel" onClick={cancel}>
+                        <button type="button" className="ai-pill-cancel" onClick={cancel}>
                             {TEXT.cancel}
                         </button>
                     </div>
@@ -928,6 +930,7 @@ export function AiPanel({ api }: { api: Api }) {
                             <>
                                 <div className="ai-divider" />
                                 <button
+                                    type="button"
                                     className="ai-toast-action"
                                     onClick={() => runToastAction(resultToast.action)}
                                 >
@@ -949,7 +952,7 @@ export function AiPanel({ api }: { api: Api }) {
                         {leavingToast.toast.action && (
                             <>
                                 <div className="ai-divider" />
-                                <button className="ai-toast-action">
+                                <button type="button" className="ai-toast-action">
                                     {TEXT.actions[leavingToast.toast.action]}
                                 </button>
                             </>
@@ -965,6 +968,7 @@ export function AiPanel({ api }: { api: Api }) {
                         </span>
                         <div className="ai-divider" />
                         <button
+                            type="button"
                             className="ai-toast-action"
                             onClick={() => runVoiceAction(voiceToast.action)}
                         >
@@ -1099,6 +1103,7 @@ function AiInput(props: {
                     <Waveform levels={voice.levels} />
                     <span className="ai-timer">{formatTimer(voice.seconds)}</span>
                     <button
+                        type="button"
                         ref={stopButton}
                         className="ai-icon-button ai-stop"
                         aria-label={TEXT.stop}
@@ -1121,6 +1126,7 @@ function AiInput(props: {
                         onKeyDown={onKeyDown}
                     />
                     <button
+                        type="button"
                         className={`ai-icon-button${voice.name === "starting" ? " starting" : ""}`}
                         aria-label={TEXT.microphone}
                         disabled={voice.name !== "off"}
@@ -1129,6 +1135,7 @@ function AiInput(props: {
                         {MicIcon}
                     </button>
                     <button
+                        type="button"
                         className="ai-icon-button ai-send"
                         aria-label={TEXT.send}
                         disabled={!draft.trim() || voice.name !== "off"}

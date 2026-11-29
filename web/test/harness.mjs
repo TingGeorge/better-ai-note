@@ -70,7 +70,9 @@ export async function startHarness({
             return res.end(saved ? saved.items : JSON.stringify(library));
         }
         const file = normalize(join(DIST, path === "/" ? "index.html" : path));
-        if (!file.startsWith(DIST)) return res.writeHead(403).end();
+        if (!file.startsWith(DIST)) {
+            return res.writeHead(403).end();
+        }
         try {
             await stat(file);
             res.writeHead(200, {
@@ -93,9 +95,12 @@ export async function startHarness({
     const external = [];
     await page.route("**/*", (route) => {
         const url = route.request().url();
-        if (shellOnly && url.endsWith(".js")) return route.abort();
-        if (url.startsWith(origin) || url.startsWith("data:") || url.startsWith("blob:"))
+        if (shellOnly && url.endsWith(".js")) {
+            return route.abort();
+        }
+        if (url.startsWith(origin) || url.startsWith("data:") || url.startsWith("blob:")) {
             return route.continue();
+        }
         external.push(url);
         return route.abort();
     });
@@ -116,15 +121,20 @@ export async function startHarness({
             }
         });
     }
-    if (inject) await page.addInitScript((s) => (window.__invicSession = s), served);
-    if (init) await page.addInitScript(init);
+    if (inject) {
+        await page.addInitScript((s) => (window.__invicSession = s), served);
+    }
+    if (init) {
+        await page.addInitScript(init);
+    }
     await page.goto(`${origin}/index.html`);
-    if (!shellOnly)
+    if (!shellOnly) {
         await waitFor(
             () => messages.some((m) => m.type === "ready"),
             20000,
             "page never posted ready",
         );
+    }
 
     async function call(method, params = {}) {
         const raw = await page.evaluate(
@@ -157,7 +167,9 @@ export async function settled(page, selector) {
 export async function waitFor(fn, ms = 5000, what = "condition") {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-        if (await fn()) return;
+        if (await fn()) {
+            return;
+        }
         await new Promise((r) => setTimeout(r, 50));
     }
     throw new Error(`timed out waiting for ${what}`);

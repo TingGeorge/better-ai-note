@@ -14,12 +14,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function bridge(method, params = {}) {
     return new Promise((resolve, reject) => {
         const sock = connect(join(HOME, "bridge.sock"), () =>
-            sock.write(JSON.stringify({ id: 1, method, params }) + "\n"),
+            sock.write(`${JSON.stringify({ id: 1, method, params })}\n`),
         );
         let buf = "";
         sock.on("data", (d) => {
             buf += d;
-            if (!buf.includes("\n")) return;
+            if (!buf.includes("\n")) {
+                return;
+            }
             sock.end();
             const reply = JSON.parse(buf);
             reply.ok ? resolve(reply.result) : reject(new Error(reply.error));
@@ -54,9 +56,12 @@ for (let i = 0; i < 60 && (await bridge("diagnostics")).zoom < 4; i++) {
 await sleep(1500);
 const zoom = (await bridge("diagnostics")).zoom;
 console.log("zoom", zoom);
-if (zoom < 4) throw new Error(`could not zoom in (zoom ${zoom})`);
-if (process.env.RUNNER_TEMP)
+if (zoom < 4) {
+    throw new Error(`could not zoom in (zoom ${zoom})`);
+}
+if (process.env.RUNNER_TEMP) {
     execFileSync("screencapture", ["-x", join(process.env.RUNNER_TEMP, "emoji-zoom.png")]);
+}
 await bridge("delete_elements", { ids: ["emoji-check"] });
 await bridge("zoom_to_fit");
 await sleep(500);

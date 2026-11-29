@@ -56,7 +56,7 @@ export async function callApp(
         signal?.addEventListener("abort", stopWaiting, { once: true });
     });
 
-    const line = encoder.encode(JSON.stringify({ id, method, params }) + "\n");
+    const line = encoder.encode(`${JSON.stringify({ id, method, params })}\n`);
     const queued = new Uint8Array(outbox.length + line.length);
     queued.set(outbox);
     queued.set(line, outbox.length);

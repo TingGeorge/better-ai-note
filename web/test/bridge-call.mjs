@@ -4,7 +4,7 @@ import { connect } from "node:net";
 
 const [socketPath, method, params = "{}"] = process.argv.slice(2);
 const sock = connect(socketPath, () => {
-    sock.write(JSON.stringify({ id: 1, method, params: JSON.parse(params) }) + "\n");
+    sock.write(`${JSON.stringify({ id: 1, method, params: JSON.parse(params) })}\n`);
 });
 let buf = "";
 sock.on("data", (d) => {

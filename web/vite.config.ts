@@ -18,13 +18,15 @@ function exportCommandPalette(): Plugin {
                 !/@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/]index\.js$/.test(
                     id.split("?")[0],
                 )
-            )
+            ) {
                 return null;
+            }
             const match = definition.exec(code);
-            if (!match)
+            if (!match) {
                 throw new Error(
                     "excalidraw: command palette component not found (package changed?)",
                 );
+            }
             return { code: `${code}\nexport { ${match[1]} as CommandPalette };\n`, map: null };
         },
     };
@@ -47,10 +49,12 @@ function stopIdleLaserLoop(): Plugin {
                 !/@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/]index\.js$/.test(
                     id.split("?")[0],
                 )
-            )
+            ) {
                 return null;
-            if (code.split(loop).length !== 2)
+            }
+            if (code.split(loop).length !== 2) {
                 throw new Error("excalidraw: laser trail loop not found (package changed?)");
+            }
             return {
                 code: code.replace(
                     loop,

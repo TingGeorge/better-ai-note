@@ -26,12 +26,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function bridge(method, params = {}) {
     return new Promise((resolve, reject) => {
         const sock = connect(join(HOME, "bridge.sock"), () =>
-            sock.write(JSON.stringify({ id: 1, method, params }) + "\n"),
+            sock.write(`${JSON.stringify({ id: 1, method, params })}\n`),
         );
         let buf = "";
         sock.on("data", (d) => {
             buf += d;
-            if (!buf.includes("\n")) return;
+            if (!buf.includes("\n")) {
+                return;
+            }
             sock.end();
             const reply = JSON.parse(buf);
             reply.ok ? resolve(reply.result) : reject(new Error(reply.error));
@@ -64,7 +66,9 @@ const count = async () => (await bridge("status")).elementCount;
 async function waitUntil(fn, ms, what) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-        if (await fn()) return;
+        if (await fn()) {
+            return;
+        }
         await sleep(100);
     }
     assert.fail(`timed out: ${what}`);
@@ -84,8 +88,9 @@ test("title bar row of the drawing window", {
     const d = await bridge("diagnostics");
     assert.ok(win.visible, "drawing window is showing");
     assert.equal(win.visibleWindows, 1, "the start screen is not showing next to the drawing");
-    for (const k of ["toolbar", "rectangleTool", "menu", "library"])
+    for (const k of ["toolbar", "rectangleTool", "menu", "library"]) {
         assert.ok(d.rects[k], `${k} is on screen`);
+    }
     console.log("window", win, "toolbar", d.rects.toolbar);
 
     await t.test("the title bar and the canvas's top row are on Figma's grid", () => {
@@ -247,7 +252,7 @@ test("title bar row of the drawing window", {
     await t.test(
         "traffic lights stay put while editing and saving (bug: green button jumps)",
         async () => {
-            console.log("traffic light views:\n" + (await bridge("window_info")).trafficLightViews);
+            console.log(`traffic light views:\n${(await bridge("window_info")).trafficLightViews}`);
             await assertLightsInRow("start");
             await bridge("add_elements", {
                 elements: [{ type: "rectangle", x: -400, y: -300, width: 80, height: 60 }],

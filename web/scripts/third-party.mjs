@@ -59,10 +59,12 @@ const FONTS = [
 function packageDir(id) {
     const path = id.split("?")[0].replaceAll("\\", "/");
     const at = path.lastIndexOf("/node_modules/");
-    if (at < 0 || path.startsWith("\0")) return null;
+    if (at < 0 || path.startsWith("\0")) {
+        return null;
+    }
     const rest = path.slice(at + "/node_modules/".length).split("/");
     const depth = rest[0].startsWith("@") ? 2 : 1;
-    return path.slice(0, at) + "/node_modules/" + rest.slice(0, depth).join("/");
+    return `${path.slice(0, at)}/node_modules/${rest.slice(0, depth).join("/")}`;
 }
 
 function licenseText(dir, name) {
@@ -71,13 +73,18 @@ function licenseText(dir, name) {
     // Apache-2.0 asks for a package's NOTICE file to go along too
     const notice = files.find((f) => /^notice(\.(md|txt))?$/i.test(f));
     const extra = notice ? `\n\n${readFileSync(join(dir, notice), "utf8").trim()}` : "";
-    if (file) return readFileSync(join(dir, file), "utf8").trim() + extra;
+    if (file) {
+        return readFileSync(join(dir, file), "utf8").trim() + extra;
+    }
     // licenses/<scope>__<name>.txt, or licenses/<scope>.txt for a whole scope (@radix-ui)
     const candidates = [`${name.replace("/", "__")}.txt`];
-    if (name.startsWith("@")) candidates.push(`${name.split("/")[0]}.txt`);
+    if (name.startsWith("@")) {
+        candidates.push(`${name.split("/")[0]}.txt`);
+    }
     for (const file of candidates) {
-        if (existsSync(join(VENDORED, file)))
+        if (existsSync(join(VENDORED, file))) {
             return readFileSync(join(VENDORED, file), "utf8").trim();
+        }
     }
     throw new Error(
         `third-party notices: no license text for ${name} (add licenses/${name.replace("/", "__")}.txt)`,
@@ -90,11 +97,19 @@ function licenseId(pkg, text) {
         typeof pkg.license === "string"
             ? pkg.license
             : (pkg.license?.type ?? pkg.licenses?.[0]?.type);
-    if (declared) return declared;
+    if (declared) {
+        return declared;
+    }
     const head = text.slice(0, 200);
-    if (/\bMIT License\b/i.test(head)) return "MIT";
-    if (/\bISC License\b/i.test(head)) return "ISC";
-    if (/Apache License,? Version 2\.0/i.test(head)) return "Apache-2.0";
+    if (/\bMIT License\b/i.test(head)) {
+        return "MIT";
+    }
+    if (/\bISC License\b/i.test(head)) {
+        return "ISC";
+    }
+    if (/Apache License,? Version 2\.0/i.test(head)) {
+        return "Apache-2.0";
+    }
     throw new Error(`third-party notices: can't tell the license of ${pkg.name}`);
 }
 
@@ -112,7 +127,9 @@ function collectPackages(moduleIds) {
     const packages = new Map();
     for (const id of moduleIds) {
         const dir = packageDir(id);
-        if (!dir || packages.has(dir)) continue;
+        if (!dir || packages.has(dir)) {
+            continue;
+        }
         const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
         const text = licenseText(dir, pkg.name);
         packages.set(dir, {
@@ -144,12 +161,14 @@ function renderText(packages, fontList) {
     const rule = "-".repeat(78);
     const parts = [`THIRD-PARTY NOTICES\n\n${INTRO}\n`];
     parts.push(`${rule}\nFONTS\n${rule}`);
-    for (const f of fontList)
+    for (const f of fontList) {
         parts.push(`${f.title ?? f.name} (${f.license})\n${f.url}\n\n${f.text}\n\n${rule}`);
+    }
     parts.push(`SOFTWARE\n${rule}`);
-    for (const p of packages)
+    for (const p of packages) {
         parts.push(`${p.name} ${p.version} (${p.license})\n${p.url}\n\n${p.text}\n\n${rule}`);
-    return parts.join("\n\n") + "\n";
+    }
+    return `${parts.join("\n\n")}\n`;
 }
 
 function renderMarkdown(packages, fontList) {

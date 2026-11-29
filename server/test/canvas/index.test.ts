@@ -80,7 +80,7 @@ function startStubApp(leaveUnanswered?: string) {
                         socket.write("{this is not json\n");
                     }
 
-                    socket.write(JSON.stringify({ id, ok: true, result: { method } }) + "\n");
+                    socket.write(`${JSON.stringify({ id, ok: true, result: { method } })}\n`);
                 }
             },
         },

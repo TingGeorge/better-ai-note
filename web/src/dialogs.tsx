@@ -465,6 +465,7 @@ function Segmented(props: {
         <div className="segmented" role="group" aria-label={props.label}>
             {props.options.map(([value, text]) => (
                 <button
+                    type="button"
                     key={value}
                     className="segmented-option"
                     aria-pressed={props.value === value}
@@ -531,7 +532,7 @@ function ClaudeCodeRows(props: { claudeCode: ClaudeCode; model: Settings["model"
                             {alert12("var(--color-status-warn)")}
                             {notReadyWord(state)}
                         </span>
-                        <button className="button" onClick={openSetup}>
+                        <button type="button" className="button" onClick={openSetup}>
                             Open Setup
                         </button>
                     </span>
@@ -542,6 +543,7 @@ function ClaudeCodeRows(props: { claudeCode: ClaudeCode; model: Settings["model"
                     <span className="settings-control location">
                         <span className="settings-path">{claudeCode.displayPath}</span>
                         <button
+                            type="button"
                             className="button"
                             onClick={() => postNative({ type: "chooseClaudeCode" })}
                         >
@@ -794,6 +796,7 @@ function VoiceInputRows(props: {
             <div className="settings-row settings-actions">
                 <TestResultNote result={props.testResult} />
                 <button
+                    type="button"
                     className="button"
                     disabled={props.testPending || !voice.hasKey()}
                     aria-busy={props.testPending}
@@ -877,6 +880,7 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter
                     <div className="setup-buttons">
                         {screen.buttons.includes("chooseLocation") && (
                             <button
+                                type="button"
                                 className="button"
                                 onClick={() => postNative({ type: "chooseClaudeCode" })}
                             >
@@ -885,6 +889,7 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter
                         )}
                         {screen.buttons.includes("checkAgain") && (
                             <button
+                                type="button"
                                 className="button primary"
                                 onClick={() => postNative({ type: "checkClaudeCode" })}
                             >
@@ -892,7 +897,11 @@ function SetupPanel(props: { claudeCode: ClaudeCode; onClose?: () => void; enter
                             </button>
                         )}
                         {screen.buttons.includes("continue") && props.onClose && (
-                            <button className="button primary" onClick={props.onClose}>
+                            <button
+                                type="button"
+                                className="button primary"
+                                onClick={props.onClose}
+                            >
                                 Continue
                             </button>
                         )}
@@ -1065,7 +1074,12 @@ function Dialog(props: {
                         {props.title}
                     </h2>
                     {props.showCloseButton && (
-                        <button className="panel-close" aria-label="Close" onClick={props.onClose}>
+                        <button
+                            type="button"
+                            className="panel-close"
+                            aria-label="Close"
+                            onClick={props.onClose}
+                        >
                             {CloseIcon}
                         </button>
                     )}

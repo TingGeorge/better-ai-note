@@ -156,7 +156,9 @@ export async function loadSession(): Promise<Session> {
         const res = await fetch(new URL("__native__/session", location.href), {
             cache: "no-store",
         });
-        if (!res.ok) return empty;
+        if (!res.ok) {
+            return empty;
+        }
         return { ...empty, ...(await res.json()) };
     } catch {
         return empty;

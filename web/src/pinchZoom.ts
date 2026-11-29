@@ -27,7 +27,9 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
     let cached = false;
 
     const useCachedBitmaps = (value: boolean) => {
-        if (cached === value) return;
+        if (cached === value) {
+            return;
+        }
         cached = value;
         api.updateScene({
             appState: { shouldCacheIgnoreZoom: value },
@@ -39,15 +41,21 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
     const zoomStep = (final = false) => {
         cancelAnimationFrame(frame);
         frame = 0;
-        if (latestScale === null) return;
+        if (latestScale === null) {
+            return;
+        }
         const step = new Event("gesturechange", { cancelable: true }) as GestureEvent;
         step.scale = latestScale;
         latestScale = null;
         passed.add(step);
-        if (!final) useCachedBitmaps(true);
+        if (!final) {
+            useCachedBitmaps(true);
+        }
         document.dispatchEvent(step);
         clearTimeout(restTimer);
-        if (!final) restTimer = setTimeout(() => useCachedBitmaps(false), REST_MS);
+        if (!final) {
+            restTimer = setTimeout(() => useCachedBitmaps(false), REST_MS);
+        }
     };
 
     // Capture on the window runs before Excalidraw's listeners on the document.
@@ -66,7 +74,9 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
     window.addEventListener(
         "gesturechange",
         (e) => {
-            if (passed.has(e)) return;
+            if (passed.has(e)) {
+                return;
+            }
             if (isPanelOpen()) {
                 blockBehindPanel(e);
                 return;
@@ -74,7 +84,9 @@ export function installPinchZoom(api: ExcalidrawImperativeAPI) {
             e.preventDefault();
             e.stopPropagation();
             latestScale = (e as GestureEvent).scale;
-            if (!frame) frame = requestAnimationFrame(() => zoomStep());
+            if (!frame) {
+                frame = requestAnimationFrame(() => zoomStep());
+            }
         },
         true,
     );

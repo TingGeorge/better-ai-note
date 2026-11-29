@@ -148,7 +148,9 @@ export function App({ session }: { session: Session }) {
     const syncAppearance = (appState: { theme: string; viewBackgroundColor: string }) => {
         const home = atHomeRef.current;
         const key = `${appState.theme}|${appState.viewBackgroundColor}|${home}`;
-        if (key === appearanceKey.current) return;
+        if (key === appearanceKey.current) {
+            return;
+        }
         const themeChanged = !appearanceKey.current.startsWith(`${appState.theme}|`);
         appearanceKey.current = key;
         // Export in the theme you're looking at (the export dialog can still switch it).
@@ -201,12 +203,16 @@ export function App({ session }: { session: Session }) {
     });
 
     useEffect(() => {
-        if (!api) return;
+        if (!api) {
+            return;
+        }
         let cancelled = false;
         // Wait until Excalidraw has applied initialData before accepting commands,
         // otherwise the restored scene could overwrite them.
         const waitForLoad = () => {
-            if (cancelled) return;
+            if (cancelled) {
+                return;
+            }
             if (api.getAppState().isLoading) {
                 setTimeout(waitForLoad, 30);
                 return;
@@ -270,6 +276,7 @@ export function App({ session }: { session: Session }) {
                             renderTopRightUI={() => (
                                 <div className="mac-top-actions">
                                     <button
+                                        type="button"
                                         className="mac-library"
                                         aria-label={t.library}
                                         title={t.library}
@@ -281,8 +288,10 @@ export function App({ session }: { session: Session }) {
                                     </button>
                                 </div>
                             )}
-                            onChange={(elements, appState) => {
-                                if (!api || appState.isLoading) return;
+                            onChange={(_elements, appState) => {
+                                if (!api || appState.isLoading) {
+                                    return;
+                                }
                                 syncAppearance(appState);
                                 noteSceneChange(api, session.dirty);
                             }}

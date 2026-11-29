@@ -20,12 +20,14 @@ const osa = (script) => execFileSync("osascript", ["-e", script]).toString().tri
 function bridge(method, params = {}) {
     return new Promise((resolve, reject) => {
         const sock = connect(join(HOME, "bridge.sock"), () =>
-            sock.write(JSON.stringify({ id: 1, method, params }) + "\n"),
+            sock.write(`${JSON.stringify({ id: 1, method, params })}\n`),
         );
         let buf = "";
         sock.on("data", (d) => {
             buf += d;
-            if (!buf.includes("\n")) return;
+            if (!buf.includes("\n")) {
+                return;
+            }
             sock.end();
             const reply = JSON.parse(buf);
             reply.ok ? resolve(reply.result) : reject(new Error(reply.error));
@@ -47,7 +49,9 @@ async function cpuTimes() {
     const out = {};
     for (const line of (await run("ps", ["-A", "-o", "pid=,time=,comm="])).stdout.split("\n")) {
         const m = line.trim().match(/^(\d+)\s+(\S+)\s+(.*)$/);
-        if (!m || !/Invic|WebKit/.test(m[3])) continue;
+        if (!m || !/Invic|WebKit/.test(m[3])) {
+            continue;
+        }
         const [min, sec] = m[2].split(":");
         out[m[1]] = { name: m[3].split("/").pop(), cpu: Number(min) * 60 + Number(sec) };
     }
@@ -57,7 +61,9 @@ async function cpuTimes() {
 let powermetrics = true;
 /** Activity Monitor's "Energy Impact" per process over the sample, when powermetrics works here. */
 async function energyImpact(ms) {
-    if (!powermetrics) return sleep(ms).then(() => null);
+    if (!powermetrics) {
+        return sleep(ms).then(() => null);
+    }
     try {
         const { stdout } = await run(
             "sudo",
@@ -78,7 +84,7 @@ async function energyImpact(ms) {
         const header = lines.find((l) => /^Name\s+ID/.test(l));
         return [header, ...lines.filter((l) => /Invic|WebKit|^ALL_TASKS/.test(l))].filter(Boolean);
     } catch (e) {
-        console.log("  (powermetrics not available: " + String(e.message).split("\n")[0] + ")");
+        console.log(`  (powermetrics not available: ${String(e.message).split("\n")[0]})`);
         powermetrics = false;
         return null;
     }
@@ -106,7 +112,9 @@ async function measure(label, action) {
         `  traffic lights: ${win1.trafficLightPasses - win0.trafficLightPasses} passes, ` +
             `${win1.trafficLightMoves - win0.trafficLightMoves} moves`,
     );
-    if (energy) console.log(energy.map((l) => "  | " + l).join("\n"));
+    if (energy) {
+        console.log(energy.map((l) => `  | ${l}`).join("\n"));
+    }
 }
 
 const mouse = (...args) => run(MOUSE, args.map(String));
@@ -159,7 +167,7 @@ for (let i = 0; i < 400; i++) {
         label: { text: `node ${i}` },
     });
 }
-for (let i = 0; i < 150; i++)
+for (let i = 0; i < 150; i++) {
     elements.push({
         type: "arrow",
         x: (i % 25) * 160 + 120,
@@ -169,6 +177,7 @@ for (let i = 0; i < 150; i++)
             [40, 0],
         ],
     });
+}
 for (let i = 0; i < 50; i++) {
     const points = Array.from({ length: 40 }, (_, k) => [k * 3, Math.sin(k / 4) * 20]);
     elements.push({ type: "line", x: (i % 10) * 150, y: 2000 + Math.floor(i / 10) * 80, points });

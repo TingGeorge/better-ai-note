@@ -186,7 +186,9 @@ const libraryKey = (items: readonly unknown[]) =>
 
 export function saveLibrary(items: readonly unknown[]) {
     const key = libraryKey(items);
-    if (key === lastLibrary) return;
+    if (key === lastLibrary) {
+        return;
+    }
     lastLibrary = key;
     // "Add to library" on a frame copies its children, a locked one with the request's lock.
     // ponytail: only the saved library is cleaned; the page's own copy keeps the lock until reload.
@@ -198,7 +200,9 @@ export function saveLibrary(items: readonly unknown[]) {
 
 function setLibrary(api: Api, p: Params) {
     const items = JSON.parse(p.items);
-    if (!Array.isArray(items)) throw new Error("`items` must be a JSON array");
+    if (!Array.isArray(items)) {
+        throw new Error("`items` must be a JSON array");
+    }
     lastLibrary = libraryKey(items);
     api.updateLibrary({ libraryItems: items, merge: false });
     return {};
@@ -275,7 +279,9 @@ const ARROW_DEFAULTS: Params = {
 function randomId() {
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let id = "";
-    for (let i = 0; i < 20; i++) id += chars[Math.floor(Math.random() * chars.length)];
+    for (let i = 0; i < 20; i++) {
+        id += chars[Math.floor(Math.random() * chars.length)];
+    }
     return id;
 }
 
@@ -331,9 +337,13 @@ function edgePoint(e: El, tx: number, ty: number, gap: number): [number, number]
     const hw = Math.max(e.width / 2, 1);
     const hh = Math.max(e.height / 2, 1);
     let t: number;
-    if (e.type === "ellipse") t = 1 / Math.sqrt((ux / hw) ** 2 + (uy / hh) ** 2);
-    else if (e.type === "diamond") t = 1 / (Math.abs(ux) / hw + Math.abs(uy) / hh);
-    else t = Math.min(ux ? hw / Math.abs(ux) : Infinity, uy ? hh / Math.abs(uy) : Infinity);
+    if (e.type === "ellipse") {
+        t = 1 / Math.sqrt((ux / hw) ** 2 + (uy / hh) ** 2);
+    } else if (e.type === "diamond") {
+        t = 1 / (Math.abs(ux) / hw + Math.abs(uy) / hh);
+    } else {
+        t = Math.min(ux ? hw / Math.abs(ux) : Infinity, uy ? hh / Math.abs(uy) : Infinity);
+    }
     return [cx + ux * (t + gap), cy + uy * (t + gap)];
 }
 
@@ -396,7 +406,9 @@ function layoutBoundText(text: El, container: El): { text: El; container: El } {
     }
     const factor = container.type === "ellipse" ? Math.SQRT2 : container.type === "diamond" ? 2 : 1;
     const needed = text.height * factor + 10;
-    if (container.height < needed) container = { ...container, height: needed };
+    if (container.height < needed) {
+        container = { ...container, height: needed };
+    }
 
     // Placed as Excalidraw's computeBoundTextPosition places it: in the box its getContainerCoords,
     // getBoundTextMaxWidth and getBoundTextMaxHeight give (smaller in round and pointed shapes).
@@ -487,18 +499,34 @@ function summarize(e: El, byId: Map<string, El>) {
         }
     }
     const arrows = e.boundElements?.filter((b: El) => b.type === "arrow").map((b: El) => b.id);
-    if (arrows?.length) s.arrowIds = arrows;
-    if (e.groupIds?.length) s.groupIds = e.groupIds;
-    if (e.frameId) s.frameId = e.frameId;
-    if (e.type === "frame" || e.type === "magicframe") s.name = e.name;
-    if (e.type === "image") s.fileId = e.fileId;
-    if (e.link) s.link = e.link;
-    if (e.locked) s.locked = true;
+    if (arrows?.length) {
+        s.arrowIds = arrows;
+    }
+    if (e.groupIds?.length) {
+        s.groupIds = e.groupIds;
+    }
+    if (e.frameId) {
+        s.frameId = e.frameId;
+    }
+    if (e.type === "frame" || e.type === "magicframe") {
+        s.name = e.name;
+    }
+    if (e.type === "image") {
+        s.fileId = e.fileId;
+    }
+    if (e.link) {
+        s.link = e.link;
+    }
+    if (e.locked) {
+        s.locked = true;
+    }
     return s;
 }
 
 function sceneBounds(elements: El[]) {
-    if (!elements.length) return null;
+    if (!elements.length) {
+        return null;
+    }
     const [minX, minY, maxX, maxY] = getCommonBounds(elements);
     return { x: r1(minX), y: r1(minY), width: r1(maxX - minX), height: r1(maxY - minY) };
 }
@@ -511,7 +539,7 @@ function createdSummary(elements: El[]) {
 }
 
 function zoomToFit(api: Api, target?: El[]) {
-    api.scrollToContent(target && target.length ? target : undefined, {
+    api.scrollToContent(target?.length ? target : undefined, {
         fitToContent: true,
         animate: false,
     });
@@ -557,7 +585,7 @@ function handDrawnFont(fontFamily: unknown) {
     return fontFamily === 1 ? FONT_FAMILY.Excalifont : fontFamily;
 }
 
-function addElements(api: Api, p: Params) {
+function addElements(_api: Api, p: Params) {
     const skeletons: El[] = p.elements;
     if (!Array.isArray(skeletons) || skeletons.length === 0) {
         throw new Error("`elements` must be a non-empty array");
@@ -586,11 +614,13 @@ function addElements(api: Api, p: Params) {
             }
             usedIds.add(id);
         }
-        if (s.type === "text" && typeof s.text !== "string")
+        if (s.type === "text" && typeof s.text !== "string") {
             throw new Error("text elements need `text`");
+        }
         s.fontFamily = handDrawnFont(s.fontFamily);
-        if (s.label && typeof s.label === "object")
+        if (s.label && typeof s.label === "object") {
             s.label.fontFamily = handDrawnFont(s.label.fontFamily);
+        }
 
         // Every element gets an id here: they are found again after the conversion, and put back in
         // the order given.
@@ -645,14 +675,18 @@ function addElements(api: Api, p: Params) {
             );
         }
         for (const id of [startId, endId]) {
-            if (!id) continue;
+            if (!id) {
+                continue;
+            }
             const target = known.get(id);
-            if (!target)
+            if (!target) {
                 throw new Error(
                     `arrow ${s.id ? `"${s.id}" ` : ""}references unknown element "${id}"`,
                 );
-            if (!BINDABLE.has(target.type))
+            }
+            if (!BINDABLE.has(target.type)) {
                 throw new Error(`arrows can't attach to a ${target.type} ("${id}")`);
+            }
             refuseLabel(target, known);
         }
         const { start, end, ...rest } = s;
@@ -661,12 +695,14 @@ function addElements(api: Api, p: Params) {
         const explicit =
             typeof s.x === "number" && typeof s.y === "number" && Array.isArray(s.points);
         if (!explicit) {
-            if (!startId || !endId)
+            if (!startId || !endId) {
                 throw new Error("an arrow bound at only one end needs explicit x, y and points");
-            if (startId === endId)
+            }
+            if (startId === endId) {
                 throw new Error(
                     "an arrow from an element to itself needs explicit x, y and points",
                 );
+            }
             geometry = route(known.get(startId), known.get(endId));
         }
         second.push({ ...rest, ...geometry, id, type: "arrow" });
@@ -701,16 +737,20 @@ function addElements(api: Api, p: Params) {
             ["startBinding", b.startId],
             ["endBinding", b.endId],
         ] as const) {
-            if (!targetId) continue;
+            if (!targetId) {
+                continue;
+            }
             arrow = { ...arrow, [end]: { elementId: targetId, focus: 0, gap: ARROW_GAP } };
             const ref = { id: b.id, type: "arrow" };
             const target = created.get(targetId);
-            if (target)
+            if (target) {
                 created.set(targetId, {
                     ...target,
                     boundElements: [...(target.boundElements ?? []), ref],
                 });
-            else extraBound.set(targetId, [...(extraBound.get(targetId) ?? []), ref]);
+            } else {
+                extraBound.set(targetId, [...(extraBound.get(targetId) ?? []), ref]);
+            }
         }
         created.set(b.id, arrow);
     }
@@ -795,8 +835,9 @@ function addElements(api: Api, p: Params) {
 
 async function addMermaid(_api: Api, p: Params) {
     const draft = requireDraft();
-    if (typeof p.definition !== "string" || !p.definition.trim())
+    if (typeof p.definition !== "string" || !p.definition.trim()) {
         throw new Error("`definition` is required");
+    }
     const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
     const fontSize = typeof p.font_size === "number" ? p.font_size : 16;
     let parsed;
@@ -851,10 +892,11 @@ const UPDATABLE = [
     "groupIds",
 ];
 
-function updateElements(api: Api, p: Params) {
+function updateElements(_api: Api, p: Params) {
     const updates: Params[] = p.updates;
-    if (!Array.isArray(updates) || updates.length === 0)
+    if (!Array.isArray(updates) || updates.length === 0) {
         throw new Error("`updates` must be a non-empty array");
+    }
     const draft = requireDraft();
     const all = draft.elements;
     const cur = new Map<string, El>(all.map((e) => [e.id, e]));
@@ -872,7 +914,9 @@ function updateElements(api: Api, p: Params) {
 
     for (const u of updates) {
         let el = u && typeof u.id === "string" ? cur.get(u.id) : undefined;
-        if (!el || el.isDeleted) throw new Error(`no element with id "${u?.id}"`);
+        if (!el || el.isDeleted) {
+            throw new Error(`no element with id "${u?.id}"`);
+        }
         refuseLabel(el, cur);
 
         // `label` may be the text, or an object as get_scene lists it: the text and the label's style.
@@ -898,7 +942,11 @@ function updateElements(api: Api, p: Params) {
         }
 
         const patch: Params = {};
-        for (const k of UPDATABLE) if (k in u) patch[k] = u[k];
+        for (const k of UPDATABLE) {
+            if (k in u) {
+                patch[k] = u[k];
+            }
+        }
 
         // Fields given back as get_scene listed them are no change and keep their exact value: rounded,
         // a shape would move a little and its arrows would be routed again; a listed Virgil font (1)
@@ -912,7 +960,9 @@ function updateElements(api: Api, p: Params) {
                 delete patch[k];
             }
         }
-        if ("fontFamily" in patch) patch.fontFamily = handDrawnFont(patch.fontFamily);
+        if ("fontFamily" in patch) {
+            patch.fontFamily = handDrawnFont(patch.fontFamily);
+        }
 
         const canHoldLabel =
             el.type === "text" || LABEL_CONTAINERS.has(el.type) || !!boundTextOf(el, cur);
@@ -1081,13 +1131,21 @@ function updateElements(api: Api, p: Params) {
             delete patch.fontSize;
             delete patch.fontFamily;
         }
-        if ("points" in patch) Object.assign(patch, sizeFromPoints(patch.points));
+        if ("points" in patch) {
+            Object.assign(patch, sizeFromPoints(patch.points));
+        }
         const dx = "x" in patch ? patch.x - el.x : 0;
         const dy = "y" in patch ? patch.y - el.y : 0;
         put(el.id, patch);
-        if ("x" in patch || "y" in patch) explicitlyPlaced.add(el.id);
-        if (dx || dy) moved.set(el.id, [dx, dy]);
-        if ("width" in patch || "height" in patch || "points" in patch) relayout.add(el.id);
+        if ("x" in patch || "y" in patch) {
+            explicitlyPlaced.add(el.id);
+        }
+        if (dx || dy) {
+            moved.set(el.id, [dx, dy]);
+        }
+        if ("width" in patch || "height" in patch || "points" in patch) {
+            relayout.add(el.id);
+        }
 
         if (newText !== undefined) {
             const target = el.type === "text" ? el : boundTextOf(el, cur);
@@ -1099,11 +1157,14 @@ function updateElements(api: Api, p: Params) {
             if (textChanged) {
                 put(target.id, { text: newText, originalText: newText });
                 refreshText.add(target.id);
-                if (target.containerId) relayout.add(target.containerId);
+                if (target.containerId) {
+                    relayout.add(target.containerId);
+                }
             }
         }
-        if (el.type === "text" && ("fontSize" in patch || "fontFamily" in patch))
+        if (el.type === "text" && ("fontSize" in patch || "fontFamily" in patch)) {
             refreshText.add(el.id);
+        }
     }
 
     // Arrows follow the shapes they are attached to (shape id -> how far it moved). Returns the
@@ -1225,7 +1286,9 @@ function updateElements(api: Api, p: Params) {
         for (const id of refreshText) {
             const t = cur.get(id);
             subset.push(t);
-            if (t.containerId && cur.get(t.containerId)) subset.push(cur.get(t.containerId));
+            if (t.containerId && cur.get(t.containerId)) {
+                subset.push(cur.get(t.containerId));
+            }
         }
         // refreshDimensions is skipped unless repairBindings is set (Excalidraw 0.18.1). The repairs
         // only touch the restored copies, and only text and size are copied back from them.
@@ -1243,7 +1306,9 @@ function updateElements(api: Api, p: Params) {
     for (const id of relayout) {
         const container = cur.get(id);
         const label = container && boundTextOf(container, cur);
-        if (!label) continue;
+        if (!label) {
+            continue;
+        }
         const res = layoutBoundText(label, container);
         put(label.id, res.text);
         if (res.container !== container) {
@@ -1273,25 +1338,37 @@ function updateElements(api: Api, p: Params) {
     return { updated: updates.map((u) => summarize(byId.get(u.id), byId)) };
 }
 
-function deleteElements(api: Api, p: Params) {
+function deleteElements(_api: Api, p: Params) {
     const ids: string[] = p.ids;
-    if (!Array.isArray(ids) || ids.length === 0) throw new Error("`ids` must be a non-empty array");
+    if (!Array.isArray(ids) || ids.length === 0) {
+        throw new Error("`ids` must be a non-empty array");
+    }
     const draft = requireDraft();
     const all = draft.elements;
     const byId = new Map(all.map((e) => [e.id, e]));
     const doomed = new Set<string>();
     for (const id of ids) {
         const el = byId.get(id);
-        if (!el || el.isDeleted) throw new Error(`no element with id "${id}"`);
+        if (!el || el.isDeleted) {
+            throw new Error(`no element with id "${id}"`);
+        }
         doomed.add(id);
         const label = boundTextOf(el, byId);
-        if (label) doomed.add(label.id);
+        if (label) {
+            doomed.add(label.id);
+        }
     }
     const next = all.map((e) => {
-        if (doomed.has(e.id)) return newElementWith(e, { isDeleted: true });
+        if (doomed.has(e.id)) {
+            return newElementWith(e, { isDeleted: true });
+        }
         const patch: Params = {};
-        if (e.startBinding && doomed.has(e.startBinding.elementId)) patch.startBinding = null;
-        if (e.endBinding && doomed.has(e.endBinding.elementId)) patch.endBinding = null;
+        if (e.startBinding && doomed.has(e.startBinding.elementId)) {
+            patch.startBinding = null;
+        }
+        if (e.endBinding && doomed.has(e.endBinding.elementId)) {
+            patch.endBinding = null;
+        }
         // What was in a deleted frame stays, out of the frame, as Excalidraw's own delete leaves it.
         if (e.frameId && doomed.has(e.frameId)) {
             patch.frameId = null;
@@ -1317,7 +1394,9 @@ function clearCanvas(api: Api) {
 
 async function exportImage(api: Api, p: Params) {
     const format = p.format ?? "png";
-    if (format !== "png" && format !== "svg") throw new Error('`format` must be "png" or "svg"');
+    if (format !== "png" && format !== "svg") {
+        throw new Error('`format` must be "png" or "svg"');
+    }
     const draft = requireDraft();
     let elements = draftElements(draft);
     if (Array.isArray(p.element_ids) && p.element_ids.length) {
@@ -1326,7 +1405,9 @@ async function exportImage(api: Api, p: Params) {
             (e) => ids.has(e.id) || (e.containerId && ids.has(e.containerId)),
         );
     }
-    if (!elements.length) throw new Error("nothing to export: the canvas (or selection) is empty");
+    if (!elements.length) {
+        throw new Error("nothing to export: the canvas (or selection) is empty");
+    }
     const appState = {
         ...api.getAppState(),
         exportBackground: p.background ?? true,
@@ -1371,7 +1452,9 @@ async function exportImage(api: Api, p: Params) {
 }
 
 async function loadSceneJson(api: Api, p: Params) {
-    if (typeof p.json !== "string") throw new Error("`json` is required");
+    if (typeof p.json !== "string") {
+        throw new Error("`json` is required");
+    }
     const data = await loadFromBlob(
         new Blob([p.json], { type: "application/json" }),
         api.getAppState(),
@@ -1396,7 +1479,9 @@ async function loadSceneJson(api: Api, p: Params) {
         setDirty(true);
         unsavedSince = undefined;
         scheduleAutosave();
-    } else markLoaded(api, data.appState);
+    } else {
+        markLoaded(api, data.appState);
+    }
     return { elementCount: liveElements(api).length };
 }
 
@@ -1621,9 +1706,15 @@ function pressKey(
  */
 function isEditingText() {
     const a = document.activeElement as HTMLElement | null;
-    if (!a) return false;
-    if (isEmptyAiField(a)) return false;
-    if (a.isContentEditable || a.tagName === "TEXTAREA") return true;
+    if (!a) {
+        return false;
+    }
+    if (isEmptyAiField(a)) {
+        return false;
+    }
+    if (a.isContentEditable || a.tagName === "TEXTAREA") {
+        return true;
+    }
     return (
         a.tagName === "INPUT" &&
         !["checkbox", "radio", "range", "button", "submit"].includes((a as HTMLInputElement).type)
@@ -1653,22 +1744,31 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
  * system pasteboard; Paste gets the pasteboard's text / image from the app.
  */
 async function editCommand(_api: Api, p: Params) {
-    if (isEditingText()) return { native: true };
+    if (isEditingText()) {
+        return { native: true };
+    }
     // Paste stays in the AI input's empty field: the user often pastes a question there. The app
     // then runs WebKit's own paste (`native`) even though editState.textEditing is false.
-    if (p.action === "paste" && isEmptyAiField(document.activeElement)) return { native: true };
+    if (p.action === "paste" && isEmptyAiField(document.activeElement)) {
+        return { native: true };
+    }
     // A Settings or Setup check panel covers the canvas: the menu must not change the drawing behind it.
-    if (isPanelOpen()) return { native: true };
+    if (isPanelOpen()) {
+        return { native: true };
+    }
     // The AI input's empty field: the command goes to the canvas, and the keyboard back to the field
     // after it, so the next question can be typed.
     const emptyAiField = isEmptyAiField(document.activeElement) ? document.activeElement : null;
     // The AI input has the keyboard outside its text field (the Stop button while recording): the
     // menu does nothing, so it neither reaches the canvas nor pulls the focus out of the input.
-    if (!emptyAiField && document.activeElement?.closest(".ai-input")) return {};
+    if (!emptyAiField && document.activeElement?.closest(".ai-input")) {
+        return {};
+    }
     // Excalidraw only takes clipboard events while it has the focus…
     const container = document.querySelector<HTMLElement>(".excalidraw-container");
-    if (container && !container.contains(document.activeElement))
+    if (container && !container.contains(document.activeElement)) {
         container.focus({ preventScroll: true });
+    }
     try {
         return await runEditCommand(p);
     } finally {
@@ -1712,7 +1812,9 @@ async function runEditCommand(p: Params) {
                 );
                 await tick(60); // Excalidraw fills the clipboard asynchronously
             } finally {
-                if (clipboard) delete (clipboard as any).writeText;
+                if (clipboard) {
+                    delete (clipboard as any).writeText;
+                }
             }
             // The request's lock is not part of what the user copies.
             const copied = data.types.map((t) => [t, clipboardWithoutRequestLock(data.getData(t))]);
@@ -1730,7 +1832,9 @@ async function runEditCommand(p: Params) {
                 );
             }
             const data = new DataTransfer();
-            if (typeof p.text === "string") data.setData("text/plain", p.text);
+            if (typeof p.text === "string") {
+                data.setData("text/plain", p.text);
+            }
             if (typeof p.image === "string") {
                 const bytes = Uint8Array.from(atob(p.image), (c) => c.charCodeAt(0));
                 data.items.add(new File([bytes], "image.png", { type: "image/png" }));
@@ -1774,7 +1878,9 @@ export function watchEditState(api: Api) {
     };
     let pending = false;
     const schedule = () => {
-        if (pending) return;
+        if (pending) {
+            return;
+        }
         pending = true;
         queueMicrotask(() => {
             pending = false;
@@ -1817,7 +1923,9 @@ function viewCommand(api: Api, p: Params) {
             break;
         }
         case "toggleLibrary":
-            if (!isPanelOpen()) api.toggleSidebar({ name: "default", tab: "library" });
+            if (!isPanelOpen()) {
+                api.toggleSidebar({ name: "default", tab: "library" });
+            }
             break;
         // View > Show / Hide Sidebar (⌃⌘S): the title bar's own toggle (shell.tsx). Home has none
         // (the shell also disables the item there): nothing happens.
@@ -1904,7 +2012,9 @@ export function watchSystemAppearance(api: Api) {
 /** How the canvas background looks on screen (dark theme inverts it like Excalidraw's CSS filter). */
 export function displayedBackground(hex: string, theme: string): string {
     const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-    if (!m) return theme === "dark" ? "#121212" : "#ffffff";
+    if (!m) {
+        return theme === "dark" ? "#121212" : "#ffffff";
+    }
     let [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255);
     if (theme === "dark") {
         // invert(93%) then hue-rotate(180deg), as in Excalidraw's --theme-filter
@@ -1927,7 +2037,9 @@ export function installBridge(api: Api) {
         async handle(method: string, params: string) {
             try {
                 const op = ops[method];
-                if (!op) throw new Error(`unknown method "${method}"`);
+                if (!op) {
+                    throw new Error(`unknown method "${method}"`);
+                }
                 const result = await op(api, params ? JSON.parse(params) : {});
                 return JSON.stringify({ ok: true, result: result ?? {} });
             } catch (e: any) {
