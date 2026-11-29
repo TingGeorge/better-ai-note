@@ -19,9 +19,10 @@ defaults:
     shell: bash
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Only pull requests: every commit pushed to main gets its own result, even pushed in a row
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A pull request's new push cancels its older run; every commit pushed to main has a group of its
+  # own (its sha), so pushes in a row each get a result
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 env:
   BUN_VERSION: "1.4.0"
@@ -255,9 +256,7 @@ jobs:
           SH
           chmod +x ~/.local/bin/claude
 
-      # ui-mac.test.mjs needs a note open with a few shapes in its drawing (see its header). The
-      # folder is named "diagram" because exports are named after the note folder and the test
-      # expects "diagram".
+      # ui-mac.test.mjs needs a note open with a few shapes in its drawing (see its header).
       - id: launch
         name: Open a note in the app
         run: |

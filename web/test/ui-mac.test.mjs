@@ -268,9 +268,14 @@ test("title bar row of the drawing window", {
             );
             await assertLightsInRow("edited");
 
-            // Autosave may save before ⌘S does (2 s after the edit): either way it ends saved
+            // Autosave may save before ⌘S does (2 s after the edit), so this does not tell which
+            // of the two saved it
             osa('tell application "System Events" to keystroke "s" using command down');
-            await waitUntil(async () => !(await bridge("status")).dirty, 4000, "saved with ⌘S");
+            await waitUntil(
+                async () => !(await bridge("status")).dirty,
+                4000,
+                "saved (by ⌘S or autosave)",
+            );
             await assertLightsInRow("saved");
             clickMenu("Edit", "Select All"); // the properties panel appears
             await assertLightsInRow("shapes selected");

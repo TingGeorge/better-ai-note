@@ -275,7 +275,6 @@
 還沒做的：
 
 - **在真的 App 裡看畫面、對照 Figma。** 需要螢幕解鎖。到現在所有的 Figma 對照都是無頭 Chrome 的畫面（`docs/figma/built/`）。沒在 App 裡做過的操作：新筆記的存檔視窗、關閉鈕／⌘W 收起視窗再從 Dock 回到首頁、自動存檔（切換筆記、⌘W、結束時不再問；資料夾不見時的提示）、從 Finder 點兩下開啟、語音、STT 的 Test。
-- `web/test/` 的 `*-mac*` 測試（只能在 CI 跑）標了 `// TODO: rewrite` 的地方還沒改寫；`ui-mac.test.mjs` 的「Dark Mode」選單（現在是 View › Theme）也要改。CI 的 `real-app` 在改好之前一直是紅的（見「環境」的「CI」）。
 - `docs/excalidraw/` 裡三張圖的原始檔還是舊的標籤（`backend-components`、`backend-generate-flow`、`request-flow`）。
 
 實測時發現、沒改的：
@@ -607,25 +606,22 @@ GitHub 沒有 `macos-27` 這個標籤：macOS 27 只在「Xcode 27」映像裡�
 
 - `INVIC_HOME=/tmp/invic-ci`（socket 路徑要短）。
 - 假的 `~/.local/bin/claude`：只回答 `--version`（2.1.400）和 `auth status --json`（已登入）。沒有 Claude Code 時 App 一啟動就開 Setup check，而且找到之前關不掉（設計如此），蓋住畫布，所有點擊都點在它上面。真 App 的測試不送 AI 請求。
-- 筆記資料夾叫 `diagram`（`ui-mac.test.mjs` 檢查匯出的名字是 "diagram"，匯出用資料夾的名字），畫布是 `docs/excalidraw/agent-sdk.excalidraw` 的副本。
-- runner 的螢幕只有 1024×768，App 的視窗一開就塞滿；測試前縮成 960×600、放在 (20, 40)。
+- 筆記資料夾叫 `diagram`，畫布是 `docs/excalidraw/agent-sdk.excalidraw` 的副本（`ui-mac.test.mjs` 檢查匯出的名字和打開的資料夾一樣）。
+- runner 的螢幕只有 1024×768，App 的視窗一開就塞滿；測試前縮成 960×600、放在 (20, 40)。macOS 拖視窗時會在螢幕邊緣擋住它：這個位置往右只剩 44 pt，所以拖標題列的測試只拖 (30, 50)（以前拖 (120, 60)，視窗只移了 (84, 60)，就是被右邊緣擋住；CI 上試過，兩種 runner 都是 (30, 50) 剛好、(120, 60) 只到 (84, 60)，不是 App 的問題）。
+- 畫布工具（`add_elements` 等）只在 AI 請求中能用，真 App 的測試不送 AI 請求：`ui-mac.test.mjs` 用 Edit 選單改畫布；`emoji-mac.mjs`、`energy-mac.mjs` 把要用的畫布寫成另一份筆記，用 `open -a` 打開，最後再打開原來的筆記。不受限的 bridge 方法：`status`、`diagnostics`、`window_info`、`zoom_to_fit`。
+- Settings 是頁面裡的面板，bridge 和輔助使用的樹都看不到它；`ui-mac.test.mjs` 9 從它的行為判斷：面板開著時 Export Image… 不會打開，⌘W 關面板不關筆記。
 - 權限：兩種 runner 上 runner 的程序都已經有 Accessibility（`AXIsProcessTrusted` 是 true），`osascript` 控制 System Events、`mouse.swift` 送出的滑鼠事件都有效。沒有的話那一步會直接失敗並說原因。
-- 之後：截圖、bridge 的 `diagnostics`、`ax-tree.swift` 的輸出（只印出來，不檢查），再確認 SIGTERM 後 Invic 和 `invic-server` 都結束了。截圖等上傳成 artifact `real-app-screens-<runner>`（留 7 天）。
-- `energy-mac.mjs` 是報告不是檢查（它自己的說明），失敗只出 warning。
+- 之後：截圖、bridge 的 `diagnostics`、`ax-tree.swift` 的輸出（只印出來，不檢查），再確認 `invic-server` 有在跑、SIGTERM 後 Invic 和 `invic-server` 都結束了。截圖等上傳成 artifact `real-app-screens-<runner>`（留 7 天）。也上傳 `$INVIC_HOME/Logs/*.jsonl`，但伺服器只在 AI 請求結束時寫 log，CI 不送請求，所以一直是空的。
+- `emoji-mac.mjs` 只截一張放大的圖（`emoji-zoom.png`）給人看，沒有量清不清楚。`energy-mac.mjs` 是報告不是檢查（它自己的說明），失敗只出 warning。
 
 **已知的紅燈和限制（2026-11-29）**
 
-- `real-app` 一直是紅的，因為測試舊了（兩種 macOS 都一樣）：
-  - `ui-mac.test.mjs` 7（traffic lights while editing）、`emoji-mac.mjs`、`energy-mac.mjs`：`add_elements` 在 AI 請求之外被拒絕（`TODO: rewrite`）。
-  - `ui-mac.test.mjs` 9：Settings 已經不是視窗了（`TODO: rewrite`）。
-  - `ui-mac.test.mjs` 8：找 View 選單的「Dark Mode」，現在是 View › Theme › Dark。**這個沒有標 `TODO: rewrite`，這次才發現。**
-  - `ui-mac.test.mjs` 4（拖標題列移動視窗）：往右下拖 (120, 60)，視窗只移了 (84, 60)，兩種 macOS 都一樣，視窗縮小後的 4 次 CI 都一樣（縮小前視窗塞滿螢幕，只移了 (82, 2)）。原因沒查出來（`TitlebarDragArea` 在 mouseDown 時直接 `performDrag`）；可能是 App 的問題，也可能是 runner。
-  - 通過的：標題列的位置和 Figma 的格線、點工具、Library 開關、Edit 選單（全選、複製、貼上、⌘V、Undo）、File › Export Image…。
+- `real-app` 兩種 runner 都綠了（2026-11-29，`ci-fix/real-app` 上兩次 CI）：舊的測試改寫成現在的行為（見上面「`real-app` 怎麼準備」）。
 - `web` 兩種 macOS 上都會紅（每次失敗的子測試不一定一樣）：前 7 次 CI 裡 `xcode-27` 紅了 6 次，`macos-26` 紅了 3 次；本機整套跑過一次 250/250（Chromium headless shell），「startup shell and session」那組在本機又跑了 8 次（Chrome 5 次、headless shell 3 次）也都過，其他失敗的那幾組沒有單獨重跑。CI 不重跑：
   - 「launched into a note: the app's order of messages never shows Home」：看到 1 幀 Home。`xcode-27` 上 4 次、`macos-26` 上 2 次（每次 1 幀）。**可能是真的問題**（慢的機器上啟動時閃一下 Home），要使用者決定；沒查證。
   - 量時間的（像是不穩定的測試）：「a long name … scrolls on hover」（位置已經回到 0，class 還是 `fade-both`）、「the header stays while the list scrolls; a hairline only while scrolled」（一開始就有細線）、「Cancel while the screenshot is taken」（3 秒內沒等到提示）、「a result nobody waits for is ignored」。之後改成等條件而不是固定時間。
 - `server`：`get_scene_output_given_back_to_add_elements_draws_the_same_elements` 在 `macos-26` 失敗過一次（文字寬 82.4 和 114.8，像是字型還沒載入就量了），本機 6 次都過。沒有重跑。
-- `xcode-27`（macOS 27）上截圖裡 Invic 的視窗是空白的，但頁面在動（點擊、`diagnostics` 都正常）；`macos-26` 上同樣的步驟截得到畫面。拿 Safari 開一頁本機的 HTML 當對照，兩種 runner 上 Safari 的頁面都是空白，所以沒有結論（那一步拿掉了）。macOS 27 上靠截圖的檢查都沒驗證；使用者自己的 Mac 是 macOS 27，如果他那邊畫面正常，就多半是 runner 的問題。
+- `xcode-27`（macOS 27）上截圖裡 Invic 視窗的網頁內容是空白的，但頁面在動（點擊、`diagnostics` 都正常，測試都過）；`macos-26` 上同樣的步驟截得到畫面。不是權限：兩種 runner 上 `CGPreflightScreenCaptureAccess` 都是 true（Accessibility 那一步會印出來）。截圖裡視窗的框、紅綠燈、選單列、Dock，連 Settings 面板的捲軸都看得到，只有網頁內容是白的，而且一分鐘內每張都這樣，所以也不像是太早截。原因沒查證（猜是 macOS 27 runner 的虛擬螢幕截不到 WebKit 的網頁內容）。拿 Safari 開一頁本機的 HTML 當對照時，兩種 runner 上 Safari 的頁面都是空白。macOS 27 上靠截圖的檢查都沒驗證；使用者自己的 Mac 是 macOS 27，如果他那邊畫面正常，就多半是 runner 的問題。
 - `macos-26` 的截圖裡畫布上的字是襯線字，匯出預覽是正確的字型。沒查證（可能只是截圖時字型還沒載入）。
 - 遠端的雲端分支 `claude/wonderful-ritchie-9g02hh`（舊的 CI、舊筆記）使用者說放棄，不要管。
 
