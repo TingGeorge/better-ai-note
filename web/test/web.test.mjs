@@ -28,7 +28,7 @@ test("interface language is always English", async (t) => {
 
     assert.equal(await h.page.evaluate(() => document.documentElement.lang), "en");
     assert.equal(
-        await h.page.evaluate(() => document.querySelector(".ai-input input").placeholder),
+        await h.page.evaluate(() => document.querySelector(".ai-input textarea").placeholder),
         "Ask AI…",
     );
 });
@@ -4483,7 +4483,7 @@ test("AI requests", async (t) => {
      */
     const openInput = async () => {
         if (await exists(".ai-input")) {
-            await p.click(".ai-input input");
+            await p.click(".ai-input textarea");
             await p.keyboard.press("ControlOrMeta+a");
         } else {
             await p.click(".ai-button");
@@ -4505,7 +4505,7 @@ test("AI requests", async (t) => {
         p.evaluate(
             (key) =>
                 document
-                    .querySelector(".ai-input input")
+                    .querySelector(".ai-input textarea")
                     .dispatchEvent(
                         new KeyboardEvent("keydown", { key, isComposing: true, bubbles: true }),
                     ),
@@ -4533,12 +4533,12 @@ test("AI requests", async (t) => {
             await waitFor(() => exists(".ai-input"), 3000, "input");
             await settled(p, ".ai-input");
             const input = await p.evaluate(() => ({
-                placeholder: document.querySelector(".ai-input input").placeholder,
-                label: document.querySelector(".ai-input input").getAttribute("aria-label"),
+                placeholder: document.querySelector(".ai-input textarea").placeholder,
+                label: document.querySelector(".ai-input textarea").getAttribute("aria-label"),
                 expanded: document.querySelector(".ai-button").getAttribute("aria-expanded"),
                 chip: !!document.querySelector(".ai-chip"),
                 sendDisabled: document.querySelector(".ai-send").disabled,
-                focused: document.activeElement === document.querySelector(".ai-input input"),
+                focused: document.activeElement === document.querySelector(".ai-input textarea"),
                 centre: (() => {
                     const r = document.querySelector(".ai-input").getBoundingClientRect();
                     return [r.x + r.width / 2, 800 - 26 - r.bottom, r.width, r.height];
@@ -4562,7 +4562,7 @@ test("AI requests", async (t) => {
             await p.click(".ai-icon-button[aria-label='Voice input']");
             assert.equal(await exists(".ai-input"), true, "the microphone keeps the input open");
             const focused = await p.evaluate(() => document.activeElement.tagName);
-            assert.equal(focused, "INPUT", "clicking it keeps the text field focused");
+            assert.equal(focused, "TEXTAREA", "clicking it keeps the text field focused");
             // Escape that cancels an input method's candidate doesn't close the input
             await pressComposing("Escape");
             await wait(200);
@@ -4648,10 +4648,10 @@ test("AI requests", async (t) => {
         assert.equal(ok(await h.call("diagnostics")).activeTool, "selection");
         assert.equal(await count(), 1);
         assert.equal(
-            await p.evaluate(() => document.querySelector(".ai-input input").value),
+            await p.evaluate(() => document.querySelector(".ai-input textarea").value),
             "r2 ",
         );
-        await p.fill(".ai-input input", "");
+        await p.fill(".ai-input textarea", "");
         await p.click(".ai-button");
         await waitFor(async () => !(await exists(".ai-input")), 3000, "toggled closed");
     });
@@ -4662,7 +4662,7 @@ test("AI requests", async (t) => {
         await waitFor(() => exists(".ai-input"), 3000, "input");
         await p.click(".ai-chip");
         const focused = await p.evaluate(() => document.activeElement.tagName);
-        assert.equal(focused, "INPUT", "clicking the chip keeps the field focused");
+        assert.equal(focused, "TEXTAREA", "clicking the chip keeps the field focused");
         await p.keyboard.press("Escape");
         await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
         await p.keyboard.press("Delete");
@@ -4670,6 +4670,88 @@ test("AI requests", async (t) => {
         ok(await h.call("edit", { action: "undo" }));
         await waitFor(async () => (await count()) === 1, 3000, "box back");
     });
+
+    await t.test(
+        "the field wraps and grows to 5 lines, then scrolls; Shift+Enter is a new line, Enter sends",
+        async () => {
+            const field = () =>
+                p.evaluate(() => {
+                    const f = document.querySelector(".ai-input textarea");
+                    return {
+                        value: f.value,
+                        scrolls: f.scrollHeight > f.clientHeight,
+                        sideways: f.scrollWidth > f.clientWidth,
+                    };
+                });
+            /** Types the lines with Shift+Enter between them; returns the input's height after each. */
+            const typeLines = async (lines) => {
+                const heights = [];
+                for (const [i, line] of lines.entries()) {
+                    if (i > 0) {
+                        await p.keyboard.press("Shift+Enter");
+                    }
+                    await p.keyboard.type(line);
+                    heights.push((await rect(".ai-input")).height);
+                }
+                return heights;
+            };
+            const sendsBefore = sends().length;
+
+            // Nothing selected: centred at the bottom, it grows up (the bottom stays)
+            await p.mouse.click(700, 600);
+            await p.click(".ai-button");
+            await waitFor(() => exists(".ai-input"), 3000, "input");
+            const oneLine = await rect(".ai-input");
+            assert.equal(oneLine.height, 44);
+            await p.keyboard.type("Draw a flow chart of the sign-up steps ".repeat(3));
+            const wrapped = await rect(".ai-input");
+            assert.ok(wrapped.height > 44, `long text wraps: ${wrapped.height}`);
+            assert.equal((wrapped.height - 44) % 18, 0, "whole lines of 18 pt");
+            assert.equal(wrapped.bottom, oneLine.bottom, "centred: it grows up");
+            assert.equal((await field()).sideways, false, "no sideways scroll");
+
+            await p.fill(".ai-input textarea", "");
+            const heights = await typeLines(["1", "2", "3", "4", "5", "6", "7"]);
+            assert.deepEqual(
+                heights,
+                [44, 62, 80, 98, 116, 116, 116],
+                "1 to 5 lines, then no more",
+            );
+            assert.deepEqual(await field(), {
+                value: "1\n2\n3\n4\n5\n6\n7",
+                scrolls: true,
+                sideways: false,
+            });
+            assert.equal((await rect(".ai-input")).bottom, oneLine.bottom);
+            assert.equal(sends().length, sendsBefore, "Shift+Enter doesn't send");
+
+            // Pasted text keeps its new lines; Enter sends it as it is
+            await p.fill(".ai-input textarea", "");
+            await p.keyboard.insertText("First line\nSecond line");
+            assert.equal((await rect(".ai-input")).height, 62);
+            await p.keyboard.press("Enter");
+            await waitFor(() => sends().length === sendsBefore + 1, 5000, "aiSend");
+            assert.equal(sends().at(-1).request, "First line\nSecond line");
+            await answer({ status: "done", message: "Done." });
+            await p.keyboard.press("Escape");
+            await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
+
+            // Under a selection the top stays, so the selection stays in sight: it grows down
+            await select();
+            await p.click(".ai-floating-button");
+            await waitFor(() => exists(".ai-input"), 3000, "input");
+            await typeLines(["1", "2", "3"]);
+            const underSelection = await rect(".ai-input");
+            assert.deepEqual(
+                [underSelection.top, underSelection.height],
+                [400 + 4 + 12, 80],
+                "12 pt under the selection outline, 3 lines",
+            );
+            await p.fill(".ai-input textarea", "");
+            await p.keyboard.press("Escape");
+            await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
+        },
+    );
 
     await t.test(
         "with a selection: floating button, input under it with the chip, send with ids and a cropped picture",
@@ -4683,7 +4765,7 @@ test("AI requests", async (t) => {
             await settled(p, ".ai-input");
             const input = await p.evaluate(() => ({
                 chip: document.querySelector(".ai-chip")?.textContent,
-                placeholder: document.querySelector(".ai-input input").placeholder,
+                placeholder: document.querySelector(".ai-input textarea").placeholder,
                 rect: (({ x, y }) => [x, y])(
                     document.querySelector(".ai-input").getBoundingClientRect(),
                 ),
@@ -4713,7 +4795,7 @@ test("AI requests", async (t) => {
             await p.keyboard.type("v");
             assert.equal(await count(), 1, "the box is still there");
             assert.equal(ok(await h.call("diagnostics")).activeTool, "selection");
-            await p.fill(".ai-input input", "");
+            await p.fill(".ai-input textarea", "");
             await p.keyboard.type("Make it blue");
             await p.click(".ai-send");
             await waitFor(() => sends().at(-1)?.request === "Make it blue", 5000, "aiSend");
@@ -4919,7 +5001,7 @@ test("AI requests", async (t) => {
                         key: "Escape",
                         bubbles: true,
                     });
-                    document.querySelector(".ai-input input").dispatchEvent(escapeKey);
+                    document.querySelector(".ai-input textarea").dispatchEvent(escapeKey);
                     await new Promise((r) => requestAnimationFrame(r));
                     if (document.querySelector(".ai-input")) {
                         throw new Error("Escape did not close the input");
@@ -5044,8 +5126,8 @@ test("AI requests", async (t) => {
             );
 
             const input = await p.evaluate(() => ({
-                focused: document.activeElement === document.querySelector(".ai-input input"),
-                value: document.querySelector(".ai-input input").value,
+                focused: document.activeElement === document.querySelector(".ai-input textarea"),
+                value: document.querySelector(".ai-input textarea").value,
                 expanded: document.querySelector(".ai-button").getAttribute("aria-expanded"),
             }));
             assert.deepEqual(
@@ -5082,7 +5164,7 @@ test("AI requests", async (t) => {
             const lastEditState = () => h.messages.filter((m) => m.type === "editState").at(-1);
             const fieldIsFocused = () =>
                 p.evaluate(
-                    () => document.activeElement === document.querySelector(".ai-input input"),
+                    () => document.activeElement === document.querySelector(".ai-input textarea"),
                 );
             assert.equal(await fieldIsFocused(), true);
             await waitFor(
@@ -5196,7 +5278,7 @@ test("AI requests", async (t) => {
             await p.keyboard.type("x");
             await p.mouse.click(900, 600);
             assert.equal(await exists(".ai-input"), true, "typed text keeps the input open");
-            await p.fill(".ai-input input", "");
+            await p.fill(".ai-input textarea", "");
             await p.mouse.click(900, 600);
             await waitFor(async () => !(await exists(".ai-input")), 3000, "the empty input closed");
             assert.deepEqual(
@@ -5214,7 +5296,7 @@ test("AI requests", async (t) => {
         async () => {
             const fieldIsFocused = () =>
                 p.evaluate(
-                    () => document.activeElement === document.querySelector(".ai-input input"),
+                    () => document.activeElement === document.querySelector(".ai-input textarea"),
                 );
             await ask("Add a dot");
             // a new id: the undone dot is still in the scene, deleted
@@ -5252,7 +5334,7 @@ test("AI requests", async (t) => {
         await waitFor(() => cancels() === cancelsBefore + 1, 3000, "aiCancel");
         await answer({ error: "cancelled" });
         const focused = await p.evaluate(
-            () => document.activeElement === document.querySelector(".ai-input input"),
+            () => document.activeElement === document.querySelector(".ai-input textarea"),
         );
         assert.equal(focused, true);
     });
@@ -5290,7 +5372,28 @@ test("AI requests", async (t) => {
             false,
             `toast ${JSON.stringify(toastBox)}, input ${JSON.stringify(inputBox)}`,
         );
-        await p.fill(".ai-input input", "");
+
+        // Growing: down while there is room, then up, its bottom 16 pt inside the canvas (774);
+        // the toast moves with it. Filled: the click on the box left the keyboard on the canvas.
+        await p.fill(".ai-input textarea", "x\n2");
+        assert.deepEqual(
+            (({ top, height }) => [top, height])(await rect(".ai-input")),
+            [655 + 4 + 12, 62],
+            "room below: the top stays",
+        );
+        await p.fill(".ai-input textarea", "x\n2\n3\n4\n5");
+        const grown = await rect(".ai-input");
+        assert.deepEqual(
+            [grown.height, grown.bottom],
+            [116, 800 - 26 - 16],
+            "no room: it grows up",
+        );
+        const toastNow = await rect(".ai-toast");
+        assert.ok(
+            toastNow.bottom <= grown.top || toastNow.top >= grown.bottom,
+            `toast ${JSON.stringify(toastNow)}, grown input ${JSON.stringify(grown)}`,
+        );
+        await p.fill(".ai-input textarea", "");
         await p.click(".ai-button");
         await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
         await p.keyboard.press("Delete");
@@ -5415,7 +5518,7 @@ test("AI requests", async (t) => {
         // evaluate: between two round trips the screenshot can be done and aiSend gone, and then
         // the Cancel is the app's to answer.
         await p.evaluate(async () => {
-            const input = document.querySelector(".ai-input input");
+            const input = document.querySelector(".ai-input textarea");
             input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
             // React draws the pill in a microtask; the screenshot needs tasks
             await Promise.resolve();
@@ -5477,7 +5580,7 @@ test("Voice input", async (t) => {
         p.evaluate((s) => getComputedStyle(document.querySelector(s)).outlineStyle, sel);
     const field = () =>
         p.evaluate(() => {
-            const f = document.querySelector(".ai-input input");
+            const f = document.querySelector(".ai-input textarea");
             if (!f) {
                 return null;
             }
@@ -5583,7 +5686,7 @@ test("Voice input", async (t) => {
             await shell("voice_started", { id, maxSeconds: 300 });
             await until(() => exists(".ai-waveform"), "recording");
             const recording = await p.evaluate(() => ({
-                field: !!document.querySelector(".ai-input input"),
+                field: !!document.querySelector(".ai-input textarea"),
                 chip: document.querySelector(".ai-chip")?.textContent,
                 dot: !!document.querySelector(".ai-recording-dot"),
                 timer: document.querySelector(".ai-timer")?.textContent,
@@ -5769,7 +5872,7 @@ test("Voice input", async (t) => {
                 ["青い", "まる", "青いまる"],
             ];
             for (const [typed, spoken, joined] of cases) {
-                await p.fill(".ai-input input", typed);
+                await p.fill(".ai-input textarea", typed);
                 await dictate({ text: spoken });
                 assert.equal((await field()).value, joined, `${typed} + ${spoken}`);
             }
@@ -5779,7 +5882,7 @@ test("Voice input", async (t) => {
             await p.keyboard.press("Backspace");
             assert.equal(ok(await h.call("diagnostics")).activeTool, "selection");
             assert.equal(await count(), 1);
-            await p.fill(".ai-input input", "");
+            await p.fill(".ai-input textarea", "");
         },
     );
 
@@ -5819,7 +5922,7 @@ test("Voice input", async (t) => {
             const names = (el) => (el?.getAnimations() ?? []).map((a) => a.animationName);
             const wait = document.querySelector(".ai-transcribing-text");
             const mic = document.querySelector(".ai-input [aria-label='Voice input']");
-            const input = document.querySelector(".ai-input input");
+            const input = document.querySelector(".ai-input textarea");
             return {
                 spinner: names(mic.querySelector(".ai-mic-spinner")),
                 micGlyph: mic.querySelectorAll("svg").length,
@@ -5834,7 +5937,7 @@ test("Voice input", async (t) => {
         const boxesDuring = await boxes();
         await p.evaluate(() => {
             window.fadeRan = null;
-            const input = document.querySelector(".ai-input input");
+            const input = document.querySelector(".ai-input textarea");
             input.addEventListener("transitionrun", (e) => {
                 window.fadeRan = e.propertyName;
             });
@@ -5844,7 +5947,7 @@ test("Voice input", async (t) => {
         // transition events are sent with the next frame
         await settle();
         const after = await p.evaluate(() => {
-            const input = document.querySelector(".ai-input input");
+            const input = document.querySelector(".ai-input textarea");
             const style = getComputedStyle(input);
             return {
                 spinner: !!document.querySelector(".ai-mic-spinner"),
@@ -5854,7 +5957,7 @@ test("Voice input", async (t) => {
             };
         });
         const boxesAfter = await boxes();
-        await p.fill(".ai-input input", "");
+        await p.fill(".ai-input textarea", "");
         await closeInput();
         return { before, during, boxesDuring, after, boxesAfter };
     };
@@ -5979,7 +6082,7 @@ test("Voice input", async (t) => {
                 "voiceStart from the keyboard",
             );
             await until(
-                () => focusIn(".ai-input input"),
+                () => focusIn(".ai-input textarea"),
                 "the field has the keyboard while the microphone is disabled",
             );
             const id = posted("voiceStart").at(-1).id;
@@ -6110,7 +6213,7 @@ test("Voice input", async (t) => {
             assert.equal(await exists(".ai-toast"), false);
             assert.equal(
                 await p.evaluate(() => document.activeElement?.tagName),
-                "INPUT",
+                "TEXTAREA",
                 "back in the field: Escape closes it",
             );
             await closeInput();
@@ -6185,7 +6288,7 @@ test("Voice input", async (t) => {
                 assert.equal(await exists(".ai-input"), true);
                 assert.equal((await buttons()).mic, false);
             }
-            await p.click(".ai-input input");
+            await p.click(".ai-input textarea");
             await closeInput();
         },
     );
@@ -6245,7 +6348,7 @@ test("AI draft and lock", async (t) => {
         const before = sends().length;
         // the input the last result left open, else the floating button or the toolbar's
         if (await exists(".ai-input")) {
-            await p.click(".ai-input input");
+            await p.click(".ai-input textarea");
         } else if (await exists(".ai-floating-button")) {
             await p.click(".ai-floating-button");
         } else {
@@ -6261,7 +6364,7 @@ test("AI draft and lock", async (t) => {
         ok(await h.call("ai_result", result));
         await waitFor(() => exists(".ai-toast"), 3000, "toast");
         if (await exists(".ai-input")) {
-            await p.press(".ai-input input", "Escape");
+            await p.press(".ai-input textarea", "Escape");
         }
     };
     const titlebarHeight = 40;
@@ -6548,7 +6651,7 @@ test("AI draft and lock", async (t) => {
                     cancelClicked.then(() => toBlob.apply(this, args));
                 };
                 try {
-                    const input = document.querySelector(".ai-input input");
+                    const input = document.querySelector(".ai-input textarea");
                     input.dispatchEvent(
                         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
                     );
@@ -9020,7 +9123,7 @@ test("a failed or cancelled request goes back into the input, selected; done cle
     const sends = () => h.messages.filter((m) => m.type === "aiSend");
     const field = () =>
         p.evaluate(() => {
-            const input = document.querySelector(".ai-input input");
+            const input = document.querySelector(".ai-input textarea");
             return input
                 ? {
                       value: input.value,
@@ -9070,7 +9173,7 @@ test("Try Again sends the request as it is in the field; only one put back untou
     const sends = () => h.messages.filter((m) => m.type === "aiSend");
     const field = () =>
         p.evaluate(() => {
-            const input = document.querySelector(".ai-input input");
+            const input = document.querySelector(".ai-input textarea");
             return input
                 ? { value: input.value, selected: [input.selectionStart, input.selectionEnd] }
                 : null;
@@ -9118,7 +9221,7 @@ async function toastClock(h) {
             const shown = document.querySelector(".ai-toast:not([data-leaving])");
             return shown ? shown.querySelector(".ai-toast-message").textContent : null;
         });
-    const inputOpen = () => p.evaluate(() => !!document.querySelector(".ai-input input"));
+    const inputOpen = () => p.evaluate(() => !!document.querySelector(".ai-input textarea"));
     /** `ms` of page time, then a moment for the page to render. */
     const pass = async (ms) => {
         await p.clock.runFor(ms);
@@ -9389,12 +9492,12 @@ test("⌘. cancels a running AI request; the input opens again with it", async (
 
     ok(await h.call("ai_result", { error: "cancelled" }));
     await waitFor(
-        () => p.evaluate(() => !!document.querySelector(".ai-input input")),
+        () => p.evaluate(() => !!document.querySelector(".ai-input textarea")),
         3000,
         "the input open again: ⌘. is not the user acting on the canvas",
     );
     assert.equal(
-        await p.evaluate(() => document.querySelector(".ai-input input").value),
+        await p.evaluate(() => document.querySelector(".ai-input textarea").value),
         "Draw a cat",
     );
 });
@@ -9405,7 +9508,7 @@ test("the shell's Ask AI… (⌘J) and Stop AI Request menu items, and the AI bu
     const p = h.page;
     const inputFocused = () =>
         p.evaluate(() => {
-            const input = document.querySelector(".ai-input input");
+            const input = document.querySelector(".ai-input textarea");
             return input ? document.activeElement === input : null;
         });
     const cancels = () => h.messages.filter((m) => m.type === "aiCancel").length;

@@ -18,6 +18,7 @@ import {
     type CSSProperties,
     type KeyboardEvent,
     type MouseEvent,
+    type RefObject,
     useCallback,
     useEffect,
     useLayoutEffect,
@@ -319,6 +320,17 @@ export function AiPanel({ api }: { api: Api }) {
         const height = toastBox.current?.offsetHeight;
         if (height !== undefined && height !== toastHeight) {
             setToastHeight(height);
+        }
+    });
+
+    // The input's real height: it grows with its text up to 5 lines (inputTop). Measured the same
+    // way, after AiInput has sized its field (a child's layout effect runs before this one).
+    const inputBox = useRef<HTMLDivElement>(null);
+    const [inputHeight, setInputHeight] = useState(INPUT_HEIGHT);
+    useLayoutEffect(() => {
+        const height = inputBox.current?.offsetHeight;
+        if (height !== undefined && height !== inputHeight) {
+            setInputHeight(height);
         }
     });
 
@@ -764,7 +776,7 @@ export function AiPanel({ api }: { api: Api }) {
         // to the input (the Stop button while recording), not to the page.
         if (keepsInput) {
             document
-                .querySelector<HTMLElement>(".ai-input input, .ai-input .ai-stop")
+                .querySelector<HTMLElement>(".ai-input textarea, .ai-input .ai-stop")
                 ?.focus({ preventScroll: true });
         }
         if (action === "retry" && lastRequest) {
@@ -784,7 +796,7 @@ export function AiPanel({ api }: { api: Api }) {
     const showsResultToast = !!resultToast && !(isInputOpen && voiceToast);
     const showsToastUnderInput = isInputOpen && (showsResultToast || !!voiceToast);
     const toastStyle = isInputOpen
-        ? toastPositionUnderInput(view.selection, view.area, toastHeight)
+        ? toastPositionUnderInput(view.selection, view.area, { toastHeight, inputHeight })
         : undefined;
     // Beside the open input a toast comes out of it (ai.css): above it (A5) or below it (A6).
     let toastPlace = "";
@@ -925,6 +937,8 @@ export function AiPanel({ api }: { api: Api }) {
             )}
             {isInputOpen && (
                 <AiInput
+                    ref={inputBox}
+                    height={inputHeight}
                     draft={draft}
                     selectedCount={view.selectedIds.length}
                     selection={view.selection}
@@ -1039,6 +1053,9 @@ export function AiPanel({ api }: { api: Api }) {
 }
 
 function AiInput(props: {
+    ref: RefObject<HTMLDivElement | null>;
+    /** The input's height as last measured (Ai): where it sits under the selection. */
+    height: number;
     draft: string;
     selectedCount: number;
     selection: Box | null;
@@ -1055,8 +1072,8 @@ function AiInput(props: {
     onStop: () => void;
 }) {
     const { draft, selectedCount, selection, area, voice } = props;
-    const container = useRef<HTMLDivElement>(null);
-    const field = useRef<HTMLInputElement>(null);
+    const container = props.ref;
+    const field = useRef<HTMLTextAreaElement>(null);
     const stopButton = useRef<HTMLButtonElement>(null);
     const isTranscribing = voice.name === "transcribing";
 
@@ -1092,10 +1109,29 @@ function AiInput(props: {
         if (before === "transcribing") {
             const end = field.current.value.length;
             field.current.setSelectionRange(end, end);
+            // A textarea doesn't scroll to a caret set from a script: past 5 lines, show the end.
+            field.current.scrollTop = field.current.scrollHeight;
         }
     }, [voice.name]);
 
-    const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // The field wraps and grows with its text, 1 to 5 lines (ai.css max-height), then scrolls.
+    // Measured at one line and without a scroll bar: a classic one would narrow the text meanwhile.
+    // ponytail: measured on every render (one forced layout); the field's width changes with the chip.
+    useLayoutEffect(() => {
+        const textarea = field.current;
+        if (!textarea) {
+            return;
+        }
+
+        textarea.style.height = "auto";
+        textarea.style.overflowY = "hidden";
+        const height = textarea.scrollHeight;
+        textarea.style.overflowY = "";
+        textarea.style.height = `${height}px`;
+    });
+
+    // Enter sends; Shift+Enter is a new line (the textarea's own).
+    const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
             e.preventDefault();
             e.stopPropagation();
@@ -1114,7 +1150,7 @@ function AiInput(props: {
     // Clicks on the chip, the padding or the buttons leave the keyboard in the text field. While
     // recording there is no field: the Stop button takes it, also back from the canvas.
     const keepFocusInField = (e: MouseEvent<HTMLDivElement>) => {
-        if (e.target instanceof HTMLInputElement) {
+        if (e.target instanceof HTMLTextAreaElement) {
             return;
         }
         e.preventDefault();
@@ -1130,7 +1166,7 @@ function AiInput(props: {
     const position = selection
         ? {
               left: clamp(selection.left - SELECTION_PADDING, area.left + WINDOW_MARGIN, maxLeft),
-              top: inputTop(selection, area),
+              top: inputTop(selection, area, props.height),
           }
         : undefined;
     const inputClasses = [
@@ -1174,8 +1210,9 @@ function AiInput(props: {
                 // Figma Canvas 3, 4 and 6; while transcribing, V1 (the typed text comes back after it)
                 <>
                     <span className="ai-field">
-                        <input
+                        <textarea
                             ref={field}
+                            rows={1}
                             aria-label={TEXT.input}
                             aria-describedby={props.describedBy}
                             readOnly={isTranscribing}
@@ -1309,13 +1346,18 @@ function joinDictation(typed: string, spoken: string) {
     return isCjkJoin ? `${before}${spoken}` : `${before} ${spoken}`;
 }
 
-/** The input's top: 12 px under the selection, kept inside the canvas; or centred at the bottom. */
-function inputTop(selection: Box | null, area: Box) {
+/**
+ * The input's top: 12 px under the selection, kept inside the canvas; or centred at the bottom.
+ * As it grows (`height`), under the selection the top stays and it grows down, so the selection
+ * stays in sight; once its bottom reaches the canvas's edge, it grows up instead. Centred, the
+ * bottom stays (ai.css) and it grows up.
+ */
+function inputTop(selection: Box | null, area: Box, height: number) {
     if (!selection) {
-        return area.bottom - CENTRED_INPUT_GAP - INPUT_HEIGHT;
+        return area.bottom - CENTRED_INPUT_GAP - height;
     }
 
-    const maxTop = area.bottom - INPUT_HEIGHT - WINDOW_MARGIN;
+    const maxTop = area.bottom - height - WINDOW_MARGIN;
     return clamp(
         selection.bottom + SELECTION_PADDING + INPUT_GAP,
         area.top + WINDOW_MARGIN,
@@ -1329,10 +1371,14 @@ function inputTop(selection: Box | null, area: Box) {
  * sits 12 px above the input. The last result: A5 (nothing selected) and A6 (under the selection)
  * on the Figma page 缺少的畫面; the voice failures follow the same rule.
  */
-function toastPositionUnderInput(selection: Box | null, area: Box, toastHeight: number) {
-    const top = inputTop(selection, area);
-    const toastTop = area.bottom - TOAST_GAP - toastHeight;
-    if (top + INPUT_HEIGHT <= toastTop) {
+function toastPositionUnderInput(
+    selection: Box | null,
+    area: Box,
+    heights: { toastHeight: number; inputHeight: number },
+) {
+    const top = inputTop(selection, area, heights.inputHeight);
+    const toastTop = area.bottom - TOAST_GAP - heights.toastHeight;
+    if (top + heights.inputHeight <= toastTop) {
         return undefined;
     }
     return { bottom: window.innerHeight - top + INPUT_GAP };

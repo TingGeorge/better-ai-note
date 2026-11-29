@@ -13,6 +13,13 @@
 
 - Biome（2026-11-28）：`web/`、`server/` 用 Biome 排版和檢查（根目錄 `biome.json`，4 空白縮排）；`bun run check`。改縮排的那次 commit 記在 `.git-blame-ignore-revs`，要在 blame 裡略過它：`git config blame.ignoreRevsFile .git-blame-ignore-revs`。要人判斷的 lint 規則（`useBlockStatements`、`noExplicitAny` 等）設成 warn。2026-11-29 清到 0：能讓程式更清楚的直接改（大括號、`type="button"`、`const`、型別、拿掉 `!`），其他在 `biome.json` 放窄的設定（`biome.json` 不能寫註解，理由寫在這裡）：`useNamingConvention` 關掉 `strictCase`（`sttBaseURL`、Excalidraw 的 `excalidrawAPI`），物件和型別的屬性名稱可以是 snake_case／CONSTANT_CASE（物件還可以 PascalCase），因為它們照外面定的名字（MCP 工具和 bridge 訊息名、SDK／API 的 JSON 欄位、和 Mac 共用的錯誤代碼、環境變數、HTTP 標頭）；`noExcessiveCognitiveComplexity` 上限 25（原本 15，被抓的大多 16–21、從上讀到下就懂；遠超過的 5 個（34–254）和 `polishShortcuts`（把 `forEach` 改成迴圈後 28）用 `biome-ignore` 寫理由）；CSS 關掉 `noImportantStyles`（每個 `!important` 都是蓋 Excalidraw 的 `!important`，或蓋我們自己的動畫：換主題、Reduce Motion）和 `noDescendingSpecificity`（被抓的是寫在更具體的 `:active` 規則後面的基本規則；更具體的那條不管順序都贏）；測試（`server/test`、`web/test`）關掉 `noNonNullAssertion` 和 `useDomNodeTextContent`（UI 測試要的是畫面上看到的字，`innerText`）。hook 的 dependency 一個都沒改，刻意不完整的都加了 `biome-ignore` 和理由。
 
+## AI 輸入框會換行、會長高（2026-11-30，只改 `web/`，使用者核准；Figma「AI input grows」G1–G3）
+
+- 輸入框從 `<input>` 改成 `<textarea>`：長字自動換行，從 1 行長到 5 行（44 → 116 px），再多就在框裡捲（系統捲軸）。一行時和以前一模一樣。高度每打一行直接變，沒有動畫（Reduce Motion 也一樣）。
+- **長的方向**：在選取下面時上緣不動、往下長，選取一直看得到；碰到畫布下緣（留 16 px）才改成往上長。沒選東西時置中在下面，下緣不動、往上長。下面的提示照輸入框真的高度避開它。
+- **按鍵**：Enter 送出，Shift+Enter 換行；選字（中文、日文）時按 Enter 不送出。貼上的文字保留換行，送出時照原樣。chip 留在第一行左邊，麥克風和送出按鈕對齊最後一行。輸入框空的時 ⌘Z 照舊給畫布（`bridge.ts` 的 `isEmptyAiField` 改認 textarea）。
+- **沒驗證**：WebKit／真的 App 裡的樣子（換行寬度、捲軸、選字），只在無頭 Chromium 跑過。
+
 ## AI 的載入框跟著 AI 畫的東西走（2026-11-30，只改 `web/`，使用者核准）
 
 - **為什麼改**：以前請求一開始就在交給 AI 的元素下面 33 px 畫一個固定 362×180 的虛線框，那是 AI 還沒決定前的猜測。真的 App 測試裡 AI 把一個很大的說明框放在圖的右邊，和下面的小框對不上；結果只有完全在畫面外時才捲過去，一半在畫面裡的會被切掉。使用者看到後核准了下面的做法。Figma 由另一個 agent 同時在畫，匯出在 `docs/figma/ai-placeholder/`（P1–P3，這次沒加進 git）：P1 是改之前的「一開始在選取下面」，已經不用；框貼齊結果的範圍（P2）和結束時只捲需要的距離（P3）照著做了。

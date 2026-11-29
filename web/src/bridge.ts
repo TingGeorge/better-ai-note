@@ -1841,10 +1841,10 @@ function isEditingText() {
     );
 }
 
-function isEmptyAiField(element: Element | null): element is HTMLInputElement {
+function isEmptyAiField(element: Element | null): element is HTMLTextAreaElement {
     return (
-        element instanceof HTMLInputElement &&
-        element.matches(".ai-input input") &&
+        element instanceof HTMLTextAreaElement &&
+        element.matches(".ai-input textarea") &&
         element.value === ""
     );
 }

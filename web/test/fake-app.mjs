@@ -48,7 +48,7 @@ export async function callInRequest(h, method, params) {
         "toast",
     );
     if (await h.page.evaluate(() => !!document.querySelector(".ai-input"))) {
-        await h.page.press(".ai-input input", "Escape");
+        await h.page.press(".ai-input textarea", "Escape");
         // Two frames for React to finish closing it, so the next call doesn't race that render.
         await h.page.evaluate(
             () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
@@ -67,8 +67,8 @@ async function openRequest(h) {
     if (!(await h.page.evaluate(() => !!document.querySelector(".ai-input")))) {
         await h.page.click(".ai-button");
     }
-    await h.page.fill(".ai-input input", "test request");
-    await h.page.press(".ai-input input", "Enter");
+    await h.page.fill(".ai-input textarea", "test request");
+    await h.page.press(".ai-input textarea", "Enter");
     await waitFor(() => sends() > before, 20000, "aiSend");
 }
 

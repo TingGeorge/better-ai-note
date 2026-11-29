@@ -181,10 +181,11 @@
 }
 
 /* AI Input. It opens out of the selection (from 4 px higher), or rises from the bottom edge when
-   centred; it closes at once (Escape, the AI button, Send: the key acted on it). */
+   centred; it closes at once (Escape, the AI button, Send: the key acted on it). 44 px high with one
+   line; the field grows it to 5 lines (Figma "AI input grows"): the chip stays by the first line,
+   the buttons by the last. */
 .ai-input {
     width: 460px;
-    height: 44px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -202,6 +203,8 @@
 .ai-chip {
     height: 24px;
     flex: none;
+    align-self: flex-start;
+    margin-top: 4px;
     display: flex;
     align-items: center;
     padding: 0 8px;
@@ -219,11 +222,18 @@
     position: relative;
     display: flex;
 }
-.ai-input input {
+/* One line is as high as the buttons (7 + 18 + 7); 5 lines at most, then it scrolls. The height
+   itself is set from ai.tsx as the text changes, at once: no transition. */
+.ai-input textarea {
     flex: 1;
     min-width: 1px;
-    padding: 0;
+    box-sizing: border-box;
+    max-height: calc(5 * 18px + 14px);
+    margin: 0;
+    padding: 7px 0;
     border: 0;
+    resize: none;
+    overflow-y: auto;
     outline: none;
     background: transparent;
     color: var(--ai-text);
@@ -235,13 +245,14 @@
     /* The dictated text fading in where the wait was; never on mount (the input rises then). */
     transition: opacity 150ms var(--ease-out);
 }
-.ai-input input::placeholder {
+.ai-input textarea::placeholder {
     color: var(--ai-placeholder);
 }
 .ai-icon-button {
     width: 32px;
     height: 32px;
     flex: none;
+    align-self: flex-end;
     padding: 0;
     border: 0;
     border-radius: var(--radius-md);
@@ -325,7 +336,7 @@
     white-space: nowrap;
 }
 /* Transcribing (V1b): the input is hidden while the copy over it shows the wait. */
-.ai-input.transcribing input {
+.ai-input.transcribing textarea {
     opacity: 0;
     transition: none;
 }
@@ -373,7 +384,7 @@
         background: none;
         color: var(--ai-placeholder);
     }
-    .ai-input input {
+    .ai-input textarea {
         transition: none;
     }
 }
