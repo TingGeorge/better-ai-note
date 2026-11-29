@@ -221,6 +221,22 @@ jobs:
             exit 1
           fi
 
+      # Without Claude Code the app opens the Setup check at launch and keeps it up until Claude
+      # Code is found (by design), covering the canvas. A stub in the first place the app looks
+      # answers its two checks (--version, auth status --json); no test sends an AI request.
+      - name: Stub Claude Code
+        run: |
+          mkdir -p ~/.local/bin
+          cat > ~/.local/bin/claude <<'SH'
+          #!/bin/sh
+          case "$*" in
+            --version) echo "2.1.400 (Claude Code)" ;;
+            "auth status --json") echo '{"loggedIn": true}' ;;
+            *) echo "CI stub: claude $* is not supported" >&2; exit 1 ;;
+          esac
+          SH
+          chmod +x ~/.local/bin/claude
+
       # ui-mac.test.mjs needs a note open with a few shapes in its drawing (see its header). The
       # folder is named "diagram" because exports are named after the note folder and the test
       # expects "diagram".
@@ -234,6 +250,8 @@ jobs:
           for i in $(seq 1 60); do
             if [ -S "$INVIC_HOME/bridge.sock" ] && node test/bridge-call.mjs "$INVIC_HOME/bridge.sock" status > "$RUNNER_TEMP/status.json" 2>/dev/null && grep -q '"elementCount": [1-9]' "$RUNNER_TEMP/status.json"; then
               cat "$RUNNER_TEMP/status.json"
+              sleep 3
+              screencapture -x "$RUNNER_TEMP/launched.png"
               exit 0
             fi
             sleep 1
