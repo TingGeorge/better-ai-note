@@ -4725,13 +4725,18 @@ test("AI requests", async (t) => {
             assert.equal((await rect(".ai-input")).bottom, oneLine.bottom);
             assert.equal(sends().length, sendsBefore, "Shift+Enter doesn't send");
 
-            // Pasted text keeps its new lines; Enter sends it as it is
+            // Pasted text keeps its new lines; ⌥Enter is a new line too (the Mac's way where Return
+            // sends); ⌘Enter sends it as it is, like Enter
             await p.fill(".ai-input textarea", "");
             await p.keyboard.insertText("First line\nSecond line");
             assert.equal((await rect(".ai-input")).height, 62);
-            await p.keyboard.press("Enter");
+            await p.keyboard.press("Alt+Enter");
+            await p.keyboard.type("Third");
+            assert.equal((await field()).value, "First line\nSecond line\nThird");
+            assert.equal(sends().length, sendsBefore, "⌥Enter doesn't send");
+            await p.keyboard.press("ControlOrMeta+Enter");
             await waitFor(() => sends().length === sendsBefore + 1, 5000, "aiSend");
-            assert.equal(sends().at(-1).request, "First line\nSecond line");
+            assert.equal(sends().at(-1).request, "First line\nSecond line\nThird");
             await answer({ status: "done", message: "Done." });
             await p.keyboard.press("Escape");
             await waitFor(async () => !(await exists(".ai-input")), 3000, "closed");
@@ -4740,12 +4745,19 @@ test("AI requests", async (t) => {
             await select();
             await p.click(".ai-floating-button");
             await waitFor(() => exists(".ai-input"), 3000, "input");
-            await typeLines(["1", "2", "3"]);
+            await typeLines(["1", "2", "3", "4", "5"]);
             const underSelection = await rect(".ai-input");
             assert.deepEqual(
                 [underSelection.top, underSelection.height],
-                [400 + 4 + 12, 80],
-                "12 pt under the selection outline, 3 lines",
+                [400 + 4 + 12, 116],
+                "12 pt under the selection outline, 5 lines",
+            );
+            // G3: the chip by the first line, Send by the last
+            const chip = await rect(".ai-chip");
+            const send = await rect(".ai-send");
+            assert.deepEqual(
+                [chip.top - underSelection.top, underSelection.bottom - send.bottom],
+                [10, 6],
             );
             await p.fill(".ai-input textarea", "");
             await p.keyboard.press("Escape");
@@ -5870,12 +5882,22 @@ test("Voice input", async (t) => {
                 ["把它改成", "blue", "把它改成blue"],
                 ["Draw", "一個圓", "Draw一個圓"],
                 ["青い", "まる", "青いまる"],
+                ["Line one\n", "line two", "Line one\nline two"],
             ];
             for (const [typed, spoken, joined] of cases) {
                 await p.fill(".ai-input textarea", typed);
                 await dictate({ text: spoken });
                 assert.equal((await field()).value, joined, `${typed} + ${spoken}`);
             }
+            // Past 5 lines the field shows the end of what was dictated
+            await p.fill(".ai-input textarea", "A line\n".repeat(6));
+            await dictate({ text: "and the last words of a long request" });
+            const scroll = await p.evaluate(() => {
+                const f = document.querySelector(".ai-input textarea");
+                return { top: f.scrollTop, end: f.scrollHeight - f.clientHeight };
+            });
+            assert.ok(scroll.end > 0, "it scrolls");
+            assert.equal(scroll.top, scroll.end);
             // typing still never reaches the canvas
             await p.keyboard.type(" r");
             await p.keyboard.press("Backspace");

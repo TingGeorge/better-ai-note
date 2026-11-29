@@ -58,6 +58,13 @@ type Box = {
     bottom: number;
 };
 
+/** The toast's height and its left and right edges on screen (it is centred on the canvas). */
+type ToastBox = {
+    height: number;
+    left: number;
+    right: number;
+};
+
 /** What the AI UI follows on the canvas; read again on every canvas change. */
 type CanvasView = {
     selectedIds: string[];
@@ -311,15 +318,32 @@ export function AiPanel({ api }: { api: Api }) {
     const resultToast = phase.name === "toast" || phase.name === "input" ? phase.toast : undefined;
     const offersUndo = resultToast?.action === "undo";
 
-    // The toast's real height: a long message wraps onto more lines, and the toast under the open
-    // input must not cover it (toastPositionUnderInput). Measured before paint, after every render
-    // (the width follows the window). The layout height: the enter animation scales the box.
+    // The toast's real box: a long message wraps onto more lines and widens it, and the toast under
+    // the open input must not cover it (toastPositionUnderInput). Measured before paint, after every
+    // render (the width follows the window). Layout values: the enter animation scales the box.
     const toastBox = useRef<HTMLDivElement>(null);
-    const [toastHeight, setToastHeight] = useState(TOAST_HEIGHT);
+    const [toastLayout, setToastLayout] = useState<ToastBox>({
+        height: TOAST_HEIGHT,
+        left: 0,
+        right: Number.POSITIVE_INFINITY,
+    });
     useLayoutEffect(() => {
-        const height = toastBox.current?.offsetHeight;
-        if (height !== undefined && height !== toastHeight) {
-            setToastHeight(height);
+        const toast = toastBox.current;
+        if (!toast) {
+            return;
+        }
+
+        const measured = {
+            height: toast.offsetHeight,
+            left: toast.offsetLeft,
+            right: toast.offsetLeft + toast.offsetWidth,
+        };
+        const hasChanged =
+            measured.height !== toastLayout.height ||
+            measured.left !== toastLayout.left ||
+            measured.right !== toastLayout.right;
+        if (hasChanged) {
+            setToastLayout(measured);
         }
     });
 
@@ -796,7 +820,7 @@ export function AiPanel({ api }: { api: Api }) {
     const showsResultToast = !!resultToast && !(isInputOpen && voiceToast);
     const showsToastUnderInput = isInputOpen && (showsResultToast || !!voiceToast);
     const toastStyle = isInputOpen
-        ? toastPositionUnderInput(view.selection, view.area, { toastHeight, inputHeight })
+        ? toastPositionUnderInput(view.selection, view.area, { toast: toastLayout, inputHeight })
         : undefined;
     // Beside the open input a toast comes out of it (ai.css): above it (A5) or below it (A6).
     let toastPlace = "";
@@ -1116,7 +1140,9 @@ function AiInput(props: {
 
     // The field wraps and grows with its text, 1 to 5 lines (ai.css max-height), then scrolls.
     // Measured at one line and without a scroll bar: a classic one would narrow the text meanwhile.
-    // ponytail: measured on every render (one forced layout); the field's width changes with the chip.
+    // Again when the text, the chip (the field's width) or the voice state (the field comes back
+    // after recording, empty while transcribing) changes: not on every pan of the canvas.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: what changes the field's height
     useLayoutEffect(() => {
         const textarea = field.current;
         if (!textarea) {
@@ -1128,15 +1154,23 @@ function AiInput(props: {
         const height = textarea.scrollHeight;
         textarea.style.overflowY = "";
         textarea.style.height = `${height}px`;
-    });
+    }, [draft, selectedCount, voice.name]);
 
-    // Enter sends; Shift+Enter is a new line (the textarea's own).
+    // Enter (and ⌘Enter) sends; Shift+Enter (the textarea's own) and ⌥Enter are a new line, as in
+    // Mac fields where Return sends.
     const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-        if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
-            e.preventDefault();
-            e.stopPropagation();
-            props.onSend();
+        if (e.key !== "Enter" || isComposing(e) || e.shiftKey) {
+            return;
         }
+
+        e.preventDefault();
+        if (e.altKey) {
+            // Chromium adds no line for ⌥Enter: one way for every engine, on the field's undo stack.
+            document.execCommand("insertText", false, "\n");
+            return;
+        }
+        e.stopPropagation();
+        props.onSend();
     };
 
     // On the whole input, so Escape also works after clicking one of its buttons.
@@ -1162,10 +1196,9 @@ function AiInput(props: {
     const [usesKeyboard, setUsesKeyboard] = useState(false);
 
     // Near the selection, or centred at the bottom when nothing is selected (Figma Canvas 3 and 4).
-    const maxLeft = area.right - INPUT_WIDTH - WINDOW_MARGIN;
     const position = selection
         ? {
-              left: clamp(selection.left - SELECTION_PADDING, area.left + WINDOW_MARGIN, maxLeft),
+              left: inputLeft(selection, area),
               top: inputTop(selection, area, props.height),
           }
         : undefined;
@@ -1335,15 +1368,27 @@ const NO_SPACE_CHARACTERS =
 const ENDS_WITHOUT_SPACE = new RegExp(`[${NO_SPACE_CHARACTERS}]$`, "u");
 const STARTS_WITHOUT_SPACE = new RegExp(`^[${NO_SPACE_CHARACTERS}]`, "u");
 
-/** Dictated text after what was typed: one space between, none next to CJK text or punctuation. */
+/**
+ * Dictated text after what was typed: one space between, none next to CJK text or punctuation,
+ * none at the start of a new line (a line break typed before it stays).
+ */
 function joinDictation(typed: string, spoken: string) {
-    const before = typed.trimEnd();
-    if (!before) {
+    const before = typed.replace(/[ \t]+$/, "");
+    if (!before.trim()) {
         return spoken;
     }
 
-    const isCjkJoin = ENDS_WITHOUT_SPACE.test(before) || STARTS_WITHOUT_SPACE.test(spoken);
-    return isCjkJoin ? `${before}${spoken}` : `${before} ${spoken}`;
+    const isTightJoin =
+        before.endsWith("\n") ||
+        ENDS_WITHOUT_SPACE.test(before) ||
+        STARTS_WITHOUT_SPACE.test(spoken);
+    return isTightJoin ? `${before}${spoken}` : `${before} ${spoken}`;
+}
+
+/** The input's left edge under the selection: in line with it, kept inside the canvas. */
+function inputLeft(selection: Box, area: Box) {
+    const maxLeft = area.right - INPUT_WIDTH - WINDOW_MARGIN;
+    return clamp(selection.left - SELECTION_PADDING, area.left + WINDOW_MARGIN, maxLeft);
 }
 
 /**
@@ -1367,18 +1412,24 @@ function inputTop(selection: Box | null, area: Box, height: number) {
 
 /**
  * A toast under the open input (a voice failure, the last result) stays where the toasts go unless
- * the input reaches down into that place (nothing selected, or a selection low on screen): then it
- * sits 12 px above the input. The last result: A5 (nothing selected) and A6 (under the selection)
- * on the Figma page 缺少的畫面; the voice failures follow the same rule.
+ * the input covers that place (nothing selected, or a selection low on screen and in line with the
+ * toast): then it sits 12 px above the input. The last result: A5 (nothing selected) and A6 (under
+ * the selection) on the Figma page 缺少的畫面; the voice failures follow the same rule.
  */
 function toastPositionUnderInput(
     selection: Box | null,
     area: Box,
-    heights: { toastHeight: number; inputHeight: number },
+    sizes: { toast: ToastBox; inputHeight: number },
 ) {
-    const top = inputTop(selection, area, heights.inputHeight);
-    const toastTop = area.bottom - TOAST_GAP - heights.toastHeight;
-    if (top + heights.inputHeight <= toastTop) {
+    const { toast, inputHeight } = sizes;
+    const top = inputTop(selection, area, inputHeight);
+    const toastTop = area.bottom - TOAST_GAP - toast.height;
+    const endsAboveToast = top + inputHeight <= toastTop;
+    // Centred, the input and the toast share the canvas's middle: they always line up.
+    const left = selection ? inputLeft(selection, area) : null;
+    const isBesideToast =
+        left !== null && (left >= toast.right || left + INPUT_WIDTH <= toast.left);
+    if (endsAboveToast || isBesideToast) {
         return undefined;
     }
     return { bottom: window.innerHeight - top + INPUT_GAP };

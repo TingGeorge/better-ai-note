@@ -100,8 +100,8 @@ async function ask(index: number): Promise<void> {
   const text = REQUESTS[index - 1]!;
   const sendsBefore = h.messages.filter((m: { type: string }) => m.type === "aiSend").length;
   await h.page.click(".ai-button");
-  await h.page.fill(".ai-input input", text);
-  await h.page.press(".ai-input input", "Enter");
+  await h.page.fill(".ai-input textarea", text);
+  await h.page.press(".ai-input textarea", "Enter");
   await waitFor(() => h.messages.filter((m: { type: string }) => m.type === "aiSend").length > sendsBefore, 20000, "aiSend");
   const sent = h.messages.filter((m: { type: string }) => m.type === "aiSend").at(-1);
 
