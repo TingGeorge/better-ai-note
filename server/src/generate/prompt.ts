@@ -2,6 +2,7 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 // Imported as text, so `bun build --compile` puts them inside the program
 import noRequestText from "../../prompts/no-request.txt" with { type: "text" };
+import reminderText from "../../prompts/reminder.txt" with { type: "text" };
 import rulesText from "../../prompts/rules.txt" with { type: "text" };
 
 type UserMessageParam = Extract<SDKUserMessage["message"], { role: "user" }>;
@@ -45,6 +46,10 @@ export function buildPrompt({ request, selectedIds, screenshot }: PromptInput): 
             ? "The user has nothing selected."
             : `The user selected these element ids: ${JSON.stringify(selectedIds)}`;
     content.push({ type: "text", text: selection });
+
+    // Last, next to the request: the history can outweigh the system prompt, and the rules must
+    // stay the same text on every request for the prompt cache
+    content.push({ type: "text", text: reminderText });
 
     return { rules: rulesText, content };
 }

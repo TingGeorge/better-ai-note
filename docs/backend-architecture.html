@@ -685,7 +685,7 @@
       <tr><td><code>src/transcribe/respond.ts</code></td><td>小幫手</td><td>寫一行 log，再回 JSON 和 HTTP 狀態碼</td><td><code class="long">logAndAnswer(answer): Promise&lt;Response&gt;</code></td></tr>
       <tr><td><code>src/log.ts</code></td><td>共用</td><td>寫一行 log、刪掉 30 天前的檔</td><td><code class="long">logResponse(entry): Promise&lt;void&gt;</code>、<code class="long">logCompaction(entry): Promise&lt;void&gt;</code></td></tr>
       <tr><td><code>src/claude-code.ts</code></td><td>共用</td><td>Agent 和 Summarizer 怎麼啟動 Claude Code：<code>CLAUDE_CODE_PATH</code>、工作資料夾、拿掉 <code>ACCESS_TOKEN</code> 和 <code>STT_*</code> 的環境變數</td><td><code class="long">claudeCodeProcess(): { pathToClaudeCodeExecutable, cwd, env } | undefined</code></td></tr>
-      <tr><td><code>prompts/rules.txt</code>、<code>prompts/no-request.txt</code>、<code>prompts/summarizer.txt</code></td><td>設定</td><td>規則；沒輸入需求時的那句話；Summarizer 的規則</td><td>—</td></tr>
+      <tr><td><code>prompts/rules.txt</code>、<code>prompts/no-request.txt</code>、<code>prompts/reminder.txt</code>、<code>prompts/summarizer.txt</code></td><td>設定</td><td>規則；沒輸入需求時的那句話；每個請求最後附的一句提醒（問題要答在畫布上）；Summarizer 的規則</td><td>—</td></tr>
     </table>
   </div>
 
