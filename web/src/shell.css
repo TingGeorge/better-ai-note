@@ -9,6 +9,8 @@
 :root {
     --color-bg-subtle: #f4f4f6;
     --color-bg-active: #ececf0;
+    /* Hover (not in Figma): halfway from the window to bg/active, so a press still reads stronger. */
+    --color-bg-hover: #f6f6f8;
     --color-bg-selected: #e9f0ff;
     --color-border-subtle: #f0f0f3;
     --color-text-secondary: #6e6e78;
@@ -28,6 +30,7 @@
 :root[data-theme="dark"] {
     --color-bg-subtle: #2a2a2d;
     --color-bg-active: #38383c;
+    --color-bg-hover: #2b2b2e;
     --color-bg-selected: #1f2a4f;
     --color-border-subtle: #2e2e31;
     --color-text-secondary: #adadb8;
@@ -360,6 +363,7 @@
 }
 .shell-sidebar .shell-sidebar-row.selected {
     background: var(--color-bg-selected);
+    transition: none;
 }
 .shell-sidebar-name {
     min-width: 0;
@@ -490,21 +494,57 @@
     line-height: 16px;
 }
 
-/* Press feedback (not in Figma): the background changes on mouse-down at once (no transition on
+/* Hover and press feedback (not in Figma). Hover fills with bg/hover (the cards: halfway to their
+   press), fading in and out over --dur-fast. A press fills with bg/active at once (no transition on
    :active) and goes back over --dur-fast on release. The cards, standing alone, also give a
-   little. A row being opened keeps the look (shell.tsx usePendingPath) until its note opens.
-   The title bar buttons and the note rows release at once too: a transition there would also
-   fade their pressed (.active) and selected looks, which change on note switch and toggles. */
+   little. A row being opened keeps the look (shell.tsx usePendingPath) until its note opens. */
 .shell-sidebar .shell-sidebar-action,
-.home .home-recent-row {
+.shell-sidebar .shell-sidebar-more,
+.home .home-recent-row,
+.home .home-view-all,
+.statusbar .statusbar-claude-code {
     transition: background-color var(--dur-fast) var(--ease-out);
+}
+.shell-sidebar .shell-sidebar-more:hover,
+.home .home-recent-row:hover,
+.home .home-view-all:hover,
+.statusbar .statusbar-claude-code:hover {
+    background: var(--color-bg-hover);
+}
+/* The title bar buttons' pressed (.active) and the note rows' selected looks change at once, on
+   toggles and note switches: a background transition would fade them too. Their hover and press
+   are an inset shadow over the background instead (a spread past half the height fills the box),
+   so only those fade. A selected row shows no hover; the toggle while on (it turns the sidebar
+   off) a hair stronger fill, and more when pressed. */
+.titlebar .titlebar-button,
+.shell-sidebar .shell-sidebar-row {
+    box-shadow: inset 0 0 0 100px transparent;
+    transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+.titlebar .titlebar-button:hover:not(.active, :active),
+.shell-sidebar .shell-sidebar-row:hover:not(.selected, :active) {
+    box-shadow: inset 0 0 0 100px var(--color-bg-hover);
+}
+.titlebar .titlebar-button:active,
+.shell-sidebar .shell-sidebar-row:active {
+    box-shadow: inset 0 0 0 100px var(--color-bg-active);
+}
+.titlebar .titlebar-button.active:hover {
+    box-shadow: inset 0 0 0 100px
+        color-mix(in srgb, var(--color-bg-active) 96%, var(--color-text-primary));
+}
+.titlebar .titlebar-button.active:active {
+    box-shadow: inset 0 0 0 100px
+        color-mix(in srgb, var(--color-bg-active) 92%, var(--color-text-primary));
 }
 .titlebar .titlebar-button:active,
 .shell-sidebar .shell-sidebar-row:active,
 .shell-sidebar .shell-sidebar-more:active,
 .shell-sidebar .shell-sidebar-action:active,
 .home .home-recent-row:active,
-.home .home-recent-row.pending {
+.home .home-recent-row.pending,
+.home .home-view-all:active,
+.statusbar .statusbar-claude-code:active {
     background: var(--color-bg-active);
     transition: none;
 }
@@ -518,19 +558,30 @@
 }
 /* Dark: tertiary text on bg/active is 4.08:1; secondary while pressed or opening. */
 :root[data-theme="dark"] .home-recent-row:is(:active, .pending) .home-recent-path,
-:root[data-theme="dark"] .shell-sidebar-row:active .shell-sidebar-date {
+:root[data-theme="dark"] .shell-sidebar-row:active .shell-sidebar-date,
+:root[data-theme="dark"] .home .home-view-all:active {
     color: var(--color-text-secondary);
 }
-/* The row's background reaches 8 px past its text, which stays where the design has it. */
+/* The row's background reaches 8 px past its text, which stays where the design has it; so do
+   View all's and the status bar item's, 6 px. */
 .home .home-recent-row {
     margin: 0 -8px;
     padding: 0 8px;
+    border-radius: var(--radius-sm);
+}
+.home .home-view-all,
+.statusbar .statusbar-claude-code {
+    margin: -2px -6px;
+    padding: 2px 6px;
     border-radius: var(--radius-sm);
 }
 .home .home-card {
     transition:
         background-color var(--dur-fast) var(--ease-out),
         transform var(--dur-fast) var(--ease-out);
+}
+.home .home-card:hover {
+    background: color-mix(in srgb, var(--color-bg-subtle), var(--color-bg-active));
 }
 .home .home-card:active {
     background: var(--color-bg-active);

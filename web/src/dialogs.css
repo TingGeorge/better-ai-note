@@ -10,6 +10,9 @@
     --color-status-danger: #e5484d;
     /* UI / Button's Default fill and the selected segment: white in light, apart in dark. */
     --color-button-bg: var(--color-bg-window);
+    /* Hover (not in Figma, see shell.css): halfway to the press. In dark the Default button already
+     rests on bg/active, its press colour: a hair lighter instead. */
+    --color-button-hover: var(--color-bg-hover);
     --color-segment-selected: var(--color-bg-window);
     --shadow-dialog:
         0 0 1px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08), 0 16px 48px rgba(0, 0, 0, 0.16);
@@ -24,6 +27,7 @@
     --color-status-warn: #ff9f0a;
     --color-status-danger: #ff453a;
     --color-button-bg: var(--color-bg-active);
+    --color-button-hover: #3e3e42;
     --color-segment-selected: #505056;
     --shadow-dialog:
         0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 2px 8px rgba(0, 0, 0, 0.5),
@@ -82,6 +86,8 @@
 .shell:has(.panel-overlay[data-panel="settings"]) .titlebar .titlebar-settings {
     background: var(--color-bg-active);
     color: var(--color-text-primary);
+    box-shadow: inset 0 0 0 100px transparent;
+    transition: none;
 }
 
 /* App / Dialog. */
@@ -139,6 +145,14 @@
     justify-content: center;
     border-radius: var(--radius-sm);
     background: transparent;
+    transition: background-color var(--dur-fast) var(--ease-out);
+}
+.panel .panel-close:hover {
+    background: var(--color-bg-hover);
+}
+.panel .panel-close:active {
+    background: var(--color-bg-active);
+    transition: none;
 }
 .panel-body {
     flex: 1;
@@ -183,13 +197,19 @@
 .panel .button:disabled {
     opacity: 0.4;
 }
-/* Press feedback (not in Figma, see shell.css): the background at once, a little give; the
-   Primary darkens instead. */
+/* Hover and press feedback (not in Figma, see shell.css): the background at once, a little give;
+   the Primary darkens instead, half as much on hover. */
 .panel .button {
     transition:
         background-color var(--dur-fast) var(--ease-out),
         filter var(--dur-fast) var(--ease-out),
         transform var(--dur-fast) var(--ease-out);
+}
+.panel .button:not(.primary, :disabled):hover {
+    background: var(--color-button-hover);
+}
+.panel .button.primary:not(:disabled):hover {
+    filter: brightness(0.96);
 }
 .panel .button:active:not(:disabled) {
     background: var(--color-bg-active);
@@ -320,12 +340,18 @@
     color: var(--color-text-secondary);
     font-size: 12px;
     line-height: 16px;
+    transition: background-color var(--dur-fast) var(--ease-out);
+}
+/* Hover: half the chosen segment's fill. */
+.panel .segmented-option:hover {
+    background: color-mix(in srgb, var(--color-segment-selected) 50%, transparent);
 }
 .panel .segmented-option[aria-pressed="true"] {
     border-color: var(--color-border);
     background: var(--color-segment-selected);
     color: var(--color-text-primary);
     font-weight: 500;
+    transition: none;
 }
 
 /* UI / Field. */

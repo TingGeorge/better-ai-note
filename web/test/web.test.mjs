@@ -2605,6 +2605,88 @@ test("sidebar open by default, its header buttons, none at Home", async (t) => {
     });
 
     await t.test(
+        "hover fills a note row and the gear with bg/hover and clears on leaving; none on the selected row or after Settings",
+        async () => {
+            const second = {
+                ...NOTE_OPEN.recentNotes[0],
+                name: "second",
+                path: "/Users/me/Desktop/second",
+            };
+            const notes = [...NOTE_OPEN.recentNotes, second];
+            ok(
+                await h.call("set_shell_state", {
+                    ...NOTE_OPEN,
+                    project: { ...NOTE_OPEN.project, notes },
+                }),
+            );
+            await waitFor(() => exists(".shell-sidebar-row:not(.selected)"), 3000, "a second row");
+            // The hover layer (shell.css): the colour of the element's inset shadow
+            const hoverFill = (sel) =>
+                p.evaluate(
+                    (s) =>
+                        getComputedStyle(document.querySelector(s)).boxShadow.match(
+                            /rgba?\([^)]*\)/,
+                        )?.[0],
+                    sel,
+                );
+            const tokenColour = (name) =>
+                p.evaluate((n) => {
+                    const probe = document.createElement("div");
+                    probe.style.color = `var(${n})`;
+                    document.body.append(probe);
+                    const colour = getComputedStyle(probe).color;
+                    probe.remove();
+                    return colour;
+                }, name);
+            const hoverToken = await tokenColour("--color-bg-hover");
+            const transparent = "rgba(0, 0, 0, 0)";
+            // Past --dur-fast, the fade's length
+            const settle = () => new Promise((r) => setTimeout(r, 250));
+            const leave = async () => {
+                await p.mouse.move(640, 500);
+                await settle();
+            };
+
+            for (const sel of [".shell-sidebar-row:not(.selected)", ".titlebar-settings"]) {
+                await leave();
+                assert.equal(await hoverFill(sel), transparent, `${sel} at rest`);
+                await p.hover(sel);
+                await settle();
+                assert.equal(await hoverFill(sel), hoverToken, `${sel} hovered`);
+                await leave();
+                assert.equal(await hoverFill(sel), transparent, `${sel} left`);
+            }
+
+            await p.hover(".shell-sidebar-row.selected");
+            await settle();
+            assert.equal(
+                await hoverFill(".shell-sidebar-row.selected"),
+                transparent,
+                "selected: no hover",
+            );
+
+            // Settings open: the gear's pressed look and no hover over it; closed: nothing stays
+            await p.click(".titlebar-settings");
+            await waitFor(() => exists(".panel"), 3000, "Settings");
+            const gear = () =>
+                p.evaluate(
+                    () =>
+                        getComputedStyle(document.querySelector(".titlebar-settings"))
+                            .backgroundColor,
+                );
+            assert.equal(await gear(), await tokenColour("--color-bg-active"));
+            assert.equal(await hoverFill(".titlebar-settings"), transparent, "no hover while open");
+            await p.keyboard.press("Escape");
+            await waitFor(async () => !(await exists(".panel")), 3000, "Settings closed");
+            await leave();
+            assert.deepEqual(
+                [await gear(), await hoverFill(".titlebar-settings")],
+                [transparent, transparent],
+            );
+        },
+    );
+
+    await t.test(
         "Home: no sidebar and no toggle; the next note has the sidebar again",
         async () => {
             const lastSidebar = () => h.messages.filter((m) => m.type === "sidebar").at(-1)?.open;

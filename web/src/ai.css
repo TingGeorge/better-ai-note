@@ -17,6 +17,9 @@
     --ai-pill-label: #3a3a3c;
     --ai-divider: rgba(0, 0, 0, 0.1);
     --ai-pill-cancel-bg: rgba(0, 0, 0, 0.05);
+    /* Hover (not in Figma, see shell.css): halfway to the press; in dark Cancel already rests on
+     bg/active, its press colour: a hair lighter instead (as dialogs.css's Default button). */
+    --ai-pill-cancel-hover: color-mix(in srgb, var(--ai-pill-cancel-bg), var(--color-bg-active));
     --ai-chip-bg: #d6e3ff;
     --ai-chip-text: #001352;
     --ai-button-hover: #ecf2ff;
@@ -47,6 +50,7 @@
     --ai-pill-label: var(--color-text-primary);
     --ai-divider: var(--color-border);
     --ai-pill-cancel-bg: var(--color-bg-active);
+    --ai-pill-cancel-hover: #3e3e42;
     --ai-chip-bg: var(--color-bg-selected);
     --ai-chip-text: var(--color-accent-text);
     --ai-button-hover: var(--color-bg-active);
@@ -75,9 +79,10 @@
     background: var(--ai-button-hover);
 }
 
-/* Press feedback (not in Figma, see shell.css): the background at once on mouse-down, back over
-   --dur-fast. Accent and red buttons darken instead; the ones standing alone also give a little.
-   The toolbar's AI button releases at once: a transition would also fade its hover. */
+/* Hover and press feedback (not in Figma, see shell.css): hover halfway to the press, fading in and
+   out; the background at once on mouse-down, back over --dur-fast. Accent and red buttons darken
+   instead, half as much on hover; the ones standing alone also give a little. The toolbar's AI
+   button releases at once: a transition would also fade its hover. */
 .ai-icon-button,
 .ai-pill-cancel,
 .ai-toast-action {
@@ -90,6 +95,18 @@
         background-color var(--dur-fast) var(--ease-out),
         filter var(--dur-fast) var(--ease-out),
         transform var(--dur-fast) var(--ease-out);
+}
+.ai-icon-button:not(.ai-send, .ai-stop):hover,
+.ai-toast-action:hover,
+.ai-floating-button:hover {
+    background: color-mix(in srgb, var(--color-surface-float), var(--color-bg-active));
+}
+.ai-pill-cancel:hover {
+    background: var(--ai-pill-cancel-hover);
+}
+.ai-send:hover,
+.ai-stop:hover {
+    filter: brightness(0.96);
 }
 .excalidraw .ai-button:active,
 .ai-icon-button:not(.ai-send, .ai-stop):active,
