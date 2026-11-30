@@ -259,7 +259,7 @@ Caveat: for icons whose design-context shows an inner Group with percent insets,
 Full-slot SVGs (viewBox 16x16, no inset): line, minus, plus, undo, redo, sizeS, sizeM, sizeL, sizeXL, fontNormal, fontCode, trash, library, export, sparkles, send, close, alert, check, sfDocPlus, sfFolder, sfSparkles, sfSearch.
 Spinner: icon-sfSpinner.svg is 13.4667x13.4667.
 
-Saved files (all in /Users/apple/Desktop/personal_projects/ai-note-app/docs/figma/icons/): icon-<name>.svg for each of the 49 names above, plus extras: traffic-lights.svg, icon-sidebar.svg, icon-sidebar-active.svg, icon-gear.svg, icon-gear-active.svg, status-dot.svg, statusbar-alert-12.svg, statusbar-spinner-12.svg, sidebar-folder-14.svg, home-docplus-16.svg, home-folder-16.svg, dialog-close-16.svg, setup-spinner-14.svg, setup-check-ok.svg, setup-close-failed.svg, setup-alert-warning.svg, setup-status-waiting.svg.
+Saved files (all in docs/figma/icons/): icon-<name>.svg for each of the 49 names above, plus extras: traffic-lights.svg, icon-sidebar.svg, icon-sidebar-active.svg, icon-gear.svg, icon-gear-active.svg, status-dot.svg, statusbar-alert-12.svg, statusbar-spinner-12.svg, sidebar-folder-14.svg, home-docplus-16.svg, home-folder-16.svg, dialog-close-16.svg, setup-spinner-14.svg, setup-check-ok.svg, setup-close-failed.svg, setup-alert-warning.svg, setup-status-waiting.svg.
 
 ### Variables bound that are not in the main token list
 - color/text/on-accent #ffffff (UI / Button Primary label)
