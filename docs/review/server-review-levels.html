@@ -110,6 +110,10 @@
         filter: brightness(0.96);
     }
 
+    .map + .map {
+        margin-top: 16px;
+    }
+
     /* Tables: plain on wide screens, cards on narrow ones */
     table {
         width: 100%;
@@ -357,6 +361,129 @@
     <text class="skip" x="10" y="630">* helper file, promoted to must-read · names under a blue box = the only functions to read</text>
 </svg>
 </div>
+
+<h2 id="module-calls" style="--accent: #495057">模組之間怎麼呼叫</h2>
+<p class="lead">伺服器裡的模組互相呼叫哪些函式、傳什麼資料。分成兩張圖，避免箭頭交叉。</p>
+
+<div class="map">
+<svg viewBox="0 0 760 650" role="img" aria-label="A. Who calls whom (main flow)"
+     font-family="-apple-system, 'PingFang TC', sans-serif" font-size="15">
+    <style>
+        .mc-mod { fill: #dbe4ff; stroke: #2563eb; stroke-width: 2; }
+        .mc-helper { fill: #c3fae8; stroke: #0c8599; stroke-width: 2; }
+        .mc-prompts { fill: #f1f3f5; stroke: #9ca3af; stroke-width: 2; }
+        .mc-key { fill: #fff3bf; stroke: #f59e0b; stroke-width: 1; }
+        .mc-title { font-weight: 600; fill: #1f2933; }
+        .mc-name { font: 600 15px ui-monospace, "SF Mono", Menlo, monospace; fill: #1f2933; }
+        .mc-call { fill: none; stroke: #495057; stroke-width: 1.75; }
+        .mc-built { fill: none; stroke: #9ca3af; stroke-width: 1.75; stroke-dasharray: 6 4; }
+        .mc-lbl { font: 14px ui-monospace, "SF Mono", Menlo, monospace; fill: #1f2933; }
+        .mc-built-lbl { font: 14px ui-monospace, "SF Mono", Menlo, monospace; fill: #6b7280; }
+        .mc-letter { font-weight: 600; fill: #1f2933; }
+        .mc-note { font-size: 14px; fill: #1f2933; }
+        .mc-code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; fill: #1f2933; }
+        .mc-legend { font-size: 14px; fill: #6b7280; }
+    </style>
+    <defs>
+        <marker id="mc-head-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0L10 5L0 10z" fill="#495057"/>
+        </marker>
+        <marker id="mc-head-grey-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0L10 5L0 10z" fill="#9ca3af"/>
+        </marker>
+    </defs>
+
+    <text class="mc-title" x="10" y="24">A. Who calls whom (main flow)</text>
+
+    <!-- Boxes -->
+    <rect class="mc-mod" x="230" y="44" width="300" height="40" rx="6"/>
+    <text class="mc-name" x="380" y="69" text-anchor="middle">src/index.ts (HTTP)</text>
+    <rect class="mc-mod" x="40" y="200" width="290" height="40" rx="6"/>
+    <text class="mc-name" x="185" y="225" text-anchor="middle">generate/</text>
+    <rect class="mc-mod" x="500" y="200" width="220" height="40" rx="6"/>
+    <text class="mc-name" x="610" y="225" text-anchor="middle">transcribe/</text>
+    <rect class="mc-prompts" x="580" y="270" width="160" height="40" rx="6"/>
+    <text class="mc-name" x="660" y="295" text-anchor="middle">prompts/ (.txt)</text>
+    <rect class="mc-mod" x="20" y="420" width="180" height="40" rx="6"/>
+    <text class="mc-name" x="110" y="445" text-anchor="middle">canvas/</text>
+    <rect class="mc-mod" x="290" y="420" width="220" height="40" rx="6"/>
+    <text class="mc-name" x="400" y="445" text-anchor="middle">memory/</text>
+
+    <!-- Calls -->
+    <path class="mc-call" d="M230 64 H150 V198" marker-end="url(#mc-head-a)"/>
+    <text class="mc-lbl" x="160" y="126">generate(Request) → Response</text>
+    <path class="mc-call" d="M530 64 H610 V198" marker-end="url(#mc-head-a)"/>
+    <text class="mc-lbl" x="600" y="170" text-anchor="end">transcribe(Request) → Response</text>
+    <path class="mc-call" d="M60 240 V418" marker-end="url(#mc-head-a)"/>
+    <text class="mc-lbl" x="70" y="280">createCanvasMcpServer()<tspan x="70" dy="18">showOrganizingMemory(bool)</tspan></text>
+    <path class="mc-call" d="M310 240 V418" marker-end="url(#mc-head-a)"/>
+    <text class="mc-lbl" x="320" y="362">openMemory(noteFolder, opts)<tspan x="320" dy="18">compactAfterRound(memory, trigger)</tspan></text>
+
+    <!-- Text built into the program -->
+    <path class="mc-built" d="M580 290 L333 232" marker-end="url(#mc-head-grey-a)"/>
+    <text class="mc-built-lbl" x="338" y="310">rules, reminder, no-request</text>
+    <path class="mc-built" d="M660 310 V440 H512" marker-end="url(#mc-head-grey-a)"/>
+    <text class="mc-built-lbl" x="586" y="430" text-anchor="middle">summarizer.txt</text>
+
+    <!-- Notes -->
+    <rect class="mc-key" x="20" y="476" width="175" height="52" rx="4"/>
+    <text class="mc-note" x="32" y="497">returns: MCP server<tspan x="32" dy="18">with the 6 canvas tools</tspan></text>
+    <rect class="mc-key" x="290" y="476" width="345" height="126" rx="4"/>
+    <text class="mc-code" x="302" y="496" xml:space="preserve">opts = { signal, onCompactionWait(bool) }<tspan x="302" dy="18">returns Memory = {</tspan><tspan x="302" dy="18">  sessionStore, resume,</tspan><tspan x="302" dy="18">  noteFolder, hasFailedWrite()</tspan><tspan x="302" dy="18">}</tspan><tspan x="302" dy="18">trigger = round_done | needs_credits</tspan></text>
+
+    <!-- Legend -->
+    <path class="mc-built" d="M20 630 H62" marker-end="url(#mc-head-grey-a)"/>
+    <text class="mc-legend" x="74" y="635">dashed grey arrow = text built into the program, not a call</text>
+</svg>
+</div>
+
+<div class="map">
+<svg viewBox="0 0 760 450" role="img" aria-label="B. Shared helpers: who uses what"
+     font-family="-apple-system, 'PingFang TC', sans-serif" font-size="15">
+    <defs>
+        <marker id="mc-head-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0L10 5L0 10z" fill="#495057"/>
+        </marker>
+    </defs>
+
+    <text class="mc-title" x="10" y="24">B. Shared helpers: who uses what</text>
+
+    <!-- Boxes -->
+    <rect class="mc-mod" x="300" y="50" width="160" height="40" rx="6"/>
+    <text class="mc-name" x="380" y="75" text-anchor="middle">generate/</text>
+    <rect class="mc-mod" x="300" y="160" width="160" height="40" rx="6"/>
+    <text class="mc-name" x="380" y="185" text-anchor="middle">transcribe/</text>
+    <rect class="mc-mod" x="300" y="270" width="160" height="40" rx="6"/>
+    <text class="mc-name" x="380" y="295" text-anchor="middle">memory/</text>
+    <rect class="mc-helper" x="40" y="160" width="160" height="40" rx="6"/>
+    <text class="mc-name" x="120" y="185" text-anchor="middle">claude-code.ts</text>
+    <rect class="mc-helper" x="560" y="160" width="160" height="40" rx="6"/>
+    <text class="mc-name" x="640" y="185" text-anchor="middle">log.ts</text>
+
+    <!-- To claude-code.ts -->
+    <path class="mc-call" d="M300 70 L202 166" marker-end="url(#mc-head-b)"/>
+    <text class="mc-letter" x="238" y="112" text-anchor="end">A B C</text>
+    <path class="mc-call" d="M300 180 H202" marker-end="url(#mc-head-b)"/>
+    <text class="mc-letter" x="251" y="168" text-anchor="middle">C</text>
+    <path class="mc-call" d="M300 290 L202 194" marker-end="url(#mc-head-b)"/>
+    <text class="mc-letter" x="238" y="262" text-anchor="end">A B C</text>
+
+    <!-- To log.ts -->
+    <path class="mc-call" d="M460 70 L558 166" marker-end="url(#mc-head-b)"/>
+    <text class="mc-letter" x="522" y="112">D</text>
+    <path class="mc-call" d="M460 180 H558" marker-end="url(#mc-head-b)"/>
+    <text class="mc-letter" x="509" y="168" text-anchor="middle">D</text>
+    <path class="mc-call" d="M460 290 L558 194" marker-end="url(#mc-head-b)"/>
+    <text class="mc-letter" x="522" y="262">E</text>
+
+    <!-- Keys -->
+    <rect class="mc-key" x="20" y="340" width="370" height="92" rx="4"/>
+    <text class="mc-code" x="32" y="362" xml:space="preserve">A  claudeCodeProcess() → { path, cwd, env }<tspan x="32" dy="18">B  noteClaudeCodeVersion(version)</tspan><tspan x="32" dy="18">C  lastReportedClaudeCodeVersion() → version</tspan><tspan x="32" dy="18">   (written on every log line)</tspan></text>
+    <rect class="mc-key" x="410" y="340" width="310" height="92" rx="4"/>
+    <text class="mc-code" x="422" y="362" xml:space="preserve">D  logResponse(LogEntry)<tspan x="422" dy="18">   one line per request</tspan><tspan x="422" dy="18">E  logCompaction(CompactionLogEntry)</tspan><tspan x="422" dy="18">   one line per compaction</tspan></text>
+</svg>
+</div>
+<p class="note">只畫伺服器內部；和網頁、App、Claude Code、STT 服務之間的資料還沒畫。</p>
 
 <h2 style="--accent: #2563eb">第 1 層：一定看（9 個檔案）</h2>
 <table>
