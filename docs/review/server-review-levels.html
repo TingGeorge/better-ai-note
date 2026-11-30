@@ -249,6 +249,7 @@
         .lbl tspan.f { font-weight: 600; }
         .read { font-size: 13px; fill: #2563eb; }
         .readbar { stroke: #93b4f5; stroke-width: 2; }
+        .readtxt { font-size: 13px; fill: #1d4ed8; }
         .readfn { font: 13px ui-monospace, "SF Mono", Menlo, monospace; fill: #1d4ed8; }
         .skip { font-size: 13px; fill: #6b7280; }
     </style>
@@ -264,29 +265,32 @@
     <!-- src/ -->
     <a href="#src-index"><rect class="must" x="18" y="44" width="225" height="34" rx="6"/>
         <text class="lbl" x="28" y="66"><tspan class="f">index.ts</tspan> · auth, API</text></a>
-    <line class="readbar" x1="28" y1="84" x2="28" y2="116"/>
-    <text class="readfn" x="38" y="96">fetch</text>
-    <text class="readfn" x="38" y="112">hasValidToken</text>
-    <a href="#src-claude-code"><rect class="must" x="18" y="124" width="225" height="34" rx="6"/>
-        <text class="lbl" x="28" y="146"><tspan class="f">claude-code.ts</tspan> · env</text></a>
-    <line class="readbar" x1="28" y1="164" x2="28" y2="196"/>
-    <text class="readfn" x="38" y="176">claudeCodeProcess</text>
-    <text class="readfn" x="38" y="192">claudeCodeEnv</text>
-    <a href="#src-log"><rect class="must" x="18" y="204" width="225" height="34" rx="6"/>
-        <text class="lbl" x="28" y="226"><tspan class="f">log.ts</tspan> · what is logged</text></a>
-    <line class="readbar" x1="28" y1="244" x2="28" y2="276"/>
-    <text class="readfn" x="38" y="256">logResponse</text>
-    <text class="readfn" x="38" y="272">logCompaction</text>
+    <line class="readbar" x1="28" y1="84" x2="28" y2="132"/>
+    <text class="readtxt" x="38" y="96">startup check (top-level code)</text>
+    <text class="readfn" x="38" y="112">fetch()</text>
+    <text class="readfn" x="38" y="128">hasValidToken()</text>
+    <a href="#src-claude-code"><rect class="must" x="18" y="140" width="225" height="34" rx="6"/>
+        <text class="lbl" x="28" y="162"><tspan class="f">claude-code.ts</tspan> · env</text></a>
+    <line class="readbar" x1="28" y1="180" x2="28" y2="212"/>
+    <text class="readfn" x="38" y="192">claudeCodeProcess()</text>
+    <text class="readfn" x="38" y="208">claudeCodeEnv()</text>
+    <a href="#src-log"><rect class="must" x="18" y="220" width="225" height="34" rx="6"/>
+        <text class="lbl" x="28" y="242"><tspan class="f">log.ts</tspan> · what is logged</text></a>
+    <line class="readbar" x1="28" y1="260" x2="28" y2="324"/>
+    <text class="readfn" x="38" y="272">type LogEntry</text>
+    <text class="readfn" x="38" y="288">type CompactionLogEntry</text>
+    <text class="readfn" x="38" y="304">logResponse()</text>
+    <text class="readfn" x="38" y="320">logCompaction()</text>
 
     <!-- generate/ -->
     <a href="#gen-index"><rect class="must" x="277" y="44" width="225" height="34" rx="6"/>
         <text class="lbl" x="287" y="66"><tspan class="f">index.ts</tspan> · request flow</text></a>
     <line class="readbar" x1="287" y1="84" x2="287" y2="100"/>
-    <text class="readfn" x="297" y="96">generate</text>
+    <text class="readfn" x="297" y="96">generate()</text>
     <a href="#gen-agent"><rect class="must" x="277" y="108" width="225" height="34" rx="6"/>
         <text class="lbl" x="287" y="130"><tspan class="f">agent.ts</tspan> · harness *</text></a>
     <line class="readbar" x1="287" y1="148" x2="287" y2="164"/>
-    <text class="readfn" x="297" y="160">runAgent</text>
+    <text class="readfn" x="297" y="160">runAgent()</text>
     <a href="#gen-prompt"><rect class="maybe" x="277" y="176" width="225" height="34" rx="6"/>
         <text class="lbl" x="287" y="198"><tspan class="f">prompt.ts</tspan> · what AI sees</text></a>
     <a href="#gen-request-body"><rect class="maybe" x="277" y="220" width="225" height="34" rx="6"/>
@@ -300,8 +304,8 @@
     <a href="#mem-index"><rect class="must" x="536" y="44" width="225" height="34" rx="6"/>
         <text class="lbl" x="546" y="66"><tspan class="f">index.ts</tspan> · when to compact</text></a>
     <line class="readbar" x1="546" y1="84" x2="546" y2="116"/>
-    <text class="readfn" x="556" y="96">openMemory</text>
-    <text class="readfn" x="556" y="112">compactAfterRound</text>
+    <text class="readfn" x="556" y="96">openMemory()</text>
+    <text class="readfn" x="556" y="112">compactAfterRound()</text>
     <a href="#mem-store"><rect class="maybe" x="536" y="124" width="225" height="34" rx="6"/>
         <text class="lbl" x="546" y="146"><tspan class="f">store.ts</tspan> · file format</text></a>
     <a href="#mem-summarizer"><rect class="maybe" x="536" y="168" width="225" height="34" rx="6"/>
@@ -321,7 +325,7 @@
     <a href="#canvas-index"><rect class="must" x="18" y="406" width="225" height="34" rx="6"/>
         <text class="lbl" x="28" y="428"><tspan class="f">index.ts</tspan> · tools for AI</text></a>
     <line class="readbar" x1="28" y1="446" x2="28" y2="462"/>
-    <text class="readfn" x="38" y="458">createCanvasMcpServer</text>
+    <text class="readfn" x="38" y="458">createCanvasMcpServer()</text>
     <a href="#canvas-tools"><rect class="maybe" x="18" y="482" width="225" height="34" rx="6"/>
         <text class="lbl" x="28" y="504"><tspan class="f">tools.ts</tspan> · tool text, image</text></a>
     <a href="#l3-app-socket"><rect class="l3" x="18" y="526" width="225" height="34" rx="6"/>
@@ -331,7 +335,7 @@
     <a href="#tr-index"><rect class="must" x="277" y="406" width="225" height="34" rx="6"/>
         <text class="lbl" x="287" y="428"><tspan class="f">index.ts</tspan> · STT flow</text></a>
     <line class="readbar" x1="287" y1="446" x2="287" y2="462"/>
-    <text class="readfn" x="297" y="458">transcribe</text>
+    <text class="readfn" x="297" y="458">transcribe()</text>
     <a href="#tr-stt"><rect class="maybe" x="277" y="482" width="225" height="34" rx="6"/>
         <text class="lbl" x="287" y="504"><tspan class="f">stt.ts</tspan> · API key</text></a>
     <a href="#l2-transcribe"><rect class="l2" x="277" y="526" width="225" height="34" rx="6"/>
@@ -340,7 +344,11 @@
     <!-- prompts/ -->
     <a href="#prompts"><rect class="must" x="536" y="406" width="225" height="34" rx="6"/>
         <text class="lbl" x="546" y="428">4 .txt, ~40 lines *</text></a>
-    <text class="read" x="540" y="456">read all 4 files (no functions)</text>
+    <line class="readbar" x1="546" y1="446" x2="546" y2="510"/>
+    <text class="readfn" x="556" y="458">rules.txt</text>
+    <text class="readfn" x="556" y="474">reminder.txt</text>
+    <text class="readfn" x="556" y="490">no-request.txt</text>
+    <text class="readfn" x="556" y="506">summarizer.txt</text>
 
     <!-- Legend -->
     <rect class="must" x="10" y="586" width="30" height="18" rx="4"/>
@@ -351,7 +359,7 @@
     <text x="410" y="600">L2 verify by tests</text>
     <rect class="l3" x="580" y="586" width="30" height="18" rx="4"/>
     <text x="620" y="600">L3 agent reviews</text>
-    <text class="skip" x="10" y="630">* helper file, promoted to must-read · names under a blue box = the only functions to read</text>
+    <text class="skip" x="10" y="630">* helper file, promoted to must-read · under a blue box = what to read · name() = function</text>
 </svg>
 </div>
 
@@ -487,49 +495,49 @@
         <tr class="row" id="src-index" style="--accent: #2563eb">
             <td data-label="檔案（行數）"><code>src/index.ts</code>（81 行）</td>
             <td data-label="負責什麼">伺服器入口：只聽本機 127.0.0.1、每個請求都要對 token、只有 <code>POST /generate</code> 和 <code>POST /transcribe</code></td>
-            <td data-label="讀">啟動檢查、<code>fetch</code>、<code>hasValidToken</code></td>
-            <td data-label="跳過 → 去哪"><code>sha256</code>、<code>isStdinPipe</code>、<code>exitWhenStdinCloses</code> → 第 3 層</td>
+            <td data-label="讀">啟動檢查、<code>fetch()</code>、<code>hasValidToken()</code></td>
+            <td data-label="跳過 → 去哪"><code>sha256()</code>、<code>isStdinPipe()</code>、<code>exitWhenStdinCloses()</code> → 第 3 層</td>
         </tr>
         <tr class="row" id="src-claude-code" style="--accent: #2563eb">
             <td data-label="檔案（行數）"><code>src/claude-code.ts</code>（55 行）</td>
             <td data-label="負責什麼">Claude Code 用哪個程式、帶哪些環境變數跑。伺服器的 env 全部傳下去，只拿掉 ACCESS_TOKEN 和 STT_*</td>
-            <td data-label="讀"><code>claudeCodeProcess</code>、<code>claudeCodeEnv</code></td>
-            <td data-label="跳過 → 去哪"><code>noteClaudeCodeVersion</code>、<code>lastReportedClaudeCodeVersion</code> → 第 3 層</td>
+            <td data-label="讀"><code>claudeCodeProcess()</code>、<code>claudeCodeEnv()</code></td>
+            <td data-label="跳過 → 去哪"><code>noteClaudeCodeVersion()</code>、<code>lastReportedClaudeCodeVersion()</code> → 第 3 層</td>
         </tr>
         <tr class="row" id="src-log" style="--accent: #2563eb">
             <td data-label="檔案（行數）"><code>src/log.ts</code>（136 行）</td>
             <td data-label="負責什麼">每個請求、每次壓縮寫一行 log，留 30 天。使用者打的字和聽寫的文字會寫進去</td>
-            <td data-label="讀"><code>LogEntry</code>、<code>CompactionLogEntry</code>，以及 <code>logResponse</code>／<code>logCompaction</code> 寫了哪些欄位</td>
-            <td data-label="跳過 → 去哪"><code>appendLine</code> → 第 3 層；<code>deleteOldLogs</code> → 第 2 層</td>
+            <td data-label="讀">型別 <code>LogEntry</code>、<code>CompactionLogEntry</code>，以及 <code>logResponse()</code>／<code>logCompaction()</code> 寫了哪些欄位</td>
+            <td data-label="跳過 → 去哪"><code>appendLine()</code> → 第 3 層；<code>deleteOldLogs()</code> → 第 2 層</td>
         </tr>
         <tr class="row" id="gen-index" style="--accent: #2563eb">
             <td data-label="檔案（行數）"><code>generate/index.ts</code>（138 行）</td>
             <td data-label="負責什麼"><code>/generate</code> 的整個流程：檢查 body → 一次只跑一個 → 開記憶 → 組 prompt → 跑 Agent → 回答 → 背景壓縮</td>
-            <td data-label="讀">全部（<code>generate</code>）</td>
+            <td data-label="讀">全部（<code>generate()</code>）</td>
             <td data-label="跳過 → 去哪">—</td>
         </tr>
         <tr class="row" id="gen-agent" style="--accent: #2563eb">
             <td data-label="檔案（行數）"><code>generate/agent.ts</code>（489 行）＊</td>
             <td data-label="負責什麼">怎麼啟動 Claude Code：只有 6 個畫布工具、不讀你的設定、最多 12 輪、記憶存在哪</td>
-            <td data-label="讀"><code>runAgent</code>（含開頭的型別和常數）</td>
-            <td data-label="跳過 → 去哪"><code>judgeRun</code>、<code>failure</code>、<code>errorKind</code>、<code>apiFailureReason</code>、<code>noteMessage</code>、<code>noteFrameError</code>、<code>internalApiError</code>、<code>stopQuery</code> → 第 2 層；<code>canvasConnects</code>、<code>failedBeforeStart</code>、<code>isExactlyCanvasTools</code>、<code>errorText</code> → 第 3 層</td>
+            <td data-label="讀"><code>runAgent()</code>（含開頭的型別和常數）</td>
+            <td data-label="跳過 → 去哪"><code>judgeRun()</code>、<code>failure()</code>、<code>errorKind()</code>、<code>apiFailureReason()</code>、<code>noteMessage()</code>、<code>noteFrameError()</code>、<code>internalApiError()</code>、<code>stopQuery()</code> → 第 2 層；<code>canvasConnects()</code>、<code>failedBeforeStart()</code>、<code>isExactlyCanvasTools()</code>、<code>errorText()</code> → 第 3 層</td>
         </tr>
         <tr class="row" id="mem-index" style="--accent: #2563eb">
             <td data-label="檔案（行數）"><code>memory/index.ts</code>（203 行）</td>
             <td data-label="負責什麼">什麼時候壓縮記憶、壓縮時請求要不要等、失敗時記憶怎樣</td>
-            <td data-label="讀">全部（<code>openMemory</code>、<code>compactAfterRound</code>）</td>
+            <td data-label="讀">全部（<code>openMemory()</code>、<code>compactAfterRound()</code>）</td>
             <td data-label="跳過 → 去哪">—</td>
         </tr>
         <tr class="row" id="canvas-index" style="--accent: #2563eb">
             <td data-label="檔案（行數）"><code>canvas/index.ts</code>（52 行）</td>
             <td data-label="負責什麼">給 Agent 的畫布工具 server 和工具清單</td>
-            <td data-label="讀"><code>createCanvasMcpServer</code>、<code>CANVAS_TOOL_NAMES</code></td>
-            <td data-label="跳過 → 去哪"><code>showOrganizingMemory</code> → 第 3 層</td>
+            <td data-label="讀"><code>createCanvasMcpServer()</code>、常數 <code>CANVAS_TOOL_NAMES</code></td>
+            <td data-label="跳過 → 去哪"><code>showOrganizingMemory()</code> → 第 3 層</td>
         </tr>
         <tr class="row" id="tr-index" style="--accent: #2563eb">
             <td data-label="檔案（行數）"><code>transcribe/index.ts</code>（76 行）</td>
             <td data-label="負責什麼"><code>/transcribe</code> 的流程：三個 STT 設定都要有、檢查錄音、送出</td>
-            <td data-label="讀">全部（<code>transcribe</code>）</td>
+            <td data-label="讀">全部（<code>transcribe()</code>）</td>
             <td data-label="跳過 → 去哪">—</td>
         </tr>
         <tr class="row" id="prompts" style="--accent: #2563eb">
@@ -563,12 +571,12 @@
     <tbody>
         <tr class="row" id="l2-errors" style="--accent: #2f9e44">
             <td data-label="組">1. 錯誤代碼</td>
-            <td data-label="在哪個檔案"><code>agent.ts</code>（<code>judgeRun</code> 那一組）、<code>generate/respond.ts</code></td>
+            <td data-label="在哪個檔案"><code>agent.ts</code>（<code>judgeRun()</code> 那一組）、<code>generate/respond.ts</code></td>
             <td data-label="你要定的情況（例子）">Claude Code 回報什麼 → outcome、reason、HTTP 碼。例：成功；模型名稱錯；12 輪用完；billing_error；usage_limit_reached；long_context_credits_required；529；沒標記的 429；authentication_failed；畫布工具沒接上；取消；做完但記憶寫不進去</td>
         </tr>
         <tr class="row" id="l2-cancel" style="--accent: #2f9e44">
             <td data-label="組">2. 取消的時間點</td>
-            <td data-label="在哪個檔案"><code>agent.ts</code>（<code>stopQuery</code>）</td>
+            <td data-label="在哪個檔案"><code>agent.ts</code>（<code>stopQuery()</code>）</td>
             <td data-label="你要定的情況（例子）">開始前、等畫布時、工具執行中、結果出來後取消 → outcome、claude 程序有沒有留下。部分只能在你的 Mac 上用真模型驗</td>
         </tr>
         <tr class="row" id="l2-body" style="--accent: #2f9e44">
@@ -603,7 +611,7 @@
         </tr>
         <tr class="row" id="l2-logs" style="--accent: #2f9e44">
             <td data-label="組">9. 刪舊 log</td>
-            <td data-label="在哪個檔案"><code>log.ts</code>（<code>deleteOldLogs</code>）</td>
+            <td data-label="在哪個檔案"><code>log.ts</code>（<code>deleteOldLogs()</code>）</td>
             <td data-label="你要定的情況（例子）">資料夾裡有各種日期和名字的檔案 → 哪些被刪、哪些留著</td>
         </tr>
     </tbody>
