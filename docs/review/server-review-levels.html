@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server review levels</title>
+<style>
+    :root {
+        color-scheme: light;
+        --ink: #1f2933;
+        --muted: #6b7280;
+        --line: #e5e7eb;
+        --l1: #2563eb;
+        --l1-fill: #dbe4ff;
+        --l2: #2f9e44;
+        --l2-fill: #d3f9d8;
+        --l3: #9ca3af;
+        --l3-fill: #f1f3f5;
+    }
+
+    * {
+        box-sizing: border-box;
+    }
+
+    body {
+        margin: 0;
+        background: #fafaf7;
+        color: var(--ink);
+        font: 16px/1.6 -apple-system, "PingFang TC", sans-serif;
+    }
+
+    main {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+    }
+
+    h1 {
+        font-size: 26px;
+        margin: 0 0 8px;
+    }
+
+    h2 {
+        font-size: 20px;
+        margin: 40px 0 8px;
+        padding-left: 12px;
+        border-left: 5px solid var(--accent);
+    }
+
+    code {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 0.92em;
+        background: #eef0f3;
+        padding: 1px 4px;
+        border-radius: 4px;
+        overflow-wrap: break-word;
+    }
+
+    .lead {
+        margin: 0 0 16px;
+    }
+
+    .note {
+        color: var(--muted);
+        font-size: 15px;
+    }
+
+    /* Overview tiles */
+    .tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 12px;
+        margin: 16px 0 24px;
+    }
+
+    .tile {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-top: 5px solid var(--accent);
+        border-radius: 8px;
+        padding: 10px 14px;
+    }
+
+    .tile b {
+        display: block;
+    }
+
+    .tile.maybe {
+        border-top-style: dashed;
+    }
+
+    /* File map */
+    .map {
+        overflow-x: auto;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px;
+    }
+
+    .map svg {
+        display: block;
+        width: 100%;
+        max-width: 780px;
+        min-width: 600px;
+        margin: 0 auto;
+    }
+
+    .map a:hover rect {
+        filter: brightness(0.96);
+    }
+
+    /* Tables: plain on wide screens, cards on narrow ones */
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        background: #fff;
+        font-size: 15px;
+    }
+
+    th,
+    td {
+        text-align: left;
+        vertical-align: top;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--line);
+    }
+
+    th {
+        background: #f3f4f6;
+        white-space: nowrap;
+    }
+
+    tr.row td:first-child {
+        border-left: 4px solid var(--accent);
+    }
+
+    ul.files {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+
+    ul.files li {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-left: 4px dashed var(--accent);
+        border-radius: 6px;
+        padding: 8px 12px;
+        margin-bottom: 8px;
+    }
+
+    ul.l3 li {
+        border-left-style: solid;
+    }
+
+    :target {
+        background: #fff8db !important;
+        scroll-margin-top: 16px;
+    }
+
+    .unverified {
+        margin-top: 40px;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 16px;
+        font-size: 15px;
+    }
+
+    .unverified h2 {
+        margin: 4px 0;
+        font-size: 17px;
+        border: 0;
+        padding: 0;
+    }
+
+    .unverified ul {
+        margin: 4px 0;
+        padding-left: 20px;
+    }
+
+    @media (max-width: 640px) {
+        table,
+        tbody,
+        tr,
+        td {
+            display: block;
+        }
+
+        thead {
+            display: none;
+        }
+
+        tr.row {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-left: 4px solid var(--accent);
+            border-radius: 6px;
+            margin-bottom: 10px;
+        }
+
+        tr.row td:first-child {
+            border-left: 0;
+        }
+
+        td {
+            border-bottom: 0;
+            padding: 4px 12px;
+        }
+
+        td::before {
+            content: attr(data-label);
+            display: block;
+            color: var(--muted);
+            font-size: 13px;
+        }
+    }
+</style>
+</head>
+<body>
+<main>
+
+<h1><code>server/</code> code review 分層</h1>
+<p class="lead">照檔案分三層：你只讀藍色實線的檔案，其他靠測試或 agent。</p>
+
+<div class="tiles">
+    <div class="tile" style="--accent: #2563eb"><b>第 1 層 一定看</b>9 個檔案，約 900 行</div>
+    <div class="tile maybe" style="--accent: #2563eb"><b>第 1 層 可以看</b>7 個檔案，約 1060 行（不看就交給 agent）</div>
+    <div class="tile" style="--accent: #2f9e44"><b>第 2 層 測試驗</b>9 組行為，你定「應該怎樣」</div>
+    <div class="tile" style="--accent: #9ca3af"><b>第 3 層 agent 審</b>其餘</div>
+</div>
+
+<div class="map">
+<svg viewBox="0 0 780 644" role="img" aria-label="server/ file map by review level"
+     font-family="-apple-system, 'PingFang TC', sans-serif" font-size="15">
+    <style>
+        .frame { fill: none; stroke: #ced4da; stroke-width: 1.5; }
+        .mod { font: 600 15px ui-monospace, "SF Mono", Menlo, monospace; fill: #495057; }
+        .must { fill: #dbe4ff; stroke: #2563eb; stroke-width: 3; }
+        .maybe { fill: #fff; stroke: #2563eb; stroke-width: 2; stroke-dasharray: 6 4; }
+        .l2 { fill: #d3f9d8; stroke: #2f9e44; stroke-width: 2; }
+        .l3 { fill: #f1f3f5; stroke: #9ca3af; stroke-width: 2; }
+        .lbl { fill: #1f2933; }
+        .lbl tspan.f { font-weight: 600; }
+        .read { font-size: 13px; fill: #2563eb; }
+        .readbar { stroke: #93b4f5; stroke-width: 2; }
+        .readfn { font: 13px ui-monospace, "SF Mono", Menlo, monospace; fill: #1d4ed8; }
+        .skip { font-size: 13px; fill: #6b7280; }
+    </style>
+
+    <!-- Row 1 frames -->
+    <rect class="frame" x="8" y="8" width="245" height="346" rx="10"/>
+    <text class="mod" x="20" y="30">src/</text>
+    <rect class="frame" x="267" y="8" width="245" height="346" rx="10"/>
+    <text class="mod" x="279" y="30">generate/</text>
+    <rect class="frame" x="526" y="8" width="245" height="346" rx="10"/>
+    <text class="mod" x="538" y="30">memory/</text>
+
+    <!-- src/ -->
+    <a href="#src-index"><rect class="must" x="18" y="44" width="225" height="34" rx="6"/>
+        <text class="lbl" x="28" y="66"><tspan class="f">index.ts</tspan> · auth, API</text></a>
+    <line class="readbar" x1="28" y1="84" x2="28" y2="132"/>
+    <text class="readfn" x="38" y="96">startup check</text>
+    <text class="readfn" x="38" y="112">fetch</text>
+    <text class="readfn" x="38" y="128">hasValidToken</text>
+    <a href="#src-claude-code"><rect class="must" x="18" y="140" width="225" height="34" rx="6"/>
+        <text class="lbl" x="28" y="162"><tspan class="f">claude-code.ts</tspan> · env</text></a>
+    <line class="readbar" x1="28" y1="180" x2="28" y2="212"/>
+    <text class="readfn" x="38" y="192">claudeCodeProcess</text>
+    <text class="readfn" x="38" y="208">claudeCodeEnv</text>
+    <a href="#src-log"><rect class="must" x="18" y="220" width="225" height="34" rx="6"/>
+        <text class="lbl" x="28" y="242"><tspan class="f">log.ts</tspan> · what is logged</text></a>
+    <line class="readbar" x1="28" y1="260" x2="28" y2="324"/>
+    <text class="readfn" x="38" y="272">LogEntry</text>
+    <text class="readfn" x="38" y="288">CompactionLogEntry</text>
+    <text class="readfn" x="38" y="304">logResponse</text>
+    <text class="readfn" x="38" y="320">logCompaction</text>
+
+    <!-- generate/ -->
+    <a href="#gen-index"><rect class="must" x="277" y="44" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="66"><tspan class="f">index.ts</tspan> · request flow</text></a>
+    <line class="readbar" x1="287" y1="84" x2="287" y2="100"/>
+    <text class="readfn" x="297" y="96">generate</text>
+    <a href="#gen-agent"><rect class="must" x="277" y="108" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="130"><tspan class="f">agent.ts</tspan> · harness *</text></a>
+    <line class="readbar" x1="287" y1="148" x2="287" y2="164"/>
+    <text class="readfn" x="297" y="160">runAgent</text>
+    <a href="#gen-prompt"><rect class="maybe" x="277" y="176" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="198"><tspan class="f">prompt.ts</tspan> · what AI sees</text></a>
+    <a href="#gen-request-body"><rect class="maybe" x="277" y="220" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="242"><tspan class="f">request-body.ts</tspan> · API in</text></a>
+    <a href="#gen-types"><rect class="maybe" x="277" y="264" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="286"><tspan class="f">types.ts</tspan> · error names</text></a>
+    <a href="#l2-errors"><rect class="l2" x="277" y="308" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="330"><tspan class="f">respond.ts</tspan> · HTTP codes</text></a>
+
+    <!-- memory/ -->
+    <a href="#mem-index"><rect class="must" x="536" y="44" width="225" height="34" rx="6"/>
+        <text class="lbl" x="546" y="66"><tspan class="f">index.ts</tspan> · when to compact</text></a>
+    <line class="readbar" x1="546" y1="84" x2="546" y2="116"/>
+    <text class="readfn" x="556" y="96">openMemory</text>
+    <text class="readfn" x="556" y="112">compactAfterRound</text>
+    <a href="#mem-store"><rect class="maybe" x="536" y="124" width="225" height="34" rx="6"/>
+        <text class="lbl" x="546" y="146"><tspan class="f">store.ts</tspan> · file format</text></a>
+    <a href="#mem-summarizer"><rect class="maybe" x="536" y="168" width="225" height="34" rx="6"/>
+        <text class="lbl" x="546" y="190"><tspan class="f">summarizer.ts</tspan> · Haiku cost</text></a>
+    <a href="#l2-rounds"><rect class="l2" x="536" y="212" width="225" height="34" rx="6"/>
+        <text class="lbl" x="546" y="234"><tspan class="f">rounds.ts</tspan> · keep rules</text></a>
+
+    <!-- Row 2 frames -->
+    <rect class="frame" x="8" y="370" width="245" height="198" rx="10"/>
+    <text class="mod" x="20" y="392">canvas/</text>
+    <rect class="frame" x="267" y="370" width="245" height="198" rx="10"/>
+    <text class="mod" x="279" y="392">transcribe/</text>
+    <rect class="frame" x="526" y="370" width="245" height="198" rx="10"/>
+    <text class="mod" x="538" y="392">prompts/</text>
+
+    <!-- canvas/ -->
+    <a href="#canvas-index"><rect class="must" x="18" y="406" width="225" height="34" rx="6"/>
+        <text class="lbl" x="28" y="428"><tspan class="f">index.ts</tspan> · tools for AI</text></a>
+    <line class="readbar" x1="28" y1="446" x2="28" y2="462"/>
+    <text class="readfn" x="38" y="458">createCanvasMcpServer</text>
+    <a href="#canvas-tools"><rect class="maybe" x="18" y="482" width="225" height="34" rx="6"/>
+        <text class="lbl" x="28" y="504"><tspan class="f">tools.ts</tspan> · tool text, image</text></a>
+    <a href="#l3-app-socket"><rect class="l3" x="18" y="526" width="225" height="34" rx="6"/>
+        <text class="lbl" x="28" y="548"><tspan class="f">app-socket.ts</tspan></text></a>
+
+    <!-- transcribe/ -->
+    <a href="#tr-index"><rect class="must" x="277" y="406" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="428"><tspan class="f">index.ts</tspan> · STT flow</text></a>
+    <line class="readbar" x1="287" y1="446" x2="287" y2="462"/>
+    <text class="readfn" x="297" y="458">transcribe</text>
+    <a href="#tr-stt"><rect class="maybe" x="277" y="482" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="504"><tspan class="f">stt.ts</tspan> · API key</text></a>
+    <a href="#l2-transcribe"><rect class="l2" x="277" y="526" width="225" height="34" rx="6"/>
+        <text class="lbl" x="287" y="548"><tspan class="f">respond.ts</tspan> · HTTP codes</text></a>
+
+    <!-- prompts/ -->
+    <a href="#prompts"><rect class="must" x="536" y="406" width="225" height="34" rx="6"/>
+        <text class="lbl" x="546" y="428">4 .txt, ~40 lines *</text></a>
+    <line class="readbar" x1="546" y1="446" x2="546" y2="510"/>
+    <text class="readfn" x="556" y="458">rules.txt</text>
+    <text class="readfn" x="556" y="474">reminder.txt</text>
+    <text class="readfn" x="556" y="490">no-request.txt</text>
+    <text class="readfn" x="556" y="506">summarizer.txt</text>
+
+    <!-- Legend -->
+    <rect class="must" x="10" y="586" width="30" height="18" rx="4"/>
+    <text x="50" y="600">L1 must read</text>
+    <rect class="maybe" x="200" y="586" width="30" height="18" rx="4"/>
+    <text x="240" y="600">L1 maybe</text>
+    <rect class="l2" x="370" y="586" width="30" height="18" rx="4"/>
+    <text x="410" y="600">L2 verify by tests</text>
+    <rect class="l3" x="580" y="586" width="30" height="18" rx="4"/>
+    <text x="620" y="600">L3 agent reviews</text>
+    <text class="skip" x="10" y="630">* helper file, promoted to must-read · names under a blue box = the only functions to read</text>
+</svg>
+</div>
+
+<h2 style="--accent: #2563eb">第 1 層：一定看（9 個檔案）</h2>
+<table>
+    <thead>
+        <tr><th>檔案（行數）</th><th>負責什麼</th><th>讀</th><th>跳過 → 去哪</th></tr>
+    </thead>
+    <tbody>
+        <tr class="row" id="src-index" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>src/index.ts</code>（81 行）</td>
+            <td data-label="負責什麼">伺服器入口：只聽本機 127.0.0.1、每個請求都要對 token、只有 <code>POST /generate</code> 和 <code>POST /transcribe</code></td>
+            <td data-label="讀">啟動檢查、<code>fetch</code>、<code>hasValidToken</code></td>
+            <td data-label="跳過 → 去哪"><code>sha256</code>、<code>isStdinPipe</code>、<code>exitWhenStdinCloses</code> → 第 3 層</td>
+        </tr>
+        <tr class="row" id="src-claude-code" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>src/claude-code.ts</code>（55 行）</td>
+            <td data-label="負責什麼">Claude Code 用哪個程式、帶哪些環境變數跑。伺服器的 env 全部傳下去，只拿掉 ACCESS_TOKEN 和 STT_*</td>
+            <td data-label="讀"><code>claudeCodeProcess</code>、<code>claudeCodeEnv</code></td>
+            <td data-label="跳過 → 去哪"><code>noteClaudeCodeVersion</code>、<code>lastReportedClaudeCodeVersion</code> → 第 3 層</td>
+        </tr>
+        <tr class="row" id="src-log" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>src/log.ts</code>（136 行）</td>
+            <td data-label="負責什麼">每個請求、每次壓縮寫一行 log，留 30 天。使用者打的字和聽寫的文字會寫進去</td>
+            <td data-label="讀"><code>LogEntry</code>、<code>CompactionLogEntry</code>，以及 <code>logResponse</code>／<code>logCompaction</code> 寫了哪些欄位</td>
+            <td data-label="跳過 → 去哪"><code>appendLine</code> → 第 3 層；<code>deleteOldLogs</code> → 第 2 層</td>
+        </tr>
+        <tr class="row" id="gen-index" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>generate/index.ts</code>（138 行）</td>
+            <td data-label="負責什麼"><code>/generate</code> 的整個流程：檢查 body → 一次只跑一個 → 開記憶 → 組 prompt → 跑 Agent → 回答 → 背景壓縮</td>
+            <td data-label="讀">全部（<code>generate</code>）</td>
+            <td data-label="跳過 → 去哪">—</td>
+        </tr>
+        <tr class="row" id="gen-agent" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>generate/agent.ts</code>（489 行）＊</td>
+            <td data-label="負責什麼">怎麼啟動 Claude Code：只有 6 個畫布工具、不讀你的設定、最多 12 輪、記憶存在哪</td>
+            <td data-label="讀"><code>runAgent</code>（含開頭的型別和常數）</td>
+            <td data-label="跳過 → 去哪"><code>judgeRun</code>、<code>failure</code>、<code>errorKind</code>、<code>apiFailureReason</code>、<code>noteMessage</code>、<code>noteFrameError</code>、<code>internalApiError</code>、<code>stopQuery</code> → 第 2 層；<code>canvasConnects</code>、<code>failedBeforeStart</code>、<code>isExactlyCanvasTools</code>、<code>errorText</code> → 第 3 層</td>
+        </tr>
+        <tr class="row" id="mem-index" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>memory/index.ts</code>（203 行）</td>
+            <td data-label="負責什麼">什麼時候壓縮記憶、壓縮時請求要不要等、失敗時記憶怎樣</td>
+            <td data-label="讀">全部（<code>openMemory</code>、<code>compactAfterRound</code>）</td>
+            <td data-label="跳過 → 去哪">—</td>
+        </tr>
+        <tr class="row" id="canvas-index" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>canvas/index.ts</code>（52 行）</td>
+            <td data-label="負責什麼">給 Agent 的畫布工具 server 和工具清單</td>
+            <td data-label="讀"><code>createCanvasMcpServer</code>、<code>CANVAS_TOOL_NAMES</code></td>
+            <td data-label="跳過 → 去哪"><code>showOrganizingMemory</code> → 第 3 層</td>
+        </tr>
+        <tr class="row" id="tr-index" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>transcribe/index.ts</code>（76 行）</td>
+            <td data-label="負責什麼"><code>/transcribe</code> 的流程：三個 STT 設定都要有、檢查錄音、送出</td>
+            <td data-label="讀">全部（<code>transcribe</code>）</td>
+            <td data-label="跳過 → 去哪">—</td>
+        </tr>
+        <tr class="row" id="prompts" style="--accent: #2563eb">
+            <td data-label="檔案（行數）"><code>prompts/</code>（4 個檔，39 行）＊</td>
+            <td data-label="負責什麼">AI 的指示：<code>rules.txt</code>、<code>reminder.txt</code>、<code>no-request.txt</code>、<code>summarizer.txt</code></td>
+            <td data-label="讀">全部</td>
+            <td data-label="跳過 → 去哪">—</td>
+        </tr>
+    </tbody>
+</table>
+<p class="note">＊ 不是主檔，但 harness 設定和 AI 的指示在這裡，所以升成一定看。</p>
+
+<h2 style="--accent: #2563eb; border-left-style: dashed">第 1 層：可以看（7 個檔案）</h2>
+<p class="lead">你讀主檔時自然會點進來；不看的話，交給 agent 審。</p>
+<ul class="files" style="--accent: #2563eb">
+    <li id="gen-prompt"><code>generate/prompt.ts</code>（55 行）— 組 AI 看到的訊息：截圖、請求、選取的 id、提醒</li>
+    <li id="gen-request-body"><code>generate/request-body.ts</code>（96 行）— <code>/generate</code> 收哪些欄位（檢查規則在第 2 層）</li>
+    <li id="gen-types"><code>generate/types.ts</code>（38 行）— 網頁看得到的錯誤名稱和原因，是和網頁的約定</li>
+    <li id="mem-store"><code>memory/store.ts</code>（289 行）— <code>memory.jsonl</code> 的格式，打開和改寫時做什麼</li>
+    <li id="mem-summarizer"><code>memory/summarizer.ts</code>（175 行）— 叫 Haiku 寫摘要：1 輪、沒有工具、60 秒超時；每次壓縮花一次 Haiku</li>
+    <li id="canvas-tools"><code>canvas/tools.ts</code>（302 行）— 六個工具的說明文字（模型會讀）和截圖大小上限</li>
+    <li id="tr-stt"><code>transcribe/stt.ts</code>（105 行）— 呼叫語音轉文字服務；金鑰只送到你設的網址，不進錯誤訊息</li>
+</ul>
+
+<h2 style="--accent: #2f9e44">第 2 層：測試驗（9 組行為）</h2>
+<p class="lead">你不用讀程式。每一組寫下「這些情況應該怎樣」，agent 寫成測試去驗。</p>
+<table>
+    <thead>
+        <tr><th>組</th><th>在哪個檔案</th><th>你要定的情況（例子）</th></tr>
+    </thead>
+    <tbody>
+        <tr class="row" id="l2-errors" style="--accent: #2f9e44">
+            <td data-label="組">1. 錯誤代碼</td>
+            <td data-label="在哪個檔案"><code>agent.ts</code>（<code>judgeRun</code> 那一組）、<code>generate/respond.ts</code></td>
+            <td data-label="你要定的情況（例子）">Claude Code 回報什麼 → outcome、reason、HTTP 碼。例：成功；模型名稱錯；12 輪用完；billing_error；usage_limit_reached；long_context_credits_required；529；沒標記的 429；authentication_failed；畫布工具沒接上；取消；做完但記憶寫不進去</td>
+        </tr>
+        <tr class="row" id="l2-cancel" style="--accent: #2f9e44">
+            <td data-label="組">2. 取消的時間點</td>
+            <td data-label="在哪個檔案"><code>agent.ts</code>（<code>stopQuery</code>）</td>
+            <td data-label="你要定的情況（例子）">開始前、等畫布時、工具執行中、結果出來後取消 → outcome、claude 程序有沒有留下。部分只能在你的 Mac 上用真模型驗</td>
+        </tr>
+        <tr class="row" id="l2-body" style="--accent: #2f9e44">
+            <td data-label="組">3. <code>/generate</code> 的 body</td>
+            <td data-label="在哪個檔案"><code>request-body.ts</code></td>
+            <td data-label="你要定的情況（例子）">不是 JSON、少欄位、相對路徑、不存在的資料夾、selectedIds 有數字、screenshot 不是 base64、model 拼錯、request 空字串 → 接受，或 400 加哪個訊息</td>
+        </tr>
+        <tr class="row" id="l2-rounds" style="--accent: #2f9e44">
+            <td data-label="組">4. 壓縮留幾輪</td>
+            <td data-label="在哪個檔案"><code>rounds.ts</code></td>
+            <td data-label="你要定的情況（例子）">14／15 輪、6 輪但 26 萬 token、留 5 輪還超過、某些輪沒有模型呼叫、因額度被拒的請求 → 留幾輪、拿掉哪些</td>
+        </tr>
+        <tr class="row" id="l2-store" style="--accent: #2f9e44">
+            <td data-label="組">5. 記憶檔壞掉或寫到一半</td>
+            <td data-label="在哪個檔案"><code>store.ts</code></td>
+            <td data-label="你要定的情況（例子）">最後一行斷掉、中間壞掉、重複寫入、別的 session、寫到一半失敗、改名前程式被殺 → 檔案變成什麼樣</td>
+        </tr>
+        <tr class="row" id="l2-haiku" style="--accent: #2f9e44">
+            <td data-label="組">6. 給 Haiku 的文字</td>
+            <td data-label="在哪個檔案"><code>summarizer.ts</code></td>
+            <td data-label="你要定的情況（例子）">文字、圖片、很長的工具結果 → 得到的文字</td>
+        </tr>
+        <tr class="row" id="l2-transcribe" style="--accent: #2f9e44">
+            <td data-label="組">7. <code>/transcribe</code> 的壞輸入</td>
+            <td data-label="在哪個檔案"><code>transcribe/index.ts</code>、<code>transcribe/respond.ts</code></td>
+            <td data-label="你要定的情況（例子）">少一個設定、不是 multipart、沒檔名、空檔、26 MB、服務回錯誤 → outcome 和 HTTP 碼</td>
+        </tr>
+        <tr class="row" id="l2-stt" style="--accent: #2f9e44">
+            <td data-label="組">8. STT 網址和金鑰</td>
+            <td data-label="在哪個檔案"><code>stt.ts</code></td>
+            <td data-label="你要定的情況（例子）"><code>https://api.openai.com/v1</code>、結尾斜線、完整端點、Azure 帶 query、不是網址 → 送出的網址；服務在錯誤訊息裡回顯金鑰 → 訊息裡沒有金鑰</td>
+        </tr>
+        <tr class="row" id="l2-logs" style="--accent: #2f9e44">
+            <td data-label="組">9. 刪舊 log</td>
+            <td data-label="在哪個檔案"><code>log.ts</code>（<code>deleteOldLogs</code>）</td>
+            <td data-label="你要定的情況（例子）">資料夾裡有各種日期和名字的檔案 → 哪些被刪、哪些留著</td>
+        </tr>
+    </tbody>
+</table>
+<p class="note">現有測試的預期值是 agent 定的，不拿來當答案；答案由你定。</p>
+
+<h2 style="--accent: #9ca3af">第 3 層：agent 審</h2>
+<p class="lead">一次交給 agent 審完，你只看它找到的問題。</p>
+<ul class="files l3" style="--accent: #9ca3af">
+    <li id="l3-app-socket"><code>canvas/app-socket.ts</code>（200 行）：和 App 的 socket 連線</li>
+    <li>第 1 層檔案裡標「跳過 → 第 3 層」的小函式</li>
+    <li>「可以看」的檔案中你沒讀的</li>
+</ul>
+
+<div class="unverified">
+    <h2>沒有驗證的事</h2>
+    <ul>
+        <li>分層是讀程式做的草稿，沒有跑測試、沒有找 bug；任何一個檔案都可以換層。</li>
+        <li>行數是目前 <code>main</code> 的。</li>
+        <li><code>test/</code> 不在這頁。</li>
+    </ul>
+</div>
+
+</main>
+</body>
+</html>
