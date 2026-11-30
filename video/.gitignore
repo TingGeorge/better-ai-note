@@ -1,0 +1,19 @@
+node_modules
+dist
+.DS_Store
+.env
+
+# Ignore the output video from Git but not videos you import into src/.
+out
+
+# The music may not be redistributed on its own (Pixabay licence); the app captures are filmed again by capture/shots.mjs
+public/music
+public/app
+
+# A render kept only to test the frame checker against a known defect
+qa/fixtures
+
+# Scratch folder of the AI recorder: its socket, the server log, note folders for memory
+.invic
+
+__pycache__
