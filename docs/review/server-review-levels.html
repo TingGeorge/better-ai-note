@@ -229,11 +229,12 @@
 <p class="lead">照檔案分三層：你只讀藍色實線的檔案，其他靠測試或 agent。</p>
 
 <div class="tiles">
-    <div class="tile" style="--accent: #2563eb"><b>第 1 層 一定看</b>9 個檔案，約 900 行（你讀完，agent 再審一次）</div>
+    <div class="tile" style="--accent: #2563eb"><b>第 1 層 一定看</b>9 個檔案，約 900 行，對照你的設計讀</div>
     <div class="tile maybe" style="--accent: #2563eb"><b>第 1 層 可以看</b>7 個檔案，約 1060 行（不看就交給 agent）</div>
     <div class="tile" style="--accent: #2f9e44"><b>第 2 層 測試驗</b>9 組行為，你定「應該怎樣」</div>
     <div class="tile" style="--accent: #9ca3af"><b>第 3 層 agent 審</b>其餘</div>
 </div>
+<p class="note">agent 審查：開發時每個部分都已由新的 agent 審過並寫了測試。還沒做的只有模組之間的接縫（下面呼叫圖的範圍），放在第 3 層。</p>
 
 <div class="map">
 <svg viewBox="0 0 780 644" role="img" aria-label="server/ file map by review level"
@@ -487,7 +488,7 @@
 <p class="note">只畫伺服器內部；和網頁、App、Claude Code、STT 服務之間的資料還沒畫。</p>
 
 <h2 style="--accent: #2563eb">第 1 層：一定看（9 個檔案）</h2>
-<p class="lead">你先讀完，再交給 agent 審一次，抓你可能漏掉的細節。順序是你先、agent 後，你才不會被它的結論帶著走。</p>
+<p class="lead">bug 開發時已經由 agent 審過；你讀的時候只問「這和我的設計一樣嗎」。</p>
 <table>
     <thead>
         <tr><th>檔案（行數）</th><th>負責什麼</th><th>讀</th><th>跳過 → 去哪</th></tr>
@@ -620,11 +621,11 @@
 <p class="note">現有測試的預期值是 agent 定的，不拿來當答案；答案由你定。</p>
 
 <h2 style="--accent: #9ca3af">第 3 層：agent 審</h2>
-<p class="lead">一次交給 agent 審完，你只看它找到的問題。</p>
+<p class="lead">你不用看，只看 agent 找到的問題。</p>
 <ul class="files l3" style="--accent: #9ca3af">
     <li id="l3-app-socket"><code>canvas/app-socket.ts</code>（200 行）：和 App 的 socket 連線</li>
     <li>第 1 層檔案裡標「跳過 → 第 3 層」的小函式</li>
-    <li>第 1 層「一定看」的檔案，在你讀完之後再審一次</li>
+    <li>模組之間的接縫（呼叫圖的範圍）：開發時每個部分分開審，沒人整體看過</li>
     <li>「可以看」的檔案中你沒讀的</li>
 </ul>
 
