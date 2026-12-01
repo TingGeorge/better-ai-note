@@ -4,6 +4,10 @@
 
 開源：後端包在 App 裡，用量算在你自己的 Claude 訂閱上（要先裝好並登入 Claude Code）。
 
+## 影片
+
+[![Invic 發佈影片（60 秒）](docs/images/launch-film.jpg)](YOUTUBE_URL)
+
 ## 文件
 
 - [概念文件](docs/AI筆記App_概念文件.md)：這個 App 要做什麼
