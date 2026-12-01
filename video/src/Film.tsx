@@ -1,10 +1,11 @@
 import { Audio } from "@remotion/media";
-import { AbsoluteFill, Freeze, interpolate, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, interpolate, staticFile, useCurrentFrame } from "remotion";
 import { Backdrop, Card } from "./Bright";
 import { CUT_DONE, DarkOpen, FIELD_BLACK } from "./DarkOpen";
 import { aiAtWork, ArchitectureDemo, AstronomyDemo, ComputingDemo } from "./demos";
 import { DarkReturn, EndCard, FlipLine, THEME_START, ThemeWindow } from "./End";
 import { Grid } from "./Grid";
+import { Smear } from "./Smear";
 import { atBar, tween } from "./timing";
 import { FONT_FAMILY } from "./type";
 
@@ -37,9 +38,6 @@ const SCENES: Scene[] = [
 ];
 // Half the length of a whip, in frames
 const WHIP = 18;
-// How many moments of a whip one frame averages (a power of two), and how much of the frame's time they span
-const SMEAR_MOMENTS = 32;
-const SMEAR_SHUTTER = 200 / 360;
 
 export const Film: React.FC = () => (
     <AbsoluteFill style={{ backgroundColor: FIELD_BLACK, fontFamily: FONT_FAMILY }}>
@@ -76,30 +74,6 @@ const BrightStage: React.FC = () => {
             <EndCard />
         </AbsoluteFill>
     );
-};
-
-/**
- * Motion blur: the average of many moments of one frame's time. The moments are averaged two by
- * two, then those averages two by two, and so on. @remotion/motion-blur adds all of them at once,
- * each at 1/n: with 8-bit colour that rounds soft shadows into bands and shifts pastel colours.
- */
-const Smear: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const frame = useCurrentFrame();
-
-    const average = (first: number, count: number): React.ReactNode => {
-        if (count === 1) {
-            return <Freeze frame={frame + 1 - (SMEAR_SHUTTER * (first + 1)) / SMEAR_MOMENTS}>{children}</Freeze>;
-        }
-
-        const half = count / 2;
-        return [first, first + half].map((from) => (
-            <AbsoluteFill key={from} style={{ mixBlendMode: "plus-lighter", opacity: 0.5 }}>
-                {average(from, half)}
-            </AbsoluteFill>
-        ));
-    };
-
-    return <AbsoluteFill style={{ isolation: "isolate" }}>{average(0, SMEAR_MOMENTS)}</AbsoluteFill>;
 };
 
 /** Where the stage camera is: the scene it is on or arriving at, and how far the whip to it has gone. */

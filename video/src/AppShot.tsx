@@ -13,7 +13,7 @@ export type ShotManifest = {
     /** For each frame from startFrame on, which picture shows. */
     frames: number[];
     pointer: number[][];
-    /** The AI input's caret as [x, y, height], or null when it is not being typed in. */
+    /** The text caret as [x, y, height, onCanvas], or null when nothing is being typed in. onCanvas is 1 in a label on the canvas. */
     carets: (number[] | null)[];
     /** Film frames at which the mouse button went down. */
     clicks: number[];
@@ -141,7 +141,8 @@ const Caret: React.FC<{ manifest: ShotManifest; index: number }> = ({ manifest, 
                 width: 1.25,
                 height: caret[2],
                 borderRadius: 1,
-                backgroundColor: "#3C69FD",
+                // The app's accent in its own field; in a label on the canvas the caret has the text's colour
+                backgroundColor: caret[3] === 1 ? "#1E1E1E" : "#3C69FD",
             }}
         />
     );

@@ -200,11 +200,17 @@ export async function openStage({ demo, outDir, startFrame, theme = "light", sid
 
 const round = (value) => Math.round(value * 10) / 10;
 
-/** Where the AI input's caret is, or null when the input is not being typed in. Measured, since the real one is hidden. */
+/**
+ * Where the text caret is, as [x, y, height, onCanvas], or null when nothing is being typed in.
+ * Measured, since the real one is hidden. `onCanvas` is 1 in a label on the canvas (the caret has
+ * the text's colour there) and 0 in the AI input.
+ */
 async function caret(page) {
     return page.evaluate(() => {
-        const field = document.querySelector(".ai-input textarea");
-        if (!field || document.activeElement !== field) {
+        const field = document.activeElement;
+        const isAiInput = field?.matches(".ai-input textarea");
+        const isLabel = field?.matches("textarea.excalidraw-wysiwyg");
+        if (!isAiInput && !isLabel) {
             return null;
         }
 
@@ -212,10 +218,17 @@ async function caret(page) {
         const context = document.createElement("canvas").getContext("2d");
         context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         context.letterSpacing = style.letterSpacing;
+        const typed = context.measureText(field.value).width;
         const r = field.getBoundingClientRect();
-        const x = r.x + Number.parseFloat(style.paddingLeft) + context.measureText(field.value).width;
-        const y = r.y + Number.parseFloat(style.paddingTop);
-        return [Math.round(x * 10) / 10, Math.round(y * 10) / 10, Number.parseFloat(style.lineHeight)];
+        const round = (value) => Math.round(value * 10) / 10;
+        if (isAiInput) {
+            const x = r.x + Number.parseFloat(style.paddingLeft) + typed;
+            return [round(x), round(r.y + Number.parseFloat(style.paddingTop)), Number.parseFloat(style.lineHeight), 0];
+        }
+
+        // A label is one centred line: the caret stands after its last letter
+        const x = style.textAlign === "center" ? r.x + (r.width + typed) / 2 : r.x + typed;
+        return [round(x), round(r.y), round(r.height), 1];
     });
 }
 

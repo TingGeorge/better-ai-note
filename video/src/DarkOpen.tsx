@@ -1,7 +1,7 @@
-import { CameraMotionBlur } from "@remotion/motion-blur";
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from "remotion";
 import { atBar, EASE_GLIDE, EASE_IN, EASE_OUT, HEIGHT, tween, WIDTH } from "./timing";
 import { type TextStyle, useTextWidths } from "./type";
+import { Smear } from "./Smear";
 
 // The dark opening is one take on one big canvas. A white line (you) draws the mark, a blue dot
 // (the AI) lands on it, and from then on the camera follows the dot: it leaves the mark, flies to
@@ -107,10 +107,10 @@ export const DarkOpen: React.FC = () => {
         <AbsoluteFill style={{ backgroundColor: FIELD_BLACK, overflow: "hidden" }}>
             <Field layout={layout} />
             <Grain />
-            {/* Real motion blur: every frame is the average of 16 moments, so the whip smears instead of strobing */}
-            <CameraMotionBlur shutterAngle={200} samples={16}>
+            {/* Real motion blur: every frame is the average of many moments, so the whip smears instead of strobing */}
+            <Smear>
                 <Canvas layout={layout} />
-            </CameraMotionBlur>
+            </Smear>
             <Curtain />
         </AbsoluteFill>
     );
