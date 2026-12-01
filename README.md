@@ -6,7 +6,7 @@
 
 ## 影片
 
-[![Invic 發佈影片（60 秒）](docs/images/launch-film.jpg)](YOUTUBE_URL)
+[![Invic 發佈影片（60 秒）](docs/images/launch-film.jpg)](https://youtu.be/0Wc2_lO0Euo)
 
 ## 文件
 
