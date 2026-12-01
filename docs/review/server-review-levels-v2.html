@@ -1,0 +1,1169 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>server/ 審查分級</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #fbfaf7;
+    --ink: #1f2933;
+    --soft: #5b6670;
+    --line: #d9dde1;
+    --blue: #2563b0;
+    --blue-fill: #e7f0fb;
+    --green: #2f8a4f;
+    --green-fill: #e6f4ea;
+    --grey: #7a838c;
+    --grey-fill: #eef0f2;
+    --amber: #b7791f;
+    --amber-fill: #fdf3e1;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Helvetica Neue", sans-serif;
+  }
+
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 28px 16px 64px;
+  }
+
+  h1 {
+    font-size: 30px;
+    margin: 0 0 6px;
+  }
+
+  h2 {
+    font-size: 22px;
+    margin: 48px 0 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  h3 {
+    font-size: 17px;
+    margin: 22px 0 6px;
+  }
+
+  p {
+    margin: 6px 0;
+  }
+
+  .lead {
+    color: var(--soft);
+    margin-bottom: 14px;
+  }
+
+  code {
+    font: 0.9em/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+    background: #f0eee8;
+    padding: 1px 4px;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  ul {
+    margin: 4px 0;
+    padding-left: 20px;
+  }
+
+  li {
+    margin: 2px 0;
+  }
+
+  /* overview tiles */
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+    margin: 16px 0;
+  }
+
+  .tile {
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+
+  .tile .big {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .tile .name {
+    font-weight: 700;
+  }
+
+  .tile .more {
+    font-size: 14px;
+    color: var(--soft);
+  }
+
+  .must {
+    border: 2px solid var(--blue);
+    background: var(--blue-fill);
+  }
+
+  .maybe {
+    border: 2px dashed var(--blue);
+    background: #fff;
+  }
+
+  .l2 {
+    border: 2px solid var(--green);
+    background: var(--green-fill);
+  }
+
+  .l3 {
+    border: 2px solid var(--grey);
+    background: var(--grey-fill);
+  }
+
+  .note {
+    border-left: 4px solid var(--line);
+    padding: 4px 12px;
+    color: var(--soft);
+  }
+
+  /* diagrams */
+  .figure {
+    overflow-x: auto;
+    margin: 12px 0;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px;
+  }
+
+  .figure svg {
+    display: block;
+    margin: 0 auto;
+    min-width: 600px;
+    width: 100%;
+    height: auto;
+  }
+
+  svg text {
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    fill: var(--ink);
+  }
+
+  svg .mono {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  svg a:hover rect {
+    stroke-width: 3;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    font-size: 14px;
+    margin: 8px 0;
+  }
+
+  .legend span.sw {
+    display: inline-block;
+    width: 22px;
+    height: 14px;
+    border-radius: 3px;
+    vertical-align: -2px;
+    margin-right: 6px;
+  }
+
+  /* read lists under the file map */
+  .reads {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+    margin-top: 12px;
+  }
+
+  .module {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 12px 10px;
+    background: #fff;
+  }
+
+  .module > .mname {
+    font: 700 14px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+    color: var(--soft);
+  }
+
+  .readcard {
+    margin-top: 8px;
+  }
+
+  .readcard .fname {
+    display: inline-block;
+    font: 600 14px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+
+  .readcard ul {
+    list-style: none;
+    padding: 2px 0 2px 10px;
+    margin: 4px 0 0 4px;
+    border-left: 3px solid #b9d0ee;
+    font-size: 15px;
+  }
+
+  /* tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+    background: #fff;
+  }
+
+  th,
+  td {
+    text-align: left;
+    vertical-align: top;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  th {
+    background: #f3f1ec;
+    font-size: 14px;
+  }
+
+  td ul {
+    padding-left: 16px;
+  }
+
+  td {
+    min-width: 10em;
+  }
+
+  td code {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+
+  .why {
+    display: block;
+    font-size: 13px;
+    color: var(--soft);
+    margin-top: 2px;
+  }
+
+  tr.row-must td:first-child {
+    border-left: 4px solid var(--blue);
+  }
+
+  tr.callout td {
+    background: var(--amber-fill);
+    border-left: 4px solid var(--amber);
+  }
+
+  .tag {
+    display: inline-block;
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 0 6px;
+    margin-left: 4px;
+    border-radius: 9px;
+    background: var(--amber-fill);
+    color: #8a5a10;
+    border: 1px solid #e8c88f;
+    white-space: nowrap;
+  }
+
+  .chips {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chips li {
+    margin: 0;
+    padding: 2px 9px;
+    border-radius: 7px;
+    background: var(--green-fill);
+    border: 1px solid #b7dcc3;
+  }
+
+  .levelhead {
+    display: inline-block;
+    padding: 2px 12px;
+    border-radius: 8px;
+  }
+
+  .boxlist {
+    list-style: none;
+    padding: 0;
+  }
+
+  .boxlist > li {
+    margin: 8px 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+  }
+
+  .unverified {
+    margin-top: 40px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    font-size: 15px;
+  }
+
+  @media (max-width: 900px) {
+    table,
+    tbody,
+    tr,
+    td {
+      display: block;
+      width: 100%;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tr {
+      border-bottom: 2px solid var(--line);
+      padding: 6px 0;
+    }
+
+    td {
+      min-width: 0;
+      border-bottom: none;
+      padding: 4px 10px;
+    }
+
+    td[data-label]::before {
+      content: attr(data-label);
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--soft);
+    }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<!-- 1. Overview -->
+<h1>server/ 審查分級</h1>
+<p>先由 agent 全面掃過；你只讀承載你設計的檔案，能用「輸入 → 結果」說清楚的交給測試，其餘交給 agent。</p>
+
+<div class="tiles">
+  <div class="tile must">
+    <div class="name">L1 必讀 · 16 個檔案</div>
+    <div class="big">1,944 行</div>
+    <div class="more">12 個 .ts 1,905 行 + 4 個 prompt 39 行；agent.ts、rounds.ts、store.ts 只讀其中一部分</div>
+  </div>
+  <div class="tile maybe">
+    <div class="name">L1 可能讀 · 2 個檔案</div>
+    <div class="big">438 行</div>
+    <div class="more">log.ts、canvas/tools.ts</div>
+  </div>
+  <div class="tile l2">
+    <div class="name">L2 測試 · 4 個檔案</div>
+    <div class="big">311 行</div>
+    <div class="more">加上大檔案裡的幾段</div>
+  </div>
+  <div class="tile l3">
+    <div class="name">L3 agent · 1 個檔案</div>
+    <div class="big">200 行</div>
+    <div class="more">加上各檔的管線和接縫審查</div>
+  </div>
+</div>
+
+<p class="note">這批程式是照你的流程寫的（每部分完成時都有新 agent 審過、有測試），全面掃描已在建置時完成；只剩模組之間的接縫沒有被整體審過，放在 L3。</p>
+
+<!-- 2. File map -->
+<h2 id="map">檔案地圖</h2>
+<p class="lead">每個框是一個模組，方塊的樣式就是它的審查等級；點方塊會跳到它在下面的條目。</p>
+
+<div class="legend">
+  <span><span class="sw must"></span>L1 必讀</span>
+  <span><span class="sw maybe"></span>L1 可能讀</span>
+  <span><span class="sw l2"></span>L2 用測試驗證</span>
+  <span><span class="sw l3"></span>L3 交給 agent</span>
+  <span><code>*</code> = 升上必讀的 helper</span>
+</div>
+
+<div class="figure" style="max-width: 820px; margin-left: auto; margin-right: auto;">
+<svg viewBox="0 0 810 500" role="img" aria-label="server file map by review level">
+  <style>
+    .fr { fill: none; stroke: #c3c9cf; stroke-width: 1.5; }
+    .fl { font-size: 14px; font-weight: 700; fill: #5b6670; }
+    .b-must { fill: #e7f0fb; stroke: #2563b0; stroke-width: 2; }
+    .b-maybe { fill: #ffffff; stroke: #2563b0; stroke-width: 2; stroke-dasharray: 6 4; }
+    .b-l2 { fill: #e6f4ea; stroke: #2f8a4f; stroke-width: 2; }
+    .b-l3 { fill: #eef0f2; stroke: #7a838c; stroke-width: 2; }
+    .bt { font-size: 14px; }
+    .bt .p { fill: #5b6670; }
+  </style>
+
+  <!-- top row frames -->
+  <rect class="fr" x="10" y="10" width="250" height="290" rx="10"/>
+  <text class="fl mono" x="22" y="32">src/</text>
+  <rect class="fr" x="280" y="10" width="250" height="290" rx="10"/>
+  <text class="fl mono" x="292" y="32">generate/</text>
+  <rect class="fr" x="550" y="10" width="250" height="290" rx="10"/>
+  <text class="fl mono" x="562" y="32">memory/</text>
+
+  <!-- bottom row frames -->
+  <rect class="fr" x="10" y="320" width="250" height="170" rx="10"/>
+  <text class="fl mono" x="22" y="342">prompts/</text>
+  <rect class="fr" x="280" y="320" width="250" height="170" rx="10"/>
+  <text class="fl mono" x="292" y="342">canvas/</text>
+  <rect class="fr" x="550" y="320" width="250" height="170" rx="10"/>
+  <text class="fl mono" x="562" y="342">transcribe/</text>
+
+  <!-- src/ -->
+  <a href="#l1-index"><rect class="b-must" x="20" y="46" width="230" height="30" rx="6"/>
+    <text class="bt" x="32" y="66"><tspan font-weight="700">index.ts</tspan><tspan class="p"> · token, routes</tspan></text></a>
+  <a href="#l1-claude-code"><rect class="b-must" x="20" y="86" width="230" height="30" rx="6"/>
+    <text class="bt" x="32" y="106"><tspan font-weight="700">claude-code.ts*</tspan><tspan class="p"> · env</tspan></text></a>
+  <a href="#maybe-log"><rect class="b-maybe" x="20" y="126" width="230" height="30" rx="6"/>
+    <text class="bt" x="32" y="146"><tspan font-weight="700">log.ts</tspan><tspan class="p"> · log lines</tspan></text></a>
+
+  <!-- generate/ -->
+  <a href="#l1-gen-index"><rect class="b-must" x="290" y="46" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="66"><tspan font-weight="700">index.ts</tspan><tspan class="p"> · request flow</tspan></text></a>
+  <a href="#l1-agent"><rect class="b-must" x="290" y="86" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="106"><tspan font-weight="700">agent.ts*</tspan><tspan class="p"> · harness</tspan></text></a>
+  <a href="#l1-prompt"><rect class="b-must" x="290" y="126" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="146"><tspan font-weight="700">prompt.ts*</tspan><tspan class="p"> · prompt</tspan></text></a>
+  <a href="#l1-types"><rect class="b-must" x="290" y="166" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="186"><tspan font-weight="700">types.ts*</tspan><tspan class="p"> · Ending</tspan></text></a>
+  <a href="#l2-5"><rect class="b-l2" x="290" y="206" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="226"><tspan font-weight="700">request-body.ts</tspan><tspan class="p"> · body</tspan></text></a>
+  <a href="#l2-5"><rect class="b-l2" x="290" y="246" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="266"><tspan font-weight="700">respond.ts</tspan><tspan class="p"> · status</tspan></text></a>
+
+  <!-- memory/ -->
+  <a href="#l1-mem-index"><rect class="b-must" x="560" y="46" width="230" height="30" rx="6"/>
+    <text class="bt" x="572" y="66"><tspan font-weight="700">index.ts</tspan><tspan class="p"> · open, compact</tspan></text></a>
+  <a href="#l1-rounds"><rect class="b-must" x="560" y="86" width="230" height="30" rx="6"/>
+    <text class="bt" x="572" y="106"><tspan font-weight="700">rounds.ts*</tspan><tspan class="p"> · rules</tspan></text></a>
+  <a href="#l1-store"><rect class="b-must" x="560" y="126" width="230" height="30" rx="6"/>
+    <text class="bt" x="572" y="146"><tspan font-weight="700">store.ts*</tspan><tspan class="p"> · file format</tspan></text></a>
+  <a href="#l1-summarizer"><rect class="b-must" x="560" y="166" width="230" height="30" rx="6"/>
+    <text class="bt" x="572" y="186"><tspan font-weight="700">summarizer.ts*</tspan><tspan class="p"> · Haiku</tspan></text></a>
+
+  <!-- prompts/ -->
+  <a href="#l1-prompts"><rect class="b-must" x="20" y="356" width="230" height="30" rx="6"/>
+    <text class="bt" x="32" y="376"><tspan font-weight="700">rules · reminder · no-request</tspan></text></a>
+  <a href="#l1-prompts"><rect class="b-must" x="20" y="396" width="230" height="30" rx="6"/>
+    <text class="bt" x="32" y="416"><tspan font-weight="700">summarizer.txt</tspan></text></a>
+
+  <!-- canvas/ -->
+  <a href="#l1-canvas"><rect class="b-must" x="290" y="356" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="376"><tspan font-weight="700">index.ts</tspan><tspan class="p"> · MCP server</tspan></text></a>
+  <a href="#maybe-tools"><rect class="b-maybe" x="290" y="396" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="416"><tspan font-weight="700">tools.ts</tspan><tspan class="p"> · 6 tools</tspan></text></a>
+  <a href="#l3-socket"><rect class="b-l3" x="290" y="436" width="230" height="30" rx="6"/>
+    <text class="bt" x="302" y="456"><tspan font-weight="700">app-socket.ts</tspan><tspan class="p"> · socket</tspan></text></a>
+
+  <!-- transcribe/ -->
+  <a href="#l1-transcribe"><rect class="b-must" x="560" y="356" width="230" height="30" rx="6"/>
+    <text class="bt" x="572" y="376"><tspan font-weight="700">index.ts</tspan><tspan class="p"> · /transcribe</tspan></text></a>
+  <a href="#l2-7"><rect class="b-l2" x="560" y="396" width="230" height="30" rx="6"/>
+    <text class="bt" x="572" y="416"><tspan font-weight="700">stt.ts</tspan><tspan class="p"> · STT call, key</tspan></text></a>
+  <a href="#l2-7"><rect class="b-l2" x="560" y="436" width="230" height="30" rx="6"/>
+    <text class="bt" x="572" y="456"><tspan font-weight="700">respond.ts</tspan><tspan class="p"> · status</tspan></text></a>
+</svg>
+</div>
+
+<h3>必讀檔案：讀哪幾段</h3>
+<div class="reads">
+  <div class="module">
+    <div class="mname">src/</div>
+    <div class="readcard">
+      <span class="fname must">index.ts</span>
+      <ul>
+        <li>啟動檢查（最上層程式：<code>ACCESS_TOKEN</code>）</li>
+        <li><code>routes</code> 常數</li>
+        <li><code>fetch()</code>（default export：hostname <code>127.0.0.1</code>、<code>idleTimeout 0</code>）</li>
+        <li><code>hasValidToken()</code></li>
+        <li><code>exitWhenStdinCloses()</code></li>
+      </ul>
+    </div>
+    <div class="readcard">
+      <span class="fname must">claude-code.ts*</span>
+      <ul>
+        <li><code>type ClaudeCodeProcess</code></li>
+        <li><code>claudeCodeProcess()</code></li>
+        <li><code>claudeCodeEnv()</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="module">
+    <div class="mname">generate/</div>
+    <div class="readcard">
+      <span class="fname must">index.ts</span>
+      <ul>
+        <li><code>generate()</code></li>
+        <li><code>isRunning</code>（變數）</li>
+        <li>選 crashed / memory_open / cancelled 的 catch 區塊</li>
+        <li><code>compactAfterRound()</code> 的呼叫</li>
+      </ul>
+    </div>
+    <div class="readcard">
+      <span class="fname must">agent.ts*</span>
+      <ul>
+        <li><code>type AgentInput</code></li>
+        <li><code>type AgentResult</code></li>
+        <li><code>MAX_TURNS</code> 常數</li>
+        <li><code>runAgent()</code>（它的 <code>options</code> 物件、init 訊息的工具檢查）</li>
+      </ul>
+    </div>
+    <div class="readcard">
+      <span class="fname must">prompt.ts*</span>
+      <ul>
+        <li><code>type PromptInput</code></li>
+        <li><code>buildPrompt()</code></li>
+      </ul>
+    </div>
+    <div class="readcard">
+      <span class="fname must">types.ts*</span>
+      <ul>
+        <li><code>type Model</code></li>
+        <li><code>type AgentErrorKind</code></li>
+        <li><code>type FailureReason</code></li>
+        <li><code>type Ending</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="module">
+    <div class="mname">memory/</div>
+    <div class="readcard">
+      <span class="fname must">index.ts</span>
+      <ul>
+        <li><code>type CompactionTrigger</code></li>
+        <li><code>type OpenOptions</code></li>
+        <li><code>compaction</code>（變數）</li>
+        <li><code>openMemory()</code></li>
+        <li><code>compactAfterRound()</code></li>
+      </ul>
+    </div>
+    <div class="readcard">
+      <span class="fname must">rounds.ts*</span>
+      <ul>
+        <li>常數 <code>MAX_ROUNDS</code> <code>KEPT_ROUNDS</code> <code>MIN_KEPT_ROUNDS</code> <code>CONTEXT_LIMIT</code> <code>CREDITS_LIMIT</code></li>
+        <li><span class="tag">CREDITS_LIMIT</span> 200K 規則，程式註明尚未寫進設計文件第 4 節</li>
+        <li><code>type Round</code></li>
+        <li><code>type SplitMemory</code></li>
+        <li><code>splitRounds()</code></li>
+        <li><code>roundsToKeep()</code></li>
+        <li><code>withoutRefusedRequests()</code></li>
+        <li><code>roundsToKeepUnderCreditsLimit()</code></li>
+        <li><code>rewriteMark()</code></li>
+        <li><code>contextTokens()</code></li>
+      </ul>
+    </div>
+    <div class="readcard">
+      <span class="fname must">store.ts*</span>
+      <ul>
+        <li><code>type Memory</code></li>
+        <li><code>type MemoryFile</code></li>
+        <li><code>MEMORY_FILE</code>、<code>SUMMARY_HEADING</code> 常數</li>
+        <li><code>openStore()</code>（包含 <code>sessionStore</code> 的 <code>append()</code> 和 <code>load()</code>）</li>
+        <li><code>readMemoryFile()</code></li>
+        <li><code>rewriteMemoryFile()</code></li>
+        <li><code>blankIfOnlyBookkeeping()</code></li>
+        <li><code>parseEntries()</code>（它的拒絕路徑）</li>
+      </ul>
+    </div>
+    <div class="readcard">
+      <span class="fname must">summarizer.ts*</span>
+      <ul>
+        <li>常數 <code>MODEL</code> <code>TIMEOUT_MS</code> <code>MAX_LINE_CHARS</code> <code>REQUIRED_LABELS</code></li>
+        <li><code>writeSummary()</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="module">
+    <div class="mname">prompts/</div>
+    <div class="readcard">
+      <span class="fname must">rules · reminder · no-request</span>
+      <ul>
+        <li><code>rules.txt</code>、<code>reminder.txt</code>、<code>no-request.txt</code>：全部</li>
+      </ul>
+    </div>
+    <div class="readcard">
+      <span class="fname must">summarizer.txt</span>
+      <ul>
+        <li>全部</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="module">
+    <div class="mname">canvas/</div>
+    <div class="readcard">
+      <span class="fname must">index.ts</span>
+      <ul>
+        <li><code>CANVAS_SERVER_NAME</code></li>
+        <li><code>CANVAS_TOOL_NAMES</code></li>
+        <li><code>createCanvasMcpServer()</code></li>
+        <li><code>showOrganizingMemory()</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="module">
+    <div class="mname">transcribe/</div>
+    <div class="readcard">
+      <span class="fname must">index.ts</span>
+      <ul>
+        <li><code>transcribe()</code></li>
+        <li><code>MAX_AUDIO_BYTES</code></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- 3. How modules talk -->
+<h2 id="talk">模組之間怎麼溝通</h2>
+<p class="lead">箭頭上是呼叫時傳的參數，方塊裡是回傳的東西；資料形狀寫在圖下面。</p>
+
+<h3>A · 一次 AI 請求的主流程</h3>
+<div class="figure" style="max-width: 840px; margin-left: auto; margin-right: auto;">
+<svg viewBox="0 0 820 500" role="img" aria-label="main flow of one AI request">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5560"/>
+    </marker>
+  </defs>
+  <style>
+    .nd { fill: #ffffff; stroke: #4a5560; stroke-width: 1.5; }
+    .hub { fill: #e7f0fb; stroke: #2563b0; stroke-width: 2; }
+    .ar { stroke: #4a5560; stroke-width: 1.5; fill: none; marker-end: url(#ah); }
+    .ard { stroke: #4a5560; stroke-width: 1.5; fill: none; marker-end: url(#ah); stroke-dasharray: 6 4; }
+    .lb { font-size: 13px; fill: #2563b0; }
+    .nm { font-size: 14px; font-weight: 700; }
+    .rt { font-size: 13px; fill: #5b6670; }
+    .hint { font-size: 12.5px; fill: #b7791f; font-style: italic; }
+  </style>
+
+  <!-- fetch() -->
+  <rect class="nd" x="10" y="175" width="120" height="50" rx="8"/>
+  <text class="nm mono" x="70" y="196" text-anchor="middle">index.ts</text>
+  <text class="rt" x="70" y="215" text-anchor="middle">fetch()</text>
+
+  <!-- generate hub -->
+  <rect class="hub" x="210" y="15" width="110" height="375" rx="10"/>
+  <text class="nm mono" x="265" y="200" text-anchor="middle">generate()</text>
+
+  <!-- transcribe -->
+  <rect class="hub" x="200" y="440" width="130" height="46" rx="8"/>
+  <text class="nm mono" x="265" y="468" text-anchor="middle">transcribe()</text>
+
+  <!-- fetch -> generate / transcribe -->
+  <line class="ar" x1="130" y1="200" x2="208" y2="200"/>
+  <text class="lb" x="170" y="192" text-anchor="middle">request</text>
+  <path class="ar" d="M70,225 L70,463 L198,463"/>
+  <text class="lb" x="135" y="455" text-anchor="middle">request</text>
+
+  <!-- lane 1 parseGenerateBody -->
+  <line class="ar" x1="320" y1="40" x2="558" y2="40"/>
+  <text class="lb" x="330" y="33">request</text>
+  <rect class="nd" x="560" y="17" width="255" height="46" rx="8"/>
+  <text class="nm mono" x="570" y="36">parseGenerateBody()</text>
+  <text class="rt" x="570" y="54">{ body: GenerateBody } | { problem }</text>
+
+  <!-- lane 2 openMemory -->
+  <line class="ar" x1="320" y1="105" x2="558" y2="105"/>
+  <text class="lb" x="330" y="83">noteFolder,</text>
+  <text class="lb" x="330" y="98">{ signal, onCompactionWait }</text>
+  <rect class="nd" x="560" y="82" width="255" height="46" rx="8"/>
+  <text class="nm mono" x="570" y="101">openMemory()</text>
+  <text class="rt" x="570" y="119">→ Memory</text>
+
+  <!-- lane 3 buildPrompt -->
+  <line class="ar" x1="320" y1="170" x2="558" y2="170"/>
+  <text class="lb" x="330" y="148">{ request, selectedIds,</text>
+  <text class="lb" x="330" y="163">  screenshot }</text>
+  <rect class="nd" x="560" y="147" width="255" height="46" rx="8"/>
+  <text class="nm mono" x="570" y="166">buildPrompt()</text>
+  <text class="rt" x="570" y="184">→ { rules, content }</text>
+
+  <!-- lane 4 runAgent -->
+  <line class="ar" x1="320" y1="235" x2="558" y2="235"/>
+  <text class="lb" x="330" y="213">{ rules, content, sessionStore,</text>
+  <text class="lb" x="330" y="228">  resume, model, signal }</text>
+  <rect class="nd" x="560" y="212" width="255" height="46" rx="8"/>
+  <text class="nm mono" x="570" y="231">runAgent()</text>
+  <text class="rt" x="570" y="249">→ AgentResult</text>
+
+  <!-- lane 5 logAndAnswer -->
+  <line class="ar" x1="320" y1="300" x2="558" y2="300"/>
+  <text class="lb" x="330" y="293">entry</text>
+  <rect class="nd" x="560" y="277" width="255" height="46" rx="8"/>
+  <text class="nm mono" x="570" y="296">logAndAnswer()</text>
+  <text class="rt" x="570" y="314">→ Response</text>
+
+  <!-- lane 6 compactAfterRound (background) -->
+  <line class="ard" x1="320" y1="365" x2="558" y2="365"/>
+  <text class="lb" x="330" y="343">memory,</text>
+  <text class="lb" x="330" y="358">"round_done" | "needs_credits"</text>
+  <text class="hint" x="330" y="382">not awaited (background)</text>
+  <rect class="nd" x="560" y="342" width="255" height="46" rx="8" stroke-dasharray="6 4"/>
+  <text class="nm mono" x="570" y="361">compactAfterRound()</text>
+  <text class="rt" x="570" y="379">runs after the answer</text>
+
+  <!-- compactAfterRound -> writeSummary / logCompaction -->
+  <line class="ar" x1="585" y1="388" x2="585" y2="438"/>
+  <rect class="nd" x="345" y="440" width="270" height="46" rx="8"/>
+  <text class="nm mono" x="355" y="459">writeSummary()</text>
+  <text class="rt" x="355" y="477">oldSummary, droppedRounds → string</text>
+
+  <line class="ar" x1="745" y1="388" x2="745" y2="438"/>
+  <rect class="nd" x="630" y="440" width="185" height="46" rx="8"/>
+  <text class="nm mono" x="640" y="459">logCompaction()</text>
+  <text class="rt" x="640" y="477">CompactionLogEntry</text>
+</svg>
+</div>
+
+<h3>B · 共用的 helper</h3>
+<div class="figure" style="max-width: 820px; margin-left: auto; margin-right: auto;">
+<svg viewBox="0 0 800 410" role="img" aria-label="shared helpers between modules">
+  <defs>
+    <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5560"/>
+    </marker>
+  </defs>
+  <style>
+    .nd2 { fill: #ffffff; stroke: #4a5560; stroke-width: 1.5; }
+    .sh { fill: #eef0f2; stroke: #7a838c; stroke-width: 1.5; }
+    .ar2 { stroke: #4a5560; stroke-width: 1.5; fill: none; marker-end: url(#ah2); }
+    .lb2 { font-size: 13px; fill: #2563b0; }
+    .nm2 { font-size: 14px; font-weight: 700; }
+    .rt2 { font-size: 13px; fill: #5b6670; }
+  </style>
+
+  <!-- row 1: canvas tools -> callApp -->
+  <rect class="nd2" x="10" y="28" width="180" height="44" rx="8"/>
+  <text class="nm2 mono" x="22" y="47">canvas tools</text>
+  <text class="rt2" x="22" y="64">canvas/tools.ts</text>
+  <line class="ar2" x1="190" y1="50" x2="558" y2="50"/>
+  <text class="lb2" x="200" y="43">method, params, signal</text>
+
+  <!-- shared callApp box spans rows 1-2 -->
+  <rect class="sh" x="560" y="22" width="230" height="118" rx="10"/>
+  <text class="nm2 mono" x="572" y="72">callApp()</text>
+  <text class="rt2" x="572" y="91">over bridge.sock</text>
+
+  <!-- row 2: openMemory -> showOrganizingMemory -> callApp -->
+  <rect class="nd2" x="10" y="93" width="180" height="44" rx="8"/>
+  <text class="nm2 mono" x="22" y="112">openMemory()</text>
+  <text class="rt2" x="22" y="129">onCompactionWait =</text>
+  <line class="ar2" x1="190" y1="115" x2="238" y2="115"/>
+  <rect class="nd2" x="240" y="93" width="260" height="44" rx="8"/>
+  <text class="nm2 mono" x="252" y="112">showOrganizingMemory()</text>
+  <text class="rt2" x="252" y="129">isOrganizing → "memory_status", …</text>
+  <line class="ar2" x1="500" y1="115" x2="558" y2="115"/>
+
+  <!-- rows 3-4: runAgent -->
+  <rect class="nd2" x="10" y="168" width="180" height="100" rx="8"/>
+  <text class="nm2 mono" x="22" y="222">runAgent()</text>
+  <line class="ar2" x1="190" y1="190" x2="558" y2="190"/>
+  <rect class="sh" x="560" y="168" width="230" height="44" rx="8"/>
+  <text class="nm2 mono" x="572" y="187">createCanvasMcpServer()</text>
+  <text class="rt2" x="572" y="204">CANVAS_TOOL_NAMES</text>
+
+  <line class="ar2" x1="190" y1="250" x2="558" y2="250"/>
+
+  <!-- shared Claude Code box spans rows 4-5 -->
+  <rect class="sh" x="560" y="228" width="230" height="96" rx="10"/>
+  <text class="nm2 mono" x="572" y="268">claudeCodeProcess()</text>
+  <text class="rt2" x="572" y="290">noteClaudeCodeVersion(version)</text>
+
+  <!-- row 5: writeSummary -->
+  <rect class="nd2" x="10" y="284" width="180" height="44" rx="8"/>
+  <text class="nm2 mono" x="22" y="311">writeSummary()</text>
+  <line class="ar2" x1="190" y1="306" x2="558" y2="306"/>
+
+  <!-- row 6: transcribe -> speechToText -->
+  <rect class="nd2" x="10" y="353" width="180" height="44" rx="8"/>
+  <text class="nm2 mono" x="22" y="380">transcribe()</text>
+  <line class="ar2" x1="190" y1="375" x2="558" y2="375"/>
+  <text class="lb2" x="200" y="368">audio, { baseUrl, apiKey, model }, signal</text>
+  <rect class="sh" x="560" y="353" width="230" height="44" rx="8"/>
+  <text class="nm2 mono" x="572" y="372">speechToText()</text>
+  <text class="rt2" x="572" y="389">→ { text } | { problem }</text>
+</svg>
+</div>
+
+<h3>傳遞的資料形狀</h3>
+<table>
+  <thead>
+    <tr><th>型別</th><th>裡面有什麼</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="file" data-label="型別"><code>GenerateBody</code></td>
+      <td data-label="裡面有什麼">request、noteFolder、selectedIds、screenshot?、model: <code>"haiku" | "sonnet" | "opus"</code></td>
+    </tr>
+    <tr>
+      <td class="file" data-label="型別"><code>Memory</code></td>
+      <td data-label="裡面有什麼">sessionStore、resume、noteFolder、<code>hasFailedWrite()</code></td>
+    </tr>
+    <tr>
+      <td class="file" data-label="型別"><code>AgentResult</code></td>
+      <td data-label="裡面有什麼"><code>Ending</code> + toolsUsed、turns、cacheReadInputTokens、model</td>
+    </tr>
+    <tr>
+      <td class="file" data-label="型別"><code>Ending.outcome</code></td>
+      <td data-label="裡面有什麼">done | claude_code_unavailable | unexpected_tools | usage_limit | cancelled | agent_failed<br>
+        <span class="why">+ <code>reason</code>：unreachable、server_error、overloaded、needs_credits、crashed、max_turns、memory_open、memory_save、unknown</span></td>
+    </tr>
+  </tbody>
+</table>
+<p class="note">圖上沒畫：Claude Code 子行程、透過 bridge.sock 的 Mac app、STT 服務、Swift 外殼。</p>
+
+<!-- 4. Levels -->
+<h2 id="l1"><span class="levelhead must">L1 必讀</span></h2>
+<p class="lead">你親自讀，對照你自己的設計。</p>
+
+<table>
+  <thead>
+    <tr><th>檔案（行數）</th><th>負責什麼</th><th>讀什麼</th><th>跳過什麼 → 去哪一級</th></tr>
+  </thead>
+  <tbody>
+    <tr class="row-must" id="l1-index">
+      <td class="file" data-label="檔案（行數）"><code>src/index.ts</code> (81)</td>
+      <td data-label="負責什麼">伺服器入口：token、路由、外殼關掉就退出</td>
+      <td data-label="讀什麼"><ul>
+        <li>啟動檢查（<code>ACCESS_TOKEN</code>）</li>
+        <li><code>routes</code></li>
+        <li><code>fetch()</code>（127.0.0.1、idleTimeout 0）</li>
+        <li><code>hasValidToken()</code></li>
+        <li><code>exitWhenStdinCloses()</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級"><code>sha256()</code>, <code>isStdinPipe()</code> → L3<br>token 的各種情況 → L2</td>
+    </tr>
+    <tr class="row-must" id="l1-claude-code">
+      <td class="file" data-label="檔案（行數）"><code>claude-code.ts*</code> (55)</td>
+      <td data-label="負責什麼">怎麼啟動 Claude Code（Agent 和 Summarizer 共用）<span class="why">升級原因：決定哪些金鑰不給 Claude Code</span></td>
+      <td data-label="讀什麼"><ul>
+        <li><code>type ClaudeCodeProcess</code></li>
+        <li><code>claudeCodeProcess()</code></li>
+        <li><code>claudeCodeEnv()</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級"><code>noteClaudeCodeVersion()</code>, <code>lastReportedClaudeCodeVersion()</code> → L3</td>
+    </tr>
+    <tr class="row-must" id="l1-gen-index">
+      <td class="file" data-label="檔案（行數）"><code>generate/index.ts</code> (138)</td>
+      <td data-label="負責什麼">POST /generate 的整個流程</td>
+      <td data-label="讀什麼"><ul>
+        <li><code>generate()</code></li>
+        <li><code>isRunning</code></li>
+        <li>選 crashed / memory_open / cancelled 的 catch</li>
+        <li><code>compactAfterRound()</code> 的呼叫</li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級">無</td>
+    </tr>
+    <tr class="row-must" id="l1-agent">
+      <td class="file" data-label="檔案（行數）"><code>generate/agent.ts*</code> (489)</td>
+      <td data-label="負責什麼">Agent harness<span class="why">升級原因：harness 設定都在這裡</span></td>
+      <td data-label="讀什麼"><ul>
+        <li><code>type AgentInput</code></li>
+        <li><code>type AgentResult</code></li>
+        <li><code>MAX_TURNS</code></li>
+        <li><code>runAgent()</code>（<code>options</code>、init 工具檢查）</li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級"><code>judgeRun()</code>, <code>failure()</code>, <code>errorKind()</code>, <code>apiFailureReason()</code> → L2<br>
+        <code>stopQuery()</code>, <code>canvasConnects()</code>, <code>noteMessage()</code>, <code>noteFrameError()</code>, <code>internalApiError()</code>, <code>isExactlyCanvasTools()</code>, <code>failedBeforeStart()</code>, <code>errorText()</code> → L3</td>
+    </tr>
+    <tr class="row-must" id="l1-prompt">
+      <td class="file" data-label="檔案（行數）"><code>generate/prompt.ts*</code> (55)</td>
+      <td data-label="負責什麼">組 system prompt 和 user message<span class="why">升級原因：prompt 順序和快取</span></td>
+      <td data-label="讀什麼"><ul>
+        <li><code>type PromptInput</code></li>
+        <li><code>buildPrompt()</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級">無</td>
+    </tr>
+    <tr class="row-must" id="l1-types">
+      <td class="file" data-label="檔案（行數）"><code>generate/types.ts*</code> (38)</td>
+      <td data-label="負責什麼">模組之間傳的型別<span class="why">升級原因：你挑了「模組之間傳的資料」</span></td>
+      <td data-label="讀什麼"><ul>
+        <li><code>type Model</code></li>
+        <li><code>type AgentErrorKind</code></li>
+        <li><code>type FailureReason</code></li>
+        <li><code>type Ending</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級">無</td>
+    </tr>
+    <tr class="row-must" id="l1-mem-index">
+      <td class="file" data-label="檔案（行數）"><code>memory/index.ts</code> (203)</td>
+      <td data-label="負責什麼">開記憶、回合後壓縮</td>
+      <td data-label="讀什麼"><ul>
+        <li><code>type CompactionTrigger</code></li>
+        <li><code>type OpenOptions</code></li>
+        <li><code>compaction</code></li>
+        <li><code>openMemory()</code></li>
+        <li><code>compactAfterRound()</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級">無</td>
+    </tr>
+    <tr class="row-must" id="l1-rounds">
+      <td class="file" data-label="檔案（行數）"><code>memory/rounds.ts*</code> (254)</td>
+      <td data-label="負責什麼">壓縮規則<span class="why">升級原因：你自己定的規則</span></td>
+      <td data-label="讀什麼"><ul>
+        <li>常數 <code>MAX_ROUNDS</code> <code>KEPT_ROUNDS</code> <code>MIN_KEPT_ROUNDS</code> <code>CONTEXT_LIMIT</code> <code>CREDITS_LIMIT</code> <span class="tag">CREDITS_LIMIT 尚未寫進設計文件第 4 節</span></li>
+        <li><code>type Round</code>, <code>type SplitMemory</code></li>
+        <li><code>splitRounds()</code></li>
+        <li><code>roundsToKeep()</code></li>
+        <li><code>withoutRefusedRequests()</code></li>
+        <li><code>roundsToKeepUnderCreditsLimit()</code></li>
+        <li><code>rewriteMark()</code></li>
+        <li><code>contextTokens()</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級"><code>keepUnder()</code>, <code>keptTokens()</code>, <code>callsPerRound()</code>, <code>freshContext()</code>, <code>refusalShape()</code> → L2</td>
+    </tr>
+    <tr class="row-must" id="l1-store">
+      <td class="file" data-label="檔案（行數）"><code>memory/store.ts*</code> (289)</td>
+      <td data-label="負責什麼">memory.jsonl 格式<span class="why">升級原因：檔案格式是你的設計</span></td>
+      <td data-label="讀什麼"><ul>
+        <li><code>type Memory</code>, <code>type MemoryFile</code></li>
+        <li><code>MEMORY_FILE</code>, <code>SUMMARY_HEADING</code></li>
+        <li><code>openStore()</code>（含 <code>sessionStore</code> 的 <code>append()</code>、<code>load()</code>）</li>
+        <li><code>readMemoryFile()</code></li>
+        <li><code>rewriteMemoryFile()</code></li>
+        <li><code>blankIfOnlyBookkeeping()</code></li>
+        <li><code>parseEntries()</code>（拒絕路徑）</li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級"><code>appendWhole()</code>, <code>replaceFile()</code> → L2<br>
+        <code>readText()</code>, <code>toLines()</code>, <code>sizeOf()</code>, <code>temporaryPathOf()</code> → L3</td>
+    </tr>
+    <tr class="row-must" id="l1-summarizer">
+      <td class="file" data-label="檔案（行數）"><code>memory/summarizer.ts*</code> (175)</td>
+      <td data-label="負責什麼">用 Haiku 寫摘要<span class="why">升級原因：第二個 agent 設定與成本</span></td>
+      <td data-label="讀什麼"><ul>
+        <li>常數 <code>MODEL</code> <code>TIMEOUT_MS</code> <code>MAX_LINE_CHARS</code> <code>REQUIRED_LABELS</code></li>
+        <li><code>writeSummary()</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級"><code>renderEntries()</code>, <code>cut()</code>, <code>toolResultText()</code> → L2<br><code>firstResult()</code> → L3</td>
+    </tr>
+    <tr class="row-must" id="l1-canvas">
+      <td class="file" data-label="檔案（行數）"><code>canvas/index.ts</code> (52)</td>
+      <td data-label="負責什麼">六個畫布工具的 MCP server、「整理記憶中」提示</td>
+      <td data-label="讀什麼"><ul>
+        <li><code>CANVAS_SERVER_NAME</code></li>
+        <li><code>CANVAS_TOOL_NAMES</code></li>
+        <li><code>createCanvasMcpServer()</code></li>
+        <li><code>showOrganizingMemory()</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級">無</td>
+    </tr>
+    <tr class="row-must" id="l1-transcribe">
+      <td class="file" data-label="檔案（行數）"><code>transcribe/index.ts</code> (76)</td>
+      <td data-label="負責什麼">POST /transcribe 流程</td>
+      <td data-label="讀什麼"><ul>
+        <li><code>transcribe()</code></li>
+        <li><code>MAX_AUDIO_BYTES</code></li>
+      </ul></td>
+      <td data-label="跳過什麼 → 去哪一級">無</td>
+    </tr>
+    <tr class="row-must" id="l1-prompts">
+      <td class="file" data-label="檔案（行數）"><code>prompts/*.txt</code> (25 + 1 + 1 + 12)</td>
+      <td data-label="負責什麼">Agent 和 Summarizer 的 prompt</td>
+      <td data-label="讀什麼">全部</td>
+      <td data-label="跳過什麼 → 去哪一級">無</td>
+    </tr>
+    <tr class="callout">
+      <td colspan="4">
+        <strong>你交給我判斷的兩項（記憶不能丟或壞、取消與並行）</strong>
+        <ul>
+          <li><strong>你讀的規則：</strong><code>openStore()</code>、<code>blankIfOnlyBookkeeping()</code>、<code>rewriteMemoryFile()</code>、<code>generate()</code> 的 <code>isRunning</code>、<code>openMemory()</code> 的等待</li>
+          <li><strong>交給測試的機制：</strong>append 失敗切回、暫存檔換入、壞掉的最後一行、同 uuid 重送</li>
+          <li><strong>交給 agent 的時序：</strong>interrupt / abort、畫布工具連線輪詢、prompt stream</li>
+        </ul>
+        可以推翻。
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="maybe"><span class="levelhead maybe">L1 可能讀</span></h2>
+<p class="lead">讀主檔時自然會點進去；沒讀的話交給 agent。</p>
+<ul class="boxlist">
+  <li class="maybe" id="maybe-log"><code>log.ts</code> (136)：<code>type LogEntry</code>、<code>type CompactionLogEntry</code>，每行 log 有哪些欄位（保留 30 天的規則在 L2）</li>
+  <li class="maybe" id="maybe-tools"><code>canvas/tools.ts</code> (302)：六個工具的說明文字、schema、圖片大小上限</li>
+</ul>
+
+<h2 id="l2"><span class="levelhead l2">L2 用測試驗證</span></h2>
+<p class="lead">你不讀程式，只決定這些情況「應該得到什麼結果」，再寫成測試。現有測試的預期值是 agent 定的，不算答案。</p>
+
+<table>
+  <thead>
+    <tr><th>行為群組</th><th>檔案</th><th>要你定結果的情況</th></tr>
+  </thead>
+  <tbody>
+    <tr id="l2-1">
+      <td data-label="行為群組"><strong>1. 錯誤對應</strong></td>
+      <td data-label="檔案">agent.ts <code>judgeRun()</code> <code>errorKind()</code> <code>apiFailureReason()</code></td>
+      <td data-label="要你定結果的情況"><ul class="chips">
+        <li>模型名稱寫錯（success 但 is_error）</li>
+        <li>12 步用完</li>
+        <li>api_error usage_limit_reached<span class="tag">需真實帳號</span></li>
+        <li>long_context_credits_required<span class="tag">需真實帳號</span></li>
+        <li>server_error 且沒有 HTTP 狀態</li>
+        <li>狀態 529 或 429</li>
+        <li>authentication_failed<span class="tag">需真實帳號</span></li>
+        <li>成功但記憶寫入失敗 (mirror_error)</li>
+        <li>第一個結果之後才取消</li>
+        <li>init 多了第七個工具</li>
+      </ul></td>
+    </tr>
+    <tr id="l2-2">
+      <td data-label="行為群組"><strong>2. 壓縮的數字</strong></td>
+      <td data-label="檔案">rounds.ts</td>
+      <td data-label="要你定結果的情況"><ul class="chips">
+        <li>14 回合、100K</li>
+        <li>剛好 15 回合</li>
+        <li>8 回合、300K，留 5 回合仍超過</li>
+        <li>被拒（需要 credits）時只有 3 回合</li>
+        <li>最後兩個都是被拒的請求</li>
+        <li>檔案裡有舊 SDK 的 compact_boundary</li>
+        <li>上次改寫前量的用量</li>
+        <li>取消時模型還沒回答的回合</li>
+      </ul></td>
+    </tr>
+    <tr id="l2-3">
+      <td data-label="行為群組"><strong>3. memory.jsonl 不丟不壞</strong></td>
+      <td data-label="檔案">store.ts</td>
+      <td data-label="要你定結果的情況"><ul class="chips">
+        <li>最後一行寫到一半</li>
+        <li>中間有一行壞掉</li>
+        <li>檔案只有 bookkeeping 行</li>
+        <li>留下 memory.jsonl.tmp</li>
+        <li>append 寫到一半失敗（磁碟滿）</li>
+        <li>SDK 用同一個 uuid 重送</li>
+        <li>另一個 sessionId 的批次</li>
+        <li>subagent 的 subpath</li>
+        <li>壓縮中檔案被改過</li>
+      </ul></td>
+    </tr>
+    <tr id="l2-4">
+      <td data-label="行為群組"><strong>4. 摘要</strong></td>
+      <td data-label="檔案">summarizer.ts</td>
+      <td data-label="要你定結果的情況"><ul class="chips">
+        <li>回答少了 "Unfinished work:"</li>
+        <li>60 秒沒回答</li>
+        <li>工具結果 5,000 字</li>
+        <li>圖片區塊</li>
+        <li>沒有舊摘要</li>
+      </ul></td>
+    </tr>
+    <tr id="l2-5">
+      <td data-label="行為群組"><strong>5. /generate 請求與狀態碼</strong></td>
+      <td data-label="檔案">request-body.ts、respond.ts</td>
+      <td data-label="要你定結果的情況"><ul class="chips">
+        <li>request 是空字串</li>
+        <li>noteFolder 是相對路徑</li>
+        <li>資料夾不存在</li>
+        <li>screenshot 不是 base64</li>
+        <li>model 是 "gpt-4"</li>
+        <li>selectedIds 裡有數字</li>
+        <li>第一個還在跑時來第二個</li>
+        <li>每種 outcome 的 HTTP 狀態碼</li>
+      </ul></td>
+    </tr>
+    <tr id="l2-6">
+      <td data-label="行為群組"><strong>6. Token 與金鑰</strong></td>
+      <td data-label="檔案">index.ts、claude-code.ts、stt.ts</td>
+      <td data-label="要你定結果的情況"><ul class="chips">
+        <li>沒有 Authorization header</li>
+        <li>token 長度不同</li>
+        <li>啟動時沒設 ACCESS_TOKEN</li>
+        <li>傳給 Claude Code 的環境變數裡有沒有 ACCESS_TOKEN、STT_*</li>
+        <li>服務在錯誤訊息裡回傳 key</li>
+        <li>base URL 帶帳密 (user:password@host)</li>
+      </ul></td>
+    </tr>
+    <tr id="l2-7">
+      <td data-label="行為群組"><strong>7. /transcribe</strong></td>
+      <td data-label="檔案">transcribe/index.ts、stt.ts、respond.ts</td>
+      <td data-label="要你定結果的情況"><ul class="chips">
+        <li>26 MB 的錄音</li>
+        <li>空檔案</li>
+        <li>filename=""</li>
+        <li>少了 STT_MODEL</li>
+        <li>網址結尾有斜線</li>
+        <li>貼上完整的 endpoint</li>
+        <li>Azure 的 ?api-version=</li>
+        <li>服務回的 JSON 沒有 text</li>
+        <li>空字串（錄到靜音）</li>
+        <li>真實 STT 服務的格式<span class="tag">需真實服務</span></li>
+      </ul></td>
+    </tr>
+    <tr id="l2-8">
+      <td data-label="行為群組"><strong>8. Log</strong></td>
+      <td data-label="檔案">log.ts</td>
+      <td data-label="要你定結果的情況"><ul class="chips">
+        <li>31 天前的檔案</li>
+        <li>LOG_DIR 裡有 notes.jsonl</li>
+        <li>沒設 LOG_DIR</li>
+        <li>UTC 換日（台灣早上 8 點）</li>
+        <li>log 寫不進去時使用者仍拿到回答</li>
+      </ul></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="l3"><span class="levelhead l3">L3 交給 agent</span></h2>
+<p class="lead">你不讀，只看 agent 的發現。</p>
+<ul class="boxlist">
+  <li class="l3" id="l3-socket"><code>canvas/app-socket.ts</code> 全部：socket、回覆配對、重連、socket 路徑長度</li>
+  <li class="l3"><code>agent.ts</code>：<code>stopQuery()</code>、<code>canvasConnects()</code>、<code>prompt()</code> stream（canSend / inputDone）、<code>noteMessage()</code>、<code>noteFrameError()</code>、取消時機</li>
+  <li class="l3"><code>memory/index.ts</code> 等壓縮時的競態；<code>canvas/index.ts</code> <code>showOrganizingMemory()</code> 的排隊</li>
+  <li class="l3">小函式：<code>index.ts</code> <code>sha256()</code> <code>isStdinPipe()</code>；<code>store.ts</code> <code>readText()</code> <code>toLines()</code> <code>sizeOf()</code> <code>temporaryPathOf()</code>；<code>summarizer.ts</code> <code>firstResult()</code>；<code>claude-code.ts</code> 版本記錄</li>
+  <li class="l3">你沒讀的「可能讀」檔案</li>
+  <li class="l3"><strong>接縫審查（一個 agent）</strong>
+    <ul>
+      <li>generate → memory：<code>Memory</code> 交給 <code>runAgent</code> 的 sessionStore / resume；<code>AgentResult.reason</code> → <code>CompactionTrigger</code></li>
+      <li>memory → canvas：<code>onCompactionWait</code> → <code>showOrganizingMemory</code></li>
+      <li>agent ↔ canvas：<code>CANVAS_TOOL_NAMES</code>、每個 query 一個新 server 物件</li>
+      <li>claude-code 共用狀態：Agent 和 Summarizer 記版本，三處 log 讀</li>
+      <li><code>LogEntry</code> 在 generate/respond、transcribe/respond 兩處組，<code>CompactionLogEntry</code> 在 memory 組</li>
+    </ul>
+  </li>
+</ul>
+
+<!-- 5. Not verified -->
+<div class="unverified">
+  <strong>沒有驗證的事</strong>
+  <ul>
+    <li>這份計畫來自閱讀程式碼，沒有跑測試，也沒有找 bug。</li>
+    <li>行數來自 commit 31eb26a 的 <code>wc -l</code>。</li>
+    <li>刻意沒有參考舊的審查頁面和 Claude 的 memory；沒有抄現有測試的預期值。</li>
+    <li>範圍只有 server/；mac/、web/ 不在內。設計文件 docs/backend-architecture.html 這次沒有重讀。</li>
+  </ul>
+</div>
+
+</main>
+</body>
+</html>
