@@ -4,6 +4,8 @@
 
 開源：後端包在 App 裡，用量算在你自己的 Claude 訂閱上（要先裝好並登入 Claude Code）。
 
+這是開發用的倉庫，保留完整的開發過程（設計文件、計畫、交接筆記、實驗、影片專案）。要下載和使用 App，請看整理過的 [note-with-ai](https://github.com/TingGeorge/note-with-ai)。
+
 ## 影片
 
 [![Invic 發佈影片（60 秒）](docs/images/launch-film.jpg)](https://youtu.be/0Wc2_lO0Euo)
