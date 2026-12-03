@@ -237,7 +237,7 @@ const HELP_THEME_LABEL = "Toggle light/dark theme";
 
 /** Help's "Found an issue? Submit" link: Excalidraw's issues, pointed at ours. */
 const EXCALIDRAW_ISSUES_URL = "https://github.com/excalidraw/excalidraw/issues";
-const INVIC_ISSUES_URL = "https://github.com/TingGeorge/better-ai-note/issues";
+const INVIC_ISSUES_URL = "https://github.com/TingGeorge/note-with-ai/issues";
 
 const CLOSE_ICON =
     '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';

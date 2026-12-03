@@ -4132,7 +4132,7 @@ test("macOS polish", async (t) => {
                 [
                     [
                         "Found an issue? Submit",
-                        "https://github.com/TingGeorge/better-ai-note/issues",
+                        "https://github.com/TingGeorge/note-with-ai/issues",
                         true,
                     ],
                 ],
